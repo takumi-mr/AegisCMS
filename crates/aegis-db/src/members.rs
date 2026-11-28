@@ -97,13 +97,96 @@ macro_rules! member_row_from_sqlx {
 }
 pub(crate) use member_row_from_sqlx;
 
+/// 会員の行のうち、変える列だけ（`None` の列は変えない）。`Option<Option<_>>` の列は `Some(None)` で空にする。
+///
+/// 読んだ行を全列書き戻すと、読んでから書くまでの間の別の変更（管理者による停止・ランクの変更など）を
+/// 古い値で消してしまう。会員の行を変えるときは、変える列だけをこれで書く
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MemberChanges {
+    pub password_hash: Option<String>,
+    pub name: Option<String>,
+    pub nickname: Option<Option<String>>,
+    pub avatar_key: Option<Option<String>>,
+    pub phone: Option<Option<String>>,
+    pub status: Option<String>,
+    pub level: Option<String>,
+    pub shipping_address_json: Option<Option<String>>,
+}
+
+impl MemberChanges {
+    /// 変える列と値（`updated_at` は含まない）
+    pub(crate) fn columns(&self) -> Vec<(&'static str, Option<String>)> {
+        let mut columns = Vec::new();
+        if let Some(v) = &self.password_hash {
+            columns.push(("password_hash", Some(v.clone())));
+        }
+        if let Some(v) = &self.name {
+            columns.push(("name", Some(v.clone())));
+        }
+        if let Some(v) = &self.nickname {
+            columns.push(("nickname", v.clone()));
+        }
+        if let Some(v) = &self.avatar_key {
+            columns.push(("avatar_key", v.clone()));
+        }
+        if let Some(v) = &self.phone {
+            columns.push(("phone", v.clone()));
+        }
+        if let Some(v) = &self.status {
+            columns.push(("status", Some(v.clone())));
+        }
+        if let Some(v) = &self.level {
+            columns.push(("level", Some(v.clone())));
+        }
+        if let Some(v) = &self.shipping_address_json {
+            columns.push(("shipping_address_json", v.clone()));
+        }
+        columns
+    }
+}
+
+/// 列を限った会員の UPDATE 文。バインド順は、`columns` の値、updated_at、id、（`with_status` なら）status
+pub fn build_member_partial_update(
+    columns: &[&str],
+    with_status: bool,
+    placeholder: impl Fn(usize) -> String,
+) -> String {
+    let mut sets: Vec<String> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, column)| format!("{} = {}", column, placeholder(i + 1)))
+        .collect();
+    let n = columns.len();
+    sets.push(format!("updated_at = {}", placeholder(n + 1)));
+    let status_clause = if with_status {
+        format!(" AND status = {}", placeholder(n + 3))
+    } else {
+        String::new()
+    };
+    format!(
+        "UPDATE {} SET {} WHERE id = {}{};",
+        MEMBER_TABLE,
+        sets.join(", "),
+        placeholder(n + 2),
+        status_clause
+    )
+}
+
 /// 会員の保存（`DatabaseAdapter` のスーパートレイト）
 #[async_trait]
 pub trait MemberStorage: Send + Sync {
     async fn insert_member(&self, member: &MemberRecord) -> Result<()>;
     async fn get_member_by_id(&self, id: &str) -> Result<Option<MemberRecord>>;
     async fn get_member_by_email(&self, email: &str) -> Result<Option<MemberRecord>>;
-    async fn update_member(&self, member: &MemberRecord) -> Result<()>;
+    /// 会員の行の、`changes` の列だけを変える。`require_status` を渡すと、今の状態がそれのときだけ変える
+    /// （停止された会員の自己更新や、確認待ちでなくなった会員の確認を断るため）。変えたら `true`
+    async fn update_member_fields(
+        &self,
+        id: &str,
+        changes: &MemberChanges,
+        updated_at: &str,
+        require_status: Option<&str>,
+    ) -> Result<bool>;
     async fn update_member_last_login(&self, id: &str, last_login_at: &str) -> Result<()>;
     async fn list_members(&self, limit: u64, offset: u64) -> Result<(Vec<MemberRecord>, u64)>;
     async fn set_member_status(&self, id: &str, status: &str, updated_at: &str) -> Result<()>;
@@ -191,37 +274,32 @@ macro_rules! impl_member_storage {
                 }
             }
 
-            async fn update_member(
+            async fn update_member_fields(
                 &self,
-                c: &$crate::members::MemberRecord,
-            ) -> aegis_core::Result<()> {
-                let ph = $ph;
-                let sql = format!(
-                    "UPDATE {} SET email = {}, password_hash = {}, name = {}, nickname = {}, avatar_key = {}, phone = {}, \
-                     status = {}, level = {}, shipping_address_json = {}, updated_at = {}, last_login_at = {} \
-                     WHERE id = {};",
-                    $crate::members::MEMBER_TABLE,
-                    ph(1), ph(2), ph(3), ph(4), ph(5), ph(6), ph(7), ph(8), ph(9), ph(10), ph(11), ph(12)
+                id: &str,
+                changes: &$crate::members::MemberChanges,
+                updated_at: &str,
+                require_status: Option<&str>,
+            ) -> aegis_core::Result<bool> {
+                let columns = changes.columns();
+                let names: Vec<&str> = columns.iter().map(|(name, _)| *name).collect();
+                let sql = $crate::members::build_member_partial_update(
+                    &names,
+                    require_status.is_some(),
+                    $ph,
                 );
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
-                sqlx::query(&sql)
-                    .bind(&c.email)
-                    .bind(&c.password_hash)
-                    .bind(&c.name)
-                    .bind(&c.nickname)
-                    .bind(&c.avatar_key)
-                    .bind(&c.phone)
-                    .bind(&c.status)
-                    .bind(&c.level)
-                    .bind(&c.shipping_address_json)
-                    .bind(&c.updated_at)
-                    .bind(&c.last_login_at)
-                    .bind(&c.id)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(db_err)?;
-                Ok(())
+                let mut query = sqlx::query(&sql);
+                for (_, value) in &columns {
+                    query = query.bind(value.clone());
+                }
+                query = query.bind(updated_at).bind(id);
+                if let Some(status) = require_status {
+                    query = query.bind(status);
+                }
+                let res = query.execute(&self.pool).await.map_err(db_err)?;
+                Ok(res.rows_affected() > 0)
             }
 
             async fn update_member_last_login(

@@ -190,7 +190,9 @@ With `DELETE /api/v1/members/me` (`{ "password" }`), you can delete your own acc
 
 - You can register again with the same email address (a new member; past orders are not linked).
 - The poster name shown on public product pages changes, so that product's cache (`reviews-{product}`) is updated.
-- Even if it fails partway, the same procedure can be redone (the updates that remove links and anonymize give the same result when repeated). The member's row is deleted last.
+- Once the password is confirmed, the member is first set to **`deleting` (withdrawal in progress)** and all sessions are revoked, so that no new order, post, or subscription can be made during the cleanup (cancelling subscriptions, anonymizing orders, reviews, and posts).
+- If it fails partway, the withdrawal is called off and the member goes back to `active` (they can log in again and redo the same procedure; the updates that remove links and anonymize give the same result when repeated). The member's row is deleted last.
+- If a subscription's payment notification (`checkout.session.completed`) arrives during or after the withdrawal, no subscription is created and the Stripe subscription is cancelled on the spot (billing does not continue). If it cannot be cancelled, an error is returned so that Stripe resends the notification. The same goes for suspended members.
 - **Screen**: "Withdraw" at the bottom of My Page. After entering the password and pressing, it is sent only if it passes the confirmation dialog. On success it returns to the login screen.
 - An order's `member_id` can now be read as `None` when there is no link (guest purchase, after withdrawal) (reading it as a `String` had turned NULL into an empty string).
 

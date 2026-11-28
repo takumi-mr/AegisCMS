@@ -14,7 +14,7 @@ use aegis_core::{
     AegisError, AuditAction, AuditActor, AuditEvent, AuditOutcome, CacheBackend, Result,
     ShippingAddress,
 };
-use aegis_db::{DatabaseAdapter, MemberRecord};
+use aegis_db::{DatabaseAdapter, MemberChanges, MemberRecord};
 
 use crate::config::{MemberRegistration, MembersConfig};
 use jiff::Timestamp;
@@ -545,6 +545,37 @@ impl MemberService {
     /// 注文・レビュー・投稿など、機能ごとのデータの後始末（会員との紐づきを外す・匿名にする）は、
     /// 呼び出す側が、この前に行う（本人の確認も `confirm_password` で先に済ませる）。
     /// 監査ログにはメールアドレスを残さない。途中で失敗しても、同じ手順をやり直せる
+    /// 退会を始める: 会員を `deleting` にして、すべてのセッションを失効させる。後始末（契約の解約・注文や
+    /// 投稿の匿名化）の間に、新しい注文・投稿・契約をさせないため。有効な会員でなければ `PermissionDenied`
+    pub async fn begin_deletion(&self, member_id: &str) -> Result<()> {
+        let changes = MemberChanges {
+            status: Some("deleting".to_string()),
+            ..Default::default()
+        };
+        if !self
+            .db
+            .update_member_fields(member_id, &changes, &now(), Some("active"))
+            .await?
+        {
+            return Err(AegisError::PermissionDenied(
+                "This member account is not active".to_string(),
+            ));
+        }
+        self.revoke_sessions(member_id).await
+    }
+
+    /// 退会の後始末に失敗したとき、`deleting` の会員を `active` に戻す（ほかの状態になっていれば変えない）
+    pub async fn cancel_deletion(&self, member_id: &str) -> Result<()> {
+        let changes = MemberChanges {
+            status: Some("active".to_string()),
+            ..Default::default()
+        };
+        self.db
+            .update_member_fields(member_id, &changes, &now(), Some("deleting"))
+            .await?;
+        Ok(())
+    }
+
     pub async fn delete_account(
         &self,
         member_id: &str,
@@ -654,14 +685,28 @@ impl MemberService {
                     ));
                 }
                 self.cache.delete(&key).await?;
+                let mut changes = MemberChanges {
+                    status: Some("active".to_string()),
+                    ..Default::default()
+                };
                 if let Some(registration) = pending.registration {
-                    record.password_hash = registration.password_hash;
-                    record.name = registration.name;
-                    record.phone = registration.phone;
+                    changes.password_hash = Some(registration.password_hash);
+                    changes.name = Some(registration.name);
+                    changes.phone = Some(registration.phone);
                 }
-                record.status = "active".to_string();
-                record.updated_at = now();
-                self.db.update_member(&record).await?;
+                // 確認待ちのままのときだけ（同時に別のリンクで確認された・停止されたなら変えない）
+                if !self
+                    .db
+                    .update_member_fields(&record.id, &changes, &now(), Some("unverified"))
+                    .await?
+                {
+                    return Err(invalid());
+                }
+                record = self
+                    .db
+                    .get_member_by_id(&record.id)
+                    .await?
+                    .ok_or_else(invalid)?;
                 let event = AuditEvent::new(AuditAction::MemberVerify, AuditOutcome::Success)
                     .with_actor(Some(AuditActor {
                         user_id: record.id.clone(),
@@ -687,6 +732,9 @@ impl MemberService {
         ip: Option<String>,
         user_agent: Option<String>,
     ) -> Result<(MemberSessionData, MemberResponse)> {
+        // セッションの発行時刻は、会員を読む前のこの時刻にする。パスワードの検証中に停止・パスワードの
+        // 変更（どれもセッションを失効させる）があれば、このログインのセッションも効かない
+        let login_started = Timestamp::now();
         let email = normalize_email(&req.email);
         let member = self.db.get_member_by_email(&email).await?;
 
@@ -719,7 +767,7 @@ impl MemberService {
             ));
         }
 
-        let session = self.create_session(&record).await?;
+        let session = self.create_session(&record, login_started).await?;
 
         let login_time = now();
         self.db
@@ -743,8 +791,13 @@ impl MemberService {
     }
 
     /// セッションの検証
-    /// 会員のセッションを作って、キャッシュに置く
-    async fn create_session(&self, record: &MemberRecord) -> Result<MemberSessionData> {
+    /// 会員のセッションを作って、キャッシュに置く。`issued_at` は失効の判定に使う発行時刻
+    /// （会員を読む前の時刻を渡す。未来の時刻は今に揃える）
+    pub(crate) async fn create_session(
+        &self,
+        record: &MemberRecord,
+        issued_at: Timestamp,
+    ) -> Result<MemberSessionData> {
         let token = format!("{}{}", MEMBER_TOKEN_PREFIX, Uuid::new_v4().simple());
         let session = MemberSessionData {
             token: token.clone(),
@@ -753,7 +806,7 @@ impl MemberService {
             name: record.name.clone(),
             created_at: now(),
             expires_at: future_timestamp(self.session_ttl_secs),
-            issued_at_micros: Timestamp::now().as_microsecond(),
+            issued_at_micros: issued_at.min(Timestamp::now()).as_microsecond(),
         };
         let session_json =
             serde_json::to_string(&session).map_err(|e| AegisError::Internal(e.to_string()))?;
@@ -779,6 +832,7 @@ impl MemberService {
     /// 同じ会員の新しいセッションを作る（パスワードの変更で全セッションを失効させたあと、
     /// 変更した本人の画面を続けて使えるようにするため）
     pub async fn reissue_session(&self, member_id: &str) -> Result<MemberSessionData> {
+        let started = Timestamp::now();
         let record = self
             .db
             .get_member_by_id(member_id)
@@ -789,7 +843,7 @@ impl MemberService {
                 "This member account has been suspended".to_string(),
             ));
         }
-        self.create_session(&record).await
+        self.create_session(&record, started).await
     }
 
     pub async fn verify_session(&self, token: &str) -> Result<Option<MemberSessionData>> {
@@ -862,9 +916,15 @@ impl MemberService {
             .get_member_by_id(member_id)
             .await?
             .ok_or_else(|| AegisError::NotFound("Member not found".to_string()))?;
-        let previous = std::mem::replace(&mut record.avatar_key, avatar_key);
+        let previous = std::mem::replace(&mut record.avatar_key, avatar_key.clone());
         record.updated_at = now();
-        self.db.update_member(&record).await?;
+        let changes = MemberChanges {
+            avatar_key: Some(avatar_key),
+            ..Default::default()
+        };
+        self.db
+            .update_member_fields(member_id, &changes, &record.updated_at, None)
+            .await?;
         Ok((record.into(), previous))
     }
 
@@ -874,35 +934,38 @@ impl MemberService {
         member_id: &str,
         req: MemberUpdateProfileRequest,
     ) -> Result<MemberResponse> {
-        let mut record = self
+        let record = self
             .db
             .get_member_by_id(member_id)
             .await?
             .ok_or_else(|| AegisError::NotFound("Member not found".to_string()))?;
 
+        // 書くのは、変えた列だけ。読んでから書くまでの間（パスワードの検証・ハッシュ化）に管理者が
+        // 停止・ランクを変えても、古い値で消さない
+        let mut changes = MemberChanges::default();
         if let Some(name) = req.name {
             if name.trim().is_empty() {
                 return Err(AegisError::Validation("Name cannot be empty".to_string()));
             }
-            record.name = name.trim().to_string();
+            changes.name = Some(name.trim().to_string());
         }
 
         if let Some(nickname) = req.nickname {
-            record.nickname = normalize_nickname(&nickname)?;
+            changes.nickname = Some(normalize_nickname(&nickname)?);
         }
 
         if let Some(phone) = req.phone {
-            record.phone = if phone.trim().is_empty() {
+            changes.phone = Some(if phone.trim().is_empty() {
                 None
             } else {
                 Some(phone.trim().to_string())
-            };
+            });
         }
 
         if let Some(ref addr) = req.shipping_address {
-            record.shipping_address_json = Some(
+            changes.shipping_address_json = Some(Some(
                 serde_json::to_string(addr).map_err(|e| AegisError::Validation(e.to_string()))?,
-            );
+            ));
         }
 
         // パスワード変更
@@ -923,11 +986,24 @@ impl MemberService {
                     MIN_PASSWORD_LEN
                 )));
             }
-            record.password_hash = hash_password_blocking(new_pw).await?;
+            changes.password_hash = Some(hash_password_blocking(new_pw).await?);
         }
 
-        record.updated_at = now();
-        self.db.update_member(&record).await?;
+        // 本人の更新は、有効な会員のときだけ（停止された会員は、自分で何も変えられない）
+        if !self
+            .db
+            .update_member_fields(member_id, &changes, &now(), Some("active"))
+            .await?
+        {
+            return Err(AegisError::PermissionDenied(
+                "This account is not active".to_string(),
+            ));
+        }
+        let record = self
+            .db
+            .get_member_by_id(member_id)
+            .await?
+            .ok_or_else(|| AegisError::NotFound("Member not found".to_string()))?;
         // パスワードを変えたら、ほかの端末のセッションも終わらせる（呼び出し元が、本人の分は作り直す）
         if req.new_password.is_some() {
             self.revoke_sessions(member_id).await?;
@@ -998,8 +1074,13 @@ impl MemberService {
             .await?
             .ok_or_else(|| AegisError::NotFound("Member not found".to_string()))?;
         let previous = std::mem::replace(&mut record.level, level.to_string());
-        record.updated_at = now();
-        self.db.update_member(&record).await?;
+        let changes = MemberChanges {
+            level: Some(level.to_string()),
+            ..Default::default()
+        };
+        self.db
+            .update_member_fields(member_id, &changes, &now(), None)
+            .await?;
 
         let event = AuditEvent::new(AuditAction::MemberUpdate, AuditOutcome::Success)
             .with_actor(Some(AuditActor {
@@ -1133,13 +1214,25 @@ impl MemberService {
             return Err(invalid());
         }
 
-        record.password_hash = hash_password_blocking(new_password).await?;
+        let mut changes = MemberChanges {
+            password_hash: Some(hash_password_blocking(new_password).await?),
+            ..Default::default()
+        };
         // メールで受け取ったリンクを開けたので、アドレスの確認にもなる
         if record.status == "unverified" {
-            record.status = "active".to_string();
+            changes.status = Some("active".to_string());
         }
-        record.updated_at = now();
-        self.db.update_member(&record).await?;
+        // 確かめた時点の状態のままのときだけ変える（ハッシュ化の間に停止されたら、停止を取り消さない）
+        if !self
+            .db
+            .update_member_fields(&record.id, &changes, &now(), Some(&record.status))
+            .await?
+        {
+            return Err(invalid());
+        }
+        if let Some(status) = changes.status {
+            record.status = status;
+        }
         self.revoke_sessions(&record.id).await?;
 
         let event = AuditEvent::new(AuditAction::MemberPasswordReset, AuditOutcome::Success)

@@ -477,4 +477,101 @@ break")
         assert_eq!(default.registration, MemberRegistration::Open);
         assert_eq!(default.session_ttl_secs(), 30 * 24 * 3600);
     }
+
+    async fn active_member(service: &MemberService, email: &str) -> String {
+        service
+            .register(
+                MemberRegisterRequest {
+                    email: email.to_string(),
+                    password: "password123".to_string(),
+                    name: "Member".to_string(),
+                    phone: None,
+                    shipping_address: None,
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .id
+    }
+
+    /// 停止された会員は、自分でプロフィールを変えられず、停止も解けない（古い状態で書き戻さない）
+    #[tokio::test]
+    async fn test_a_suspended_member_cannot_update_the_profile() {
+        let (service, db) = setup_service().await;
+        let id = active_member(&service, "sus@example.com").await;
+        service.admin_set_status(&id, "suspended").await.unwrap();
+
+        let result = service
+            .update_profile(
+                &id,
+                MemberUpdateProfileRequest {
+                    name: Some("Renamed".to_string()),
+                    ..Default::default()
+                },
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(aegis_core::AegisError::PermissionDenied(_))
+        ));
+        let stored = db.get_member_by_id(&id).await.unwrap().unwrap();
+        assert_eq!(stored.status, "suspended");
+        assert_eq!(stored.name, "Member");
+    }
+
+    /// プロフィールの更新は変えた列だけを書く（管理者が付けたランクを消さない）
+    #[tokio::test]
+    async fn test_a_profile_update_writes_only_the_changed_fields() {
+        let (service, db) = setup_service().await;
+        let service = service.with_levels(vec!["free".into(), "gold".into()]);
+        let id = active_member(&service, "lv2@example.com").await;
+        service
+            .admin_set_level(&id, "gold", "admin-1")
+            .await
+            .unwrap();
+        let updated = service
+            .update_profile(
+                &id,
+                MemberUpdateProfileRequest {
+                    nickname: Some("hana".to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated.level, "gold");
+        let stored = db.get_member_by_id(&id).await.unwrap().unwrap();
+        assert_eq!(stored.level, "gold");
+        assert_eq!(stored.nickname.as_deref(), Some("hana"));
+    }
+
+    /// ログインを始めた後（パスワードの検証中）に失効があれば、そのログインのセッションは使えない
+    #[tokio::test]
+    async fn test_a_session_issued_before_a_revocation_is_rejected() {
+        let (service, db) = setup_service().await;
+        let id = active_member(&service, "rev@example.com").await;
+        let record = db.get_member_by_id(&id).await.unwrap().unwrap();
+
+        let login_started = jiff::Timestamp::now();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        service.revoke_sessions(&id).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let late = service
+            .create_session(&record, login_started)
+            .await
+            .unwrap();
+        assert!(service.verify_session(&late.token).await.unwrap().is_none());
+
+        let fresh = service
+            .create_session(&record, jiff::Timestamp::now())
+            .await
+            .unwrap();
+        assert!(service
+            .verify_session(&fresh.token)
+            .await
+            .unwrap()
+            .is_some());
+    }
 }

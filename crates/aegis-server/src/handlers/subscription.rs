@@ -509,20 +509,37 @@ async fn start_from_checkout(
         .await;
         return Ok(());
     }
-    if state
+    // 会員がいない（退会した）・有効でない（退会の途中・停止中）なら、契約を作らず、Stripe の契約もすぐに止める。
+    // 退会の後始末の間に支払いが済んでも、課金を続けない。止められなければ失敗を返し、通知を送り直してもらう
+    let member = state
         .db
         .get_member_by_id(member_id)
         .await
-        .map_err(internal)?
-        .is_none()
-    {
+        .map_err(internal)?;
+    let refusal = match &member {
+        None => Some("unknown_member"),
+        Some(member) if member.status != "active" => Some("member_not_active"),
+        Some(_) => None,
+    };
+    if let Some(refusal) = refusal {
+        if let Err(e) = stripe_client(state)?
+            .delete(&format!("/v1/subscriptions/{stripe_id}"))
+            .await
+        {
+            tracing::error!("Stripe cancel of an orphan subscription failed: {}", e);
+            return Err(api_error(
+                StatusCode::BAD_GATEWAY,
+                "The payment service could not cancel the subscription",
+                "cancel_failed",
+            ));
+        }
         record(
             state,
             audit,
             AuditAction::PurchaseUpdate,
             AuditOutcome::Failure,
             &placeholder,
-            problem("unknown_member"),
+            problem(refusal),
         )
         .await;
         return Ok(());

@@ -440,9 +440,18 @@ pub async fn delete_object(
     for r in &references {
         if r.content_type == "member" {
             match state.db.get_member_by_id(&r.id).await {
-                Ok(Some(mut member)) => {
-                    member.avatar_key = None;
-                    if let Err(e) = state.db.update_member(&member).await {
+                Ok(Some(member)) => {
+                    let changes = aegis_db::MemberChanges {
+                        avatar_key: Some(None),
+                        ..Default::default()
+                    };
+                    let updated_at =
+                        aegis_core::time::TimestampExt::to_rfc3339_secs(&jiff::Timestamp::now());
+                    if let Err(e) = state
+                        .db
+                        .update_member_fields(&member.id, &changes, &updated_at, None)
+                        .await
+                    {
                         tracing::warn!("Failed to clear avatar_key for member '{}': {}", r.id, e);
                     }
                 }
