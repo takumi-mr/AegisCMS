@@ -11,11 +11,10 @@
 
 セキュリティ監査（[docs/security_race_condition_audit.md](docs/security_race_condition_audit.md) 第 2 版）の対応を、優先度（P0 → P1 → P2）の順に進める。各項目の末尾の ID は監査レポートの指摘番号。
 
-### バッチ 3 [P0〜P1]: 会員アカウントの乗っ取り・競合・退会整合性 (`fix/members-concurrency-and-takeover`)
+### バッチ 3 [P1]: 会員アカウントの競合・退会整合性 (`fix/members-concurrency-and-takeover`)
 
-- [ ] [P0] 事前登録（`unverified`）パスワード上書きによるアカウント乗っ取り対策（再登録で `password_hash` を上書きせず、登録内容を確認トークン側の `PendingToken` に持たせて確認時に反映、反映は `WHERE id = ? AND status = 'unverified'`）（`crates/aegis-members/src/member.rs`）[B-04]
 - [ ] [P1] `_aegis_members` 全列上書き（Lost Update）解消（プロフィール・パスワード・アバター・ステータス・ランクごとの列限定 `UPDATE` へ分離、会員自己更新に `AND status = 'active'` 条件を付与）（`crates/aegis-db/src/members.rs`、`crates/aegis-members/src/member.rs`）[A-06]
-- [ ] [P1] 会員ログイン中（Argon2 実行中）の停止/パスワード変更すり抜け対策（セッション発行時刻の基準・DB ステータス再確認）と会員系 Argon2id 処理の `spawn_blocking` 化（`crates/aegis-members/src/member.rs`、`crates/aegis-server/src/handlers/members.rs`）[A-03 の会員部分、B-11]
+- [ ] [P1] 会員ログイン中（Argon2 実行中）の停止/パスワード変更すり抜け対策（セッション発行時刻の基準・DB ステータス再確認）（`crates/aegis-members/src/member.rs`、`crates/aegis-server/src/handlers/members.rs`）[A-03 の会員部分]
 - [ ] [P1] 会員退会（`delete_me`）の競合対策（パスワード確認直後に `deleting`/`suspended` 化＋即時セッション失効、`start_from_checkout` 側で `member.status == "active"` 確認）（`crates/aegis-server/src/handlers/{members,subscription}.rs`）[A-13]
 
 ---

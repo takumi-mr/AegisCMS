@@ -261,7 +261,8 @@
     );
   }
 
-  // The link of the confirmation email carries the token: read it, take it out of the address bar, use it once
+  // The link of the confirmation email carries the token: read it, take it out of the address bar, and
+  // confirm it once with the password of the sign-up
   function verifyView() {
     var params = new URLSearchParams(window.location.search);
     var token = params.get('token') || '';
@@ -279,16 +280,31 @@
       failed();
       return;
     }
-    show([h('h2', {}, [msg('acct_verify_title')]), h('p', { class: 'aegis-muted' }, [msg('acct_verifying')])]);
-    api('POST', '/verify', { token: token })
-      .then(function () {
-        show([
-          h('h2', {}, [msg('acct_verify_title')]),
-          notice(msg('acct_verify_done'), 'ok'),
-          h('p', {}, [link(config.loginUrl, msg('acct_login'))]),
-        ]);
-      })
-      .catch(failed);
+    // The password of the sign-up that sent this link: someone who signed up again with the same address
+    // cannot get the account confirmed with their password by the owner opening their link
+    show([
+      h('h2', {}, [msg('acct_verify_title')]),
+      h('p', {}, [msg('acct_verify_password_prompt')]),
+      form(
+        [field(msg('acct_password'), input('password', 'password', { required: true, autocomplete: 'current-password' }))],
+        msg('acct_verify_submit'),
+        function (data) {
+          return api('POST', '/verify', { token: token, password: data.password })
+            .then(function () {
+              show([
+                h('h2', {}, [msg('acct_verify_title')]),
+                notice(msg('acct_verify_done'), 'ok'),
+                h('p', {}, [link(config.loginUrl, msg('acct_login'))]),
+              ]);
+            })
+            .catch(function (error) {
+              // A wrong password: stay on the form. Anything else: the link no longer works
+              if (error.status === 401) throw new Error(msg('acct_verify_wrong_password'));
+              failed();
+            });
+        }
+      ),
+    ]);
   }
 
   // The link of the email carries the token: take it out of the address bar once it is read

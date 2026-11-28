@@ -10,6 +10,7 @@ mod tests {
 
     use crate::member::{
         MemberLoginRequest, MemberRegisterRequest, MemberService, EMAIL_NOT_VERIFIED_MESSAGE,
+        MAX_VERIFY_PASSWORD_ATTEMPTS,
     };
 
     async fn setup_service() -> (MemberService, Arc<dyn DatabaseAdapter>) {
@@ -85,8 +86,15 @@ mod tests {
             .await;
         assert!(matches!(wrong, Err(AegisError::Authentication(_))));
 
+        // 登録したときと違うパスワードでは確認できない（リンクは残る）
+        assert!(matches!(
+            service
+                .verify_email(&verification.token, "wrong-password-1", None, None)
+                .await,
+            Err(AegisError::Authentication(_))
+        ));
         let confirmed = service
-            .verify_email(&verification.token, None, None)
+            .verify_email(&verification.token, "password123", None, None)
             .await
             .unwrap();
         assert_eq!(confirmed.status, "active");
@@ -97,11 +105,13 @@ mod tests {
 
         // リンクは 1 回だけ。作り物も通らない
         assert!(matches!(
-            service.verify_email(&verification.token, None, None).await,
+            service
+                .verify_email(&verification.token, "password123", None, None)
+                .await,
             Err(AegisError::Validation(_))
         ));
         assert!(service
-            .verify_email(&"0".repeat(64), None, None)
+            .verify_email(&"0".repeat(64), "password123", None, None)
             .await
             .is_err());
     }
@@ -132,7 +142,7 @@ mod tests {
             .unwrap()
             .unwrap();
         service
-            .verify_email(&owners.token, None, None)
+            .verify_email(&owners.token, "owners-password-1", None, None)
             .await
             .unwrap();
         assert!(service
@@ -237,7 +247,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        other.verify_email(&v.token, None, None).await.unwrap();
+        other
+            .verify_email(&v.token, "password123", None, None)
+            .await
+            .unwrap();
         assert!(other
             .resend_verification("done@example.com", None)
             .await
@@ -294,5 +307,107 @@ mod tests {
             )
             .await
             .is_ok());
+    }
+
+    /// 本人が登録したあとで他人が同じアドレスで登録し直しても、他人のパスワードは会員に書かれない。
+    /// 他人の登録で届いたリンクを本人が開いても、本人のパスワードでは有効にならない
+    #[tokio::test]
+    async fn test_registering_again_cannot_take_over_the_owners_confirmation() {
+        let (service, db) = setup_service().await;
+        let owners = service
+            .register_pending(
+                register_request("owner@example.com", "owners-password-1"),
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let attackers = service
+            .register_pending(
+                register_request("owner@example.com", "attacker-password"),
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        // 確認が済むまで、会員の行は最初の登録のまま
+        let stored = db
+            .get_member_by_email("owner@example.com")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            aegis_auth::password::verify_password("owners-password-1", &stored.password_hash)
+                .unwrap()
+        );
+
+        // 他人の登録のリンクを本人が開き、本人のパスワードを入れても有効にならない
+        assert!(matches!(
+            service
+                .verify_email(&attackers.token, "owners-password-1", None, None)
+                .await,
+            Err(AegisError::Authentication(_))
+        ));
+        // 本人のリンクで確認すれば、本人のパスワードで入れる。他人のパスワードでは入れない
+        service
+            .verify_email(&owners.token, "owners-password-1", None, None)
+            .await
+            .unwrap();
+        assert!(service
+            .login(
+                login_request("owner@example.com", "owners-password-1"),
+                None,
+                None
+            )
+            .await
+            .is_ok());
+        assert!(service
+            .login(
+                login_request("owner@example.com", "attacker-password"),
+                None,
+                None
+            )
+            .await
+            .is_err());
+        // 確認が済んだあとは、他人のリンクを他人のパスワードで開いても何も変わらない
+        service
+            .verify_email(&attackers.token, "attacker-password", None, None)
+            .await
+            .unwrap();
+        assert!(service
+            .login(
+                login_request("owner@example.com", "attacker-password"),
+                None,
+                None
+            )
+            .await
+            .is_err());
+    }
+
+    /// パスワードを続けて間違えると、そのリンクは使えなくなる（総当たりさせない）
+    #[tokio::test]
+    async fn test_a_confirmation_link_stops_after_repeated_wrong_passwords() {
+        let (service, _) = setup_service().await;
+        let v = service
+            .register_pending(register_request("b@example.com", "password123"), None, None)
+            .await
+            .unwrap()
+            .unwrap();
+        for _ in 0..MAX_VERIFY_PASSWORD_ATTEMPTS {
+            assert!(matches!(
+                service
+                    .verify_email(&v.token, "wrong-password-1", None, None)
+                    .await,
+                Err(AegisError::Authentication(_))
+            ));
+        }
+        assert!(matches!(
+            service
+                .verify_email(&v.token, "password123", None, None)
+                .await,
+            Err(AegisError::Validation(_))
+        ));
     }
 }

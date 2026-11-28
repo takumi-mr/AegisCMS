@@ -268,10 +268,14 @@ fn send_verification_email(state: &AppState, verification: &MemberVerification) 
 #[derive(Debug, Deserialize)]
 pub struct VerifyRequest {
     pub token: String,
+    /// 登録したときのパスワード（このリンクを発行した登録のもの）
+    #[serde(default)]
+    pub password: String,
 }
 
-/// `POST /api/v1/members/verify` — 確認メールのリンクのトークンで、メールアドレスを確認する。
-/// 確認が済むと、ログインできる
+/// `POST /api/v1/members/verify` — 確認メールのリンクのトークンと、登録したときのパスワードで、
+/// メールアドレスを確認する（`{ "token", "password" }`）。確認が済むと、ログインできる。
+/// パスワードが違えば `401`、リンクが無効・期限切れなら `400`
 pub async fn verify_email(
     State(state): State<Arc<AppState>>,
     ClientIp(client_ip): ClientIp,
@@ -290,7 +294,7 @@ pub async fn verify_email(
         .and_then(|h| h.to_str().ok())
         .map(str::to_string);
     service
-        .verify_email(&req.token, client_ip, user_agent)
+        .verify_email(&req.token, &req.password, client_ip, user_agent)
         .await
         .map_err(map_aegis_error)?;
     Ok(Json(json!({ "status": "verified" })))
