@@ -624,36 +624,64 @@ pub async fn delete_me(
         .confirm_password(&session.member_id, &req.password)
         .await
         .map_err(map_aegis_error)?;
-    // 2. 機能ごとのデータの後始末（注文の紐づきを外す・レビューを匿名にする）。会員の行を消す前に行う
-    let product_ids = aegis_commerce::member_data::release_member(&*state.db, &session.member_id)
+    // 1b. 退会の途中にする。すべてのセッションを失効させ、後始末の間に新しい注文・投稿・契約をさせない
+    service
+        .begin_deletion(&session.member_id)
         .await
         .map_err(map_aegis_error)?;
-    // 2b. 掲示板の投稿も、残して匿名にする（スレッドが途切れないように）
-    if let Some(forum) = state.forum.as_ref() {
-        let anonymized = forum
-            .release_member(&session.member_id)
-            .await
-            .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        if anonymized > 0 {
-            let mut tags = aegis_cache::CacheTags::new();
-            tags.add_dependency("collection", "forum");
-            crate::cdn::purge_tags(&state, &tags).await;
+    let cleanup = async {
+        // 2. 機能ごとのデータの後始末（注文の紐づきを外す・レビューを匿名にする）。会員の行を消す前に行う
+        let product_ids =
+            aegis_commerce::member_data::release_member(&*state.db, &session.member_id)
+                .await
+                .map_err(map_aegis_error)?;
+        // 2b. 掲示板の投稿も、残して匿名にする（スレッドが途切れないように）
+        if let Some(forum) = state.forum.as_ref() {
+            let anonymized = forum
+                .release_member(&session.member_id)
+                .await
+                .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            if anonymized > 0 {
+                let mut tags = aegis_cache::CacheTags::new();
+                tags.add_dependency("collection", "forum");
+                crate::cdn::purge_tags(&state, &tags).await;
+            }
         }
-    }
-    // 2c-0. 契約中のサブスクは、課金が続かないように解約する（解約できなければ、退会を止める）
-    crate::handlers::subscription::cancel_member_subscriptions(&state, &audit, &session.member_id)
+        // 2c-0. 契約中のサブスクは、課金が続かないように解約する（解約できなければ、退会を止める）
+        crate::handlers::subscription::cancel_member_subscriptions(
+            &state,
+            &audit,
+            &session.member_id,
+        )
         .await?;
-    state
-        .db
-        .detach_member_subscriptions(&session.member_id)
-        .await
-        .map_err(map_aegis_error)?;
-    // 2c. 購入の記録は、会員との紐づきだけを外して残す（会計の記録。権利は外れる）
-    state
-        .db
-        .detach_member_purchases(&session.member_id)
-        .await
-        .map_err(map_aegis_error)?;
+        state
+            .db
+            .detach_member_subscriptions(&session.member_id)
+            .await
+            .map_err(map_aegis_error)?;
+        // 2c. 購入の記録は、会員との紐づきだけを外して残す（会計の記録。権利は外れる）
+        state
+            .db
+            .detach_member_purchases(&session.member_id)
+            .await
+            .map_err(map_aegis_error)?;
+        Ok::<_, ApiError>(product_ids)
+    }
+    .await;
+    // 後始末に失敗したら、退会を取りやめて会員を元に戻す（退会し直せる）
+    let product_ids = match cleanup {
+        Ok(product_ids) => product_ids,
+        Err(e) => {
+            if let Err(restore) = service.cancel_deletion(&session.member_id).await {
+                tracing::error!(
+                    "Failed to restore member '{}' after a failed deletion: {}",
+                    session.member_id,
+                    restore
+                );
+            }
+            return Err(e);
+        }
+    };
     // 3. 会員の行とセッションを消す
     service
         .delete_account(&session.member_id, client_ip, user_agent)

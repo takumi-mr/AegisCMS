@@ -62,7 +62,17 @@ async fn mock_stripe() -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String
                             .lock()
                             .unwrap()
                             .push(format!("DELETE /v1/subscriptions/{id}"));
-                        axum::Json(json!({ "id": id, "status": "canceled" }))
+                        // `sub_fail` で始まる契約は、Stripe が取り消しに失敗したことにする
+                        if id.starts_with("sub_fail") {
+                            return (
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                axum::Json(json!({ "error": { "message": "boom" } })),
+                            );
+                        }
+                        (
+                            StatusCode::OK,
+                            axum::Json(json!({ "id": id, "status": "canceled" })),
+                        )
                     }
                 },
             ),
@@ -1253,4 +1263,72 @@ async fn test_admins_grant_revoke_refund_and_cancel() {
         .await
         .json();
     assert_eq!(mine["level"], "free");
+}
+
+/// 有効でない（退会の途中・停止中）会員や、いない会員の支払いが済んでも、契約は作らず、Stripe の契約もすぐ止める
+#[tokio::test]
+async fn test_a_subscription_for_a_member_who_is_not_active_is_cancelled_at_once() {
+    let site = site(true).await;
+    site.member("a@example.com", "free").await;
+    let id = site.member_id("a@example.com").await;
+    site.state
+        .db
+        .update_member_fields(
+            &id,
+            &aegis_db::MemberChanges {
+                status: Some("deleting".to_string()),
+                ..Default::default()
+            },
+            "2026-11-29T00:00:00Z",
+            None,
+        )
+        .await
+        .unwrap();
+
+    for (member, stripe_id) in [(id.as_str(), "sub_7"), ("nobody", "sub_8")] {
+        let reply = site
+            .webhook(
+                subscription_checkout_event(member, "monthly", 800, stripe_id),
+                WEBHOOK_SECRET,
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+        assert!(site
+            .state
+            .db
+            .get_subscription_by_stripe_id(stripe_id)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(site
+            .calls
+            .lock()
+            .unwrap()
+            .contains(&format!("DELETE /v1/subscriptions/{stripe_id}")));
+    }
+}
+
+/// 退会の後始末に失敗したら、退会を取りやめて会員を元に戻す（ログインし直して、退会し直せる）。
+/// 後始末の間は会員のセッションを使えない
+#[tokio::test]
+async fn test_a_failed_leave_restores_the_member() {
+    let site = site(true).await;
+    let token = site.subscribed_member("a@example.com", "sub_fail_1").await;
+    let id = site.member_id("a@example.com").await;
+    let reply = site
+        .send(
+            Request::delete("/api/v1/members/me")
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(json!({ "password": "password123" }).to_string()))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::BAD_GATEWAY, "{}", reply.body);
+
+    let member = site.state.db.get_member_by_id(&id).await.unwrap().unwrap();
+    assert_eq!(member.status, "active");
+    // 退会を始めた時点でセッションは失効している
+    let me = site.get("/api/v1/members/me", Some(&token)).await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
 }
