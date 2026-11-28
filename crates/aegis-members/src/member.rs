@@ -100,6 +100,37 @@ pub struct MemberVerification {
 struct PendingToken {
     member_id: String,
     email: String,
+    /// メールの確認だけ: このリンクを発行した登録の内容。確認するときにパスワードを確かめてから会員に反映する。
+    /// 古い形式のトークン（無い）は、会員に保存してあるパスワードで確かめる
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registration: Option<PendingRegistration>,
+}
+
+/// まだ確認していない登録の内容（確認が済むまで会員の行には書かない）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PendingRegistration {
+    password_hash: String,
+    name: String,
+    phone: Option<String>,
+}
+
+/// 確認のリンクで、パスワードを試せる回数。超えたらそのリンクは使えなくする
+pub(crate) const MAX_VERIFY_PASSWORD_ATTEMPTS: u64 = 5;
+
+/// Argon2id のハッシュを別スレッドで作る（非同期の実行スレッドを止めない）
+async fn hash_password_blocking(password: &str) -> Result<String> {
+    let password = password.to_string();
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|e| AegisError::Internal(format!("Password hashing task failed: {}", e)))?
+}
+
+/// パスワードを別スレッドで検証する
+async fn verify_password_blocking(password: &str, password_hash: &str) -> Result<bool> {
+    let (password, password_hash) = (password.to_string(), password_hash.to_string());
+    tokio::task::spawn_blocking(move || verify_password(&password, &password_hash))
+        .await
+        .map_err(|e| AegisError::Internal(format!("Password verification task failed: {}", e)))?
 }
 
 fn sha256_hex(value: &str) -> String {
@@ -368,7 +399,7 @@ impl MemberService {
         ip: Option<String>,
         user_agent: Option<String>,
     ) -> Result<MemberRecord> {
-        let password_hash = hash_password(&req.password)?;
+        let password_hash = hash_password_blocking(&req.password).await?;
         let id = Uuid::new_v4().to_string();
         let timestamp = now();
         let shipping_json = req
@@ -411,9 +442,12 @@ impl MemberService {
     }
 
     /// 確認が要るときの会員登録。会員は `unverified`（確認が済むまでログインできない）で作る。
-    /// 登録済みのアドレスは、応答で区別できないよう `Ok(None)` を返す。まだ確認していない会員のアドレスで
-    /// 登録し直したときは、名前とパスワードを今の登録のもので置き換えて、確認メールを送り直す
-    /// （他人のアドレスで先に登録されても、本人が登録し直せば、本人のものになる）
+    /// 登録済みのアドレスは、応答で区別できないよう `Ok(None)` を返す。
+    ///
+    /// まだ確認していない会員のアドレスで登録し直したときは、会員の行を書き換えず、その登録の内容
+    /// （名前・パスワード）を持つ確認メールを送る。確認では、そのリンクの登録のパスワードを入力してもらう
+    /// （[`verify_email`](Self::verify_email)）。他人が同じアドレスで登録し直しても、その人のパスワードを知らない
+    /// 本人がリンクを開いても有効にならず、本人が自分の登録のリンクで確認すれば本人のものになる
     pub async fn register_pending(
         &self,
         req: MemberRegisterRequest,
@@ -421,27 +455,39 @@ impl MemberService {
         user_agent: Option<String>,
     ) -> Result<Option<MemberVerification>> {
         let email = self.check_registration(&req)?;
-        let member = match self.db.get_member_by_email(&email).await? {
+        let (member, registration) = match self.db.get_member_by_email(&email).await? {
             None => {
-                self.insert_member(req, email, "unverified", ip, user_agent)
-                    .await?
+                let member = self
+                    .insert_member(req, email, "unverified", ip, user_agent)
+                    .await?;
+                let registration = PendingRegistration {
+                    password_hash: member.password_hash.clone(),
+                    name: member.name.clone(),
+                    phone: member.phone.clone(),
+                };
+                (member, registration)
             }
-            Some(mut existing) if existing.status == "unverified" => {
-                existing.password_hash = hash_password(&req.password)?;
-                existing.name = req.name.trim().to_string();
-                existing.phone = req.phone.map(|p| p.trim().to_string());
-                existing.updated_at = now();
-                self.db.update_member(&existing).await?;
-                existing
+            Some(existing) if existing.status == "unverified" => {
+                let registration = PendingRegistration {
+                    password_hash: hash_password_blocking(&req.password).await?,
+                    name: req.name.trim().to_string(),
+                    phone: req.phone.map(|p| p.trim().to_string()),
+                };
+                (existing, registration)
             }
             // 登録済み（有効・停止中）。登録の有無を応答で教えない
             Some(_) => return Ok(None),
         };
-        self.issue_verification(member).await
+        self.issue_verification(member, Some(registration)).await
     }
 
-    /// 確認メールの情報を作る。同じ宛先へのメールは 1 時間に 3 通まで（超えた分は送らず `None`）
-    async fn issue_verification(&self, member: MemberRecord) -> Result<Option<MemberVerification>> {
+    /// 確認メールの情報を作る。同じ宛先へのメールは 1 時間に 3 通まで（超えた分は送らず `None`）。
+    /// `registration` が無いとき（送り直し）は、会員に保存してある内容のリンクにする
+    async fn issue_verification(
+        &self,
+        member: MemberRecord,
+        registration: Option<PendingRegistration>,
+    ) -> Result<Option<MemberVerification>> {
         let sent = self
             .cache
             .increment(
@@ -453,9 +499,16 @@ impl MemberService {
             return Ok(None);
         }
         let token = random_token();
+        let registration = registration.unwrap_or_else(|| PendingRegistration {
+            password_hash: member.password_hash.clone(),
+            name: member.name.clone(),
+            phone: member.phone.clone(),
+        });
+        let name = registration.name.clone();
         let pending = PendingToken {
             member_id: member.id.clone(),
             email: member.email.clone(),
+            registration: Some(registration),
         };
         let value =
             serde_json::to_string(&pending).map_err(|e| AegisError::Internal(e.to_string()))?;
@@ -469,7 +522,7 @@ impl MemberService {
         Ok(Some(MemberVerification {
             token,
             email: member.email,
-            name: member.name,
+            name,
         }))
     }
 
@@ -480,7 +533,7 @@ impl MemberService {
             .get_member_by_id(member_id)
             .await?
             .ok_or_else(|| AegisError::NotFound("Member not found".to_string()))?;
-        if !verify_password(password, &record.password_hash)? {
+        if !verify_password_blocking(password, &record.password_hash).await? {
             return Err(AegisError::Authentication(
                 "Password does not match".to_string(),
             ));
@@ -538,15 +591,20 @@ impl MemberService {
             }
         }
         match self.db.get_member_by_email(&email).await? {
-            Some(member) if member.status == "unverified" => self.issue_verification(member).await,
+            Some(member) if member.status == "unverified" => {
+                self.issue_verification(member, None).await
+            }
             _ => Ok(None),
         }
     }
 
-    /// 確認リンクのトークンで、メールアドレスを確認する（会員は `active` になる）。トークンは 1 回だけ
+    /// 確認リンクのトークンと、そのリンクを発行した登録のパスワードで、メールアドレスを確認する
+    /// （会員は `active` になり、その登録の名前・パスワードになる）。トークンは 1 回だけ。
+    /// パスワードが違えば `Authentication`（リンクは残る。続けて間違えるとリンクは使えなくなる）
     pub async fn verify_email(
         &self,
         token: &str,
+        password: &str,
         ip: Option<String>,
         user_agent: Option<String>,
     ) -> Result<MemberResponse> {
@@ -561,7 +619,6 @@ impl MemberService {
         let Some(value) = self.cache.get(&key).await? else {
             return Err(invalid());
         };
-        self.cache.delete(&key).await?;
         let pending: PendingToken = serde_json::from_str(&value).map_err(|_| invalid())?;
 
         let mut record = self
@@ -574,6 +631,34 @@ impl MemberService {
         }
         match record.status.as_str() {
             "unverified" => {
+                // このリンクを発行した登録のパスワードを知っている人だけが、アドレスを確かめられる。
+                // 他人が同じアドレスで登録し直したリンクを本人が開いても、他人のパスワードで有効にならない
+                let expected = pending
+                    .registration
+                    .as_ref()
+                    .map(|r| r.password_hash.as_str())
+                    .unwrap_or(record.password_hash.as_str());
+                if !verify_password_blocking(password, expected).await? {
+                    let failures = self
+                        .cache
+                        .increment(
+                            &format!("member_verify_fail:{}", sha256_hex(token)),
+                            Some(EMAIL_VERIFICATION_TTL_SECS),
+                        )
+                        .await?;
+                    if failures >= MAX_VERIFY_PASSWORD_ATTEMPTS {
+                        self.cache.delete(&key).await?;
+                    }
+                    return Err(AegisError::Authentication(
+                        "The password does not match the one you registered with".to_string(),
+                    ));
+                }
+                self.cache.delete(&key).await?;
+                if let Some(registration) = pending.registration {
+                    record.password_hash = registration.password_hash;
+                    record.name = registration.name;
+                    record.phone = registration.phone;
+                }
                 record.status = "active".to_string();
                 record.updated_at = now();
                 self.db.update_member(&record).await?;
@@ -587,7 +672,9 @@ impl MemberService {
                 self.audit.record(event).await;
             }
             // すでに確認済み（別のリンクで確認した）。何も変えない
-            "active" => {}
+            "active" => {
+                self.cache.delete(&key).await?;
+            }
             _ => return Err(invalid()),
         }
         Ok(record.into())
@@ -607,14 +694,15 @@ impl MemberService {
             Some(c) => c,
             None => {
                 // タイミング攻撃防御
-                verify_dummy_password(&req.password);
+                let password = req.password.clone();
+                let _ = tokio::task::spawn_blocking(move || verify_dummy_password(&password)).await;
                 return Err(AegisError::Authentication(
                     "Invalid email or password".to_string(),
                 ));
             }
         };
 
-        if !verify_password(&req.password, &record.password_hash)? {
+        if !verify_password_blocking(&req.password, &record.password_hash).await? {
             return Err(AegisError::Authentication(
                 "Invalid email or password".to_string(),
             ));
@@ -824,7 +912,7 @@ impl MemberService {
                     "Current password is required to set a new password".to_string(),
                 )
             })?;
-            if !verify_password(current_pw, &record.password_hash)? {
+            if !verify_password_blocking(current_pw, &record.password_hash).await? {
                 return Err(AegisError::Authentication(
                     "Current password does not match".to_string(),
                 ));
@@ -835,7 +923,7 @@ impl MemberService {
                     MIN_PASSWORD_LEN
                 )));
             }
-            record.password_hash = hash_password(new_pw)?;
+            record.password_hash = hash_password_blocking(new_pw).await?;
         }
 
         record.updated_at = now();
@@ -986,6 +1074,7 @@ impl MemberService {
         let pending = PendingToken {
             member_id: member.id.clone(),
             email: member.email.clone(),
+            registration: None,
         };
         let value =
             serde_json::to_string(&pending).map_err(|e| AegisError::Internal(e.to_string()))?;
@@ -1044,10 +1133,7 @@ impl MemberService {
             return Err(invalid());
         }
 
-        let password = new_password.to_string();
-        record.password_hash = tokio::task::spawn_blocking(move || hash_password(&password))
-            .await
-            .map_err(|e| AegisError::Internal(format!("Password hashing task failed: {}", e)))??;
+        record.password_hash = hash_password_blocking(new_password).await?;
         // メールで受け取ったリンクを開けたので、アドレスの確認にもなる
         if record.status == "unverified" {
             record.status = "active".to_string();
