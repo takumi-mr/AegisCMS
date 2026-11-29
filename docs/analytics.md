@@ -70,7 +70,8 @@ In the **Analytics** tab (shown only when `[analytics].enabled = true`; viewer a
 - **Totals of page views and visitors, and comparison with the previous period**: shows the comparison (percentage change and the previous period's figures) with the immediately preceding period of the same length as the selected one (the previous week, previous month, etc.).
 - **Day-by-day trend**: switchable between a graph (daily values can be read with the arrow keys) and a table.
 - **Breakdown rankings**: shows the top of the most viewed pages, referrers, devices, UTM sources (`utm_source`), UTM campaigns (`utm_campaign`), search keywords (top queries), and searches with no results (queries with 0 hits).
-- **CSV export**: from the "CSV export" button at the top right, you can download a report CSV (with a UTF-8 BOM so Excel does not garble it) containing the day-by-day trend of the displayed period and each ranking.
+- **CSV export**: from the "CSV export" button at the top right, you can download a report CSV (with a UTF-8 BOM so Excel does not garble it) containing the day-by-day trend of the displayed period and each ranking. Values that start with `=`, `+`, `-`, `@`, a tab, or CR (visitors decide paths, referrers, and search terms) get a leading `'` so that spreadsheets do not run them as formulas.
+- **Against floods**: the beacon endpoint (`POST /api/v1/analytics/event`) and search recording count up to 120 events per minute from the same IP (the rest is not counted). The aggregates kept before writing to the DB (day, dimension, value) are capped at 50,000 combinations, and new values beyond that are not counted (so sending ever-changing values cannot exhaust memory).
 
 Dates are split in UTC.
 

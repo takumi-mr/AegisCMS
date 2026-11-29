@@ -636,6 +636,24 @@ async fn summarize_records(
         );
     }
 
+    // 公開しない項目（`public: false`。記事のパスワードのハッシュ `access_password` など）は、テーマにも
+    // `on-render-page` プラグインにも渡さない（ヘッドレス API と同じ約束）
+    let private_fields: HashMap<String, Vec<String>> = {
+        let schemas = state.schemas.read().await;
+        schemas
+            .iter()
+            .map(|(content_type, schema)| {
+                let names = schema
+                    .fields
+                    .iter()
+                    .filter(|f| !f.public)
+                    .map(|f| f.name.clone())
+                    .collect();
+                (content_type.clone(), names)
+            })
+            .collect()
+    };
+
     let mut items = Vec::with_capacity(records.len());
     for (r, relations) in records.into_iter().zip(relations) {
         tags.add_dependency(&r.content_type, &r.id);
@@ -643,6 +661,12 @@ async fn summarize_records(
         crate::cdn::add_relation_tags(tags, &relations);
         let blocks: Vec<BlockNode> = serde_json::from_str(&r.blocks_json).unwrap_or_default();
         let mut fields = r.custom_fields;
+        fields.remove(aegis_schema::ACCESS_PASSWORD_FIELD);
+        if let Some(names) = private_fields.get(&r.content_type) {
+            for name in names {
+                fields.remove(name);
+            }
+        }
         if let Some(lookup) = tag_lookups.get(&r.content_type) {
             lookup.attach(&r.id, &mut fields, tags);
         }
@@ -953,7 +977,11 @@ pub(crate) fn themed_response(result: Result<String, String>) -> Response {
             tracing::error!("Template rendering error: {}", e);
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Html(format!("<h1>Internal Server Error</h1><p>{}</p>", e)),
+                // エラーの内容はテンプレートや記事の値を含みうるので、HTML として出さない
+                Html(format!(
+                    "<h1>Internal Server Error</h1><p>{}</p>",
+                    aegis_ast::renderer::escape_html(&e)
+                )),
             )
                 .into_response()
         }

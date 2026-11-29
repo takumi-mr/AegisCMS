@@ -92,7 +92,7 @@ pub enum ScriptSource {
 ```
 
 - Add `scripts: Vec<InjectedScript>` to `PageRenderContext` (returned by `on-render-page`; the position is `<head>` only). The ABI version is raised (`abi_version` 2). For external script URLs, this site's paths also pass without declaration (`/assets/x.js`).
-- **The host removes `<script>` inside `extra_head` / `append_content` / `prepend_content`** (parsed and dropped with lol-html; `on*` attributes are dropped too). `<link>`, `<meta>`, `<style>`, and the like are as before.
+- **The host removes `<script>` inside `extra_head` / `append_content` / `prepend_content`** (parsed and dropped with lol-html; `on*` attributes, URL attributes with a dangerous scheme (such as `javascript:`, checked after decoding character references), `srcdoc` attributes, and `<meta http-equiv="refresh">` are dropped too). `<link>`, `<meta>`, `<style>`, and the like are as before.
 - **The host's validation** (on the result of `on-render-page`, before building the tag):
     - `External`: an `https://` URL whose host is in the manifest's `capabilities.csp.script_domains`. The only attributes are `src`, `async`, and `defer`, decided by the host (`onload` and the like cannot be written; the URL is escaped correctly as an attribute)
     - `Inline`: the manifest must declare **`capabilities.inline_scripts: true`** (least privilege; without the declaration it is dropped and a warning is left). A size limit (default 64 KB)

@@ -408,3 +408,39 @@ Search Query,Pageviews,Visitors
 golang,1,1"
     ));
 }
+
+/// 同じ IP からの大量の送信は、1 分の上限を超えた分を数えない
+#[tokio::test]
+async fn test_events_from_one_ip_are_capped_per_minute() {
+    let service = service(AnalyticsConfig::default()).await;
+    let now = at(5, 10);
+    let mut counted = 0;
+    for _ in 0..(MAX_EVENTS_PER_IP_PER_MINUTE + 30) {
+        if service
+            .track(view("/articles/a", "", DESKTOP, "198.51.100.7"), now)
+            .await
+            == TrackOutcome::Counted
+        {
+            counted += 1;
+        }
+    }
+    assert_eq!(counted, MAX_EVENTS_PER_IP_PER_MINUTE);
+    // 別の IP は数える
+    assert_eq!(
+        service
+            .track(view("/articles/a", "", DESKTOP, "198.51.100.8"), now)
+            .await,
+        TrackOutcome::Counted
+    );
+}
+
+/// CSV のセルは、表計算ソフトが数式として実行しない形で書く
+#[test]
+fn test_csv_cells_do_not_start_formulas() {
+    assert_eq!(csv_cell("/articles/a"), "/articles/a");
+    assert_eq!(csv_cell("=HYPERLINK(\"x\")"), "\"'=HYPERLINK(\"\"x\"\")\"");
+    assert_eq!(csv_cell("+1"), "'+1");
+    assert_eq!(csv_cell("-1"), "'-1");
+    assert_eq!(csv_cell("@sum"), "'@sum");
+    assert_eq!(csv_cell("a,b"), "\"a,b\"");
+}

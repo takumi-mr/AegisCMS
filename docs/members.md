@@ -499,7 +499,7 @@ The subscription record `_aegis_subscriptions`: `member_id`, `plan_id`, `level`,
     - `checkout.session.completed` (`payment_status = paid`) and `async_payment_succeeded`: only when the purchase ID, the Session ID, and **the amount and currency match**, `pending` → `paid` (a conditional UPDATE; a resend does not run it twice). A mismatch does not make it `paid` and is left in the audit log.
     - `expired` / `async_payment_failed`: `pending` → `cancelled`.
     - `charge.refunded`: on a full refund, `paid` → `refunded` (removing the entitlement). A partial refund keeps the entitlement.
-4. If the same article was paid twice (two payment pages were opened), both are made `paid` and `duplicate_payment` is left in the audit log (an administrator decides on refunds).
+4. If the same article was paid twice (two payment pages were opened), both are made `paid` and `duplicate_payment` is left in the audit log (an administrator decides on refunds). Refunding or revoking the duplicate leaves the article readable, because the other one is a properly paid purchase (to take access away, revoke all of that member's purchases).
 5. The webhook can be several seconds late. The notice may remain on the article right after returning, so next to the purchase link a note is added that "payment confirmation may take a few seconds". It becomes readable on reload.
 
 ### 16.5 Integration into the Decision

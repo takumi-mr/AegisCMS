@@ -109,9 +109,11 @@ async fn signing_key(state: &AppState) -> Result<Vec<u8>, String> {
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
+    // 無いときだけ入れる。初めての起動で同時に作っても、残るのは最初に入った 1 つ（上書きすると、
+    // 先に作った鍵で署名したコードが通らなくなる）
     state
         .db
-        .set_setting(SIGNING_KEY_SETTING, &fresh)
+        .insert_setting_if_absent(SIGNING_KEY_SETTING, &fresh)
         .await
         .map_err(|e| e.to_string())?;
     Ok(read().await?.unwrap_or(fresh).into_bytes())

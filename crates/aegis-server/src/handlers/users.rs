@@ -313,17 +313,10 @@ pub async fn update_user(
     if payload.password.is_some() {
         super::api_tokens::require_login_session(&session)?;
     }
-    let is_self = session.user_id == username;
     if (payload.role.is_some() || payload.disabled.is_some()) && !is_admin(&session) {
         return Err(api_error(
             StatusCode::FORBIDDEN,
             "Only admins can change roles or disable accounts",
-        ));
-    }
-    if is_self && (payload.role.is_some() || payload.disabled.is_some()) {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "You cannot change your own role or disable your own account",
         ));
     }
     let current = state
@@ -337,6 +330,17 @@ pub async fn update_user(
                 format!("User '{}' does not exist", username),
             )
         })?;
+    // 以下は DB の正規のユーザー名で比べる・失効させる。DB によってはユーザー名の大文字・小文字を
+    // 区別しない（MySQL）ので、パスの `ALICE` でも `alice` に当たる。パスの値のままだと、自分自身の確認が
+    // 外れたり、`alice` のセッションが失効しなかったりする
+    let username = current.username.clone();
+    let is_self = session.user_id == username;
+    if is_self && (payload.role.is_some() || payload.disabled.is_some()) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "You cannot change your own role or disable your own account",
+        ));
+    }
     if is_self && payload.password.is_some() {
         check_current_password(&current, payload.current_password.clone()).await?;
     }
@@ -424,6 +428,17 @@ pub async fn delete_user(
     audit: AuditContext,
     Path(username): Path<String>,
 ) -> Result<StatusCode, ApiError> {
+    // DB の正規のユーザー名で比べる・失効させる（`update_user` と同じ理由）
+    let username = match state.db.get_user_by_username(&username).await {
+        Ok(Some(user)) => user.username,
+        Ok(None) => {
+            return Err(api_error(
+                StatusCode::NOT_FOUND,
+                format!("User '{}' does not exist", username),
+            ))
+        }
+        Err(e) => return Err(from_aegis(e)),
+    };
     if session.user_id == username {
         return Err(api_error(
             StatusCode::BAD_REQUEST,

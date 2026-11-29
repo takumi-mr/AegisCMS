@@ -159,6 +159,23 @@ pub struct OrderTransition {
     pub restock: Vec<StockReservation>,
 }
 
+/// 在庫の行を更新する順番（テーブル → 行の ID）。どの注文も同じ順番で行をロックするので、
+/// 商品の並びが逆のカートが同時に確定しても、互いに待ち合うデッドロックにならない
+pub fn in_lock_order(reservations: &[StockReservation]) -> Vec<&StockReservation> {
+    let mut ordered: Vec<&StockReservation> = reservations.iter().collect();
+    ordered.sort_by(|a, b| {
+        let key = |r: &StockReservation| match &r.variant_id {
+            Some(vid) => (
+                crate::variants::PRODUCT_VARIANT_TABLE.to_string(),
+                vid.clone(),
+            ),
+            None => (r.table.clone(), r.product_id.clone()),
+        };
+        key(a).cmp(&key(b))
+    });
+    ordered
+}
+
 /// 返金時の注文更新（ステータス変更と在庫戻しを含む）
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderRefundUpdate {
@@ -434,7 +451,7 @@ macro_rules! impl_order_storage {
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
                 let mut tx = self.pool.begin().await.map_err(db_err)?;
-                for r in reservations {
+                for r in $crate::orders::in_lock_order(reservations) {
                     let (target_table, target_id) = match &r.variant_id {
                         Some(vid) => ($crate::variants::PRODUCT_VARIANT_TABLE, vid.as_str()),
                         None => (r.table.as_str(), r.product_id.as_str()),
@@ -589,7 +606,7 @@ macro_rules! impl_order_storage {
                     tx.rollback().await.map_err(db_err)?;
                     return Ok(false);
                 }
-                for r in &refund.restock {
+                for r in $crate::orders::in_lock_order(&refund.restock) {
                     let (target_table, target_id) = match &r.variant_id {
                         Some(vid) => ($crate::variants::PRODUCT_VARIANT_TABLE, vid.as_str()),
                         None => (r.table.as_str(), r.product_id.as_str()),
@@ -626,7 +643,7 @@ macro_rules! impl_order_storage {
                     tx.rollback().await.map_err(db_err)?;
                     return Ok(false);
                 }
-                for r in &change.restock {
+                for r in $crate::orders::in_lock_order(&change.restock) {
                     let (target_table, target_id) = match &r.variant_id {
                         Some(vid) => ($crate::variants::PRODUCT_VARIANT_TABLE, vid.as_str()),
                         None => (r.table.as_str(), r.product_id.as_str()),

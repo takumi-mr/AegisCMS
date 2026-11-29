@@ -13,11 +13,12 @@ use super::{
     build_audit_select, build_column_probe, build_content_list, build_content_update,
     build_identity_insert, build_identity_select, build_published_relation_lookup,
     build_relation_lookup, build_scheduled_publish, build_scheduled_unpublish,
-    build_setting_delete, build_setting_upsert, build_settings_select, build_user_delete,
-    build_user_insert, build_user_select, build_user_update, custom_columns, is_standard_column,
-    outdated_database_error, user_row_from_sqlx, ContentListQuery, ContentPage,
-    ContentPublicationChange, ContentRecord, ContentVersionRecord, CustomFieldValue,
-    DatabaseAdapter, PublishedNeighborQuery, ResolvedRelation, UserRecord, REQUIRED_COLUMNS,
+    build_setting_delete, build_setting_insert_if_absent, build_setting_upsert,
+    build_settings_select, build_user_delete, build_user_insert, build_user_select,
+    build_user_update, custom_columns, is_standard_column, outdated_database_error,
+    user_row_from_sqlx, ContentListQuery, ContentPage, ContentPublicationChange, ContentRecord,
+    ContentVersionRecord, CustomFieldValue, DatabaseAdapter, PublishedNeighborQuery,
+    ResolvedRelation, UserRecord, REQUIRED_COLUMNS,
 };
 
 async fn apply_publication_change(
@@ -1173,6 +1174,20 @@ impl DatabaseAdapter for PostgresAdapter {
             .map(|row| Ok((row.try_get("name")?, row.try_get("value")?)))
             .collect::<std::result::Result<_, sqlx::Error>>()
             .map_err(|e| AegisError::Database(e.to_string()))
+    }
+
+    async fn insert_setting_if_absent(&self, name: &str, value: &str) -> Result<bool> {
+        let res = sqlx::query(&build_setting_insert_if_absent(
+            |i| format!("${}", i),
+            false,
+        ))
+        .bind(name)
+        .bind(value)
+        .bind(jiff::Timestamp::now().to_rfc3339_secs())
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AegisError::Database(e.to_string()))?;
+        Ok(res.rows_affected() > 0)
     }
 
     async fn set_setting(&self, name: &str, value: &str) -> Result<()> {

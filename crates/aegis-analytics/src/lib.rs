@@ -97,7 +97,17 @@ pub enum TrackOutcome {
     Bot,
     /// 集計しないパス（`[analytics].exclude_paths`・読めないパス）
     Excluded,
+    /// 同じ IP から多すぎる（1 分に [`MAX_EVENTS_PER_IP_PER_MINUTE`] 件まで）
+    RateLimited,
 }
+
+/// 同じ IP から数える、1 分あたりのイベントの上限（ページ表示・検索の合計）。ビーコンの受け口はログイン不要なので、
+/// 大量に送りつけて数字を水増ししたり、キャッシュや DB を埋めたりさせない
+pub const MAX_EVENTS_PER_IP_PER_MINUTE: u64 = 120;
+
+/// DB に書く前に溜めておく集計の、組み合わせ（日・項目・値）の上限。パス・参照元・UTM の値は送り手が決められる
+/// ので、値を変えながら送りつけられてもメモリを使い切らない（上限を超えた新しい値は数えない。既にある値は数える）
+pub const MAX_PENDING_KEYS: usize = 50_000;
 
 type Key = (String, &'static str, String);
 
@@ -234,10 +244,26 @@ impl AnalyticsService {
         }
     }
 
+    /// 同じ IP からのイベントが、この 1 分で上限を超えたか
+    async fn over_ip_limit(&self, ip: &str, now: Timestamp) -> bool {
+        if ip.is_empty() {
+            return false;
+        }
+        let minute = now.as_second() / 60;
+        let key = format!("analytics:ip:{}:{}", minute, short_hash(&[ip]));
+        matches!(
+            self.cache.increment(&key, Some(120)).await,
+            Ok(n) if n > MAX_EVENTS_PER_IP_PER_MINUTE
+        )
+    }
+
     /// ページ表示を 1 回数える（書き込みは [`flush`](Self::flush) でまとめて行う）
     pub async fn track(&self, view: PageView<'_>, now: Timestamp) -> TrackOutcome {
         if agent::is_bot(view.user_agent) {
             return TrackOutcome::Bot;
+        }
+        if self.over_ip_limit(view.ip, now).await {
+            return TrackOutcome::RateLimited;
         }
         let Some(path) = agent::normalize_path(view.path) else {
             return TrackOutcome::Excluded;
@@ -320,7 +346,11 @@ impl AnalyticsService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut add = |dimension: &'static str, value: String, visitor: bool| {
-            let entry = pending.entry((day.clone(), dimension, value)).or_default();
+            let key = (day.clone(), dimension, value);
+            if pending.len() >= MAX_PENDING_KEYS && !pending.contains_key(&key) {
+                return;
+            }
+            let entry = pending.entry(key).or_default();
             entry.0 += 1;
             entry.1 += u64::from(visitor);
         };
@@ -357,6 +387,9 @@ impl AnalyticsService {
     ) -> TrackOutcome {
         if agent::is_bot(user_agent) {
             return TrackOutcome::Bot;
+        }
+        if self.over_ip_limit(ip, now).await {
+            return TrackOutcome::RateLimited;
         }
         let q = query.trim();
         if q.is_empty() {
@@ -395,7 +428,11 @@ impl AnalyticsService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut add = |dimension: &'static str, value: String, visitor: bool| {
-            let entry = pending.entry((day.clone(), dimension, value)).or_default();
+            let key = (day.clone(), dimension, value);
+            if pending.len() >= MAX_PENDING_KEYS && !pending.contains_key(&key) {
+                return;
+            }
+            let entry = pending.entry(key).or_default();
             entry.0 += 1;
             entry.1 += u64::from(visitor);
         };
@@ -663,11 +700,7 @@ pub fn export_summary_csv(summary: &AnalyticsSummary) -> String {
             } else {
                 &item.value
             };
-            let escaped = if val.contains(',') || val.contains('"') || val.contains('\n') {
-                format!("\"{}\"", val.replace('"', "\"\""))
-            } else {
-                val.to_string()
-            };
+            let escaped = csv_cell(val);
             csv.push_str(&format!(
                 "{},{},{}\n",
                 escaped, item.pageviews, item.visitors
@@ -727,6 +760,21 @@ impl std::fmt::Display for SummaryError {
 }
 
 impl std::error::Error for SummaryError {}
+
+/// CSV の 1 つのセル。区切り・引用符・改行を含めば引用符で囲む。先頭が `=` `+` `-` `@` タブ・CR の値は、
+/// 表計算ソフトが数式として実行しないよう、先頭に `'` を付ける（パス・参照元・検索語は訪問者が決められる）
+fn csv_cell(value: &str) -> String {
+    let value = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{}", value)
+    } else {
+        value.to_string()
+    };
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value
+    }
+}
 
 #[cfg(test)]
 mod tests;

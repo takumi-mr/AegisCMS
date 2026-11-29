@@ -401,7 +401,15 @@ impl CommerceService {
                 .get_content(&schema, &prod_key)
                 .await
                 .map_err(|e| CommerceError::Internal(e.to_string()))?
-                .filter(|p| p.status == "published")
+                // 公開中のものだけ。公開期限（`unpublish_at`）を過ぎた商品は、スケジューラーがアーカイブする
+                // 前でも買えない
+                .filter(|p| {
+                    p.status == "published"
+                        && p.unpublish_at
+                            .as_deref()
+                            .and_then(|at| aegis_core::time::parse_rfc3339(at).ok())
+                            .is_none_or(|due| due > Timestamp::now())
+                })
                 .ok_or_else(|| {
                     CommerceError::NotFound(format!("Product '{}' is not available", prod_key))
                 })?;

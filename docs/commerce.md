@@ -39,7 +39,7 @@ enabled = true
 currency = "jpy"            # ISO 4217 (lowercase). All amounts are integers in this currency's smallest unit (yen for JPY)
 provider = "manual"         # "manual" (bank transfer, COD) or "stripe"
 low_stock_threshold = 5      # notify operators when inventory drops to this or below. null disables
-# public_url = "https://shop.example.com"   # where to return after payment. If empty, from the request's Host
+# public_url = "https://shop.example.com"   # where to return after payment and the links in order emails. If empty, [seo].canonical_base_url, and if that is empty too, the request's Host (the sender decides the Host, so always set it in production)
 
 [commerce.manual]
 instructions = "Please transfer to the following account: XX Bank, XX Branch, Savings 1234567"

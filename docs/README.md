@@ -37,13 +37,12 @@ Refer to the most suitable document for what you want to know and for your role 
 
 ### 2. 🔐 Security, Authentication & Auditing
 
-| Document                                                                                      | Overview                                                                                                                                               | Audience                     |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
-| [Authentication & user management (`authentication.md`)](authentication.md)                   | Local authentication (Argon2id), session management, OpenID Connect, SAML 2.0, account registration and invitation flows, API tokens (for LLMs and CI) | Operators, core developers   |
-| [Audit log reference (`audit.md`)](audit.md)                                                  | Destinations of operation audit logs (DB/log/Prometheus), the list of event types, retention period, viewing in Admin Studio                           | Operators, auditors          |
-| [Security assessment report (`security-assessment-report.md`)](security-assessment-report.md) | Internal inspection, OWASP ZAP scan results, and the status of vulnerability countermeasures                                                           | Security staff               |
-| [Penetration testing procedure (`penetration-testing.md`)](penetration-testing.md)            | Building a safe local verification environment with Docker Compose, and vulnerability scanning steps                                                   | Security staff               |
-| [Benchmark comparison with WordPress (`benchmark.md`)](benchmark.md)                          | Results of running AegisCMS and WordPress under the same conditions in Docker (with and without cache), and how to reproduce them                      | Operations staff, evaluators |
+| Document                                                                           | Overview                                                                                                                                               | Audience                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| [Authentication & user management (`authentication.md`)](authentication.md)        | Local authentication (Argon2id), session management, OpenID Connect, SAML 2.0, account registration and invitation flows, API tokens (for LLMs and CI) | Operators, core developers   |
+| [Audit log reference (`audit.md`)](audit.md)                                       | Destinations of operation audit logs (DB/log/Prometheus), the list of event types, retention period, viewing in Admin Studio                           | Operators, auditors          |
+| [Penetration testing procedure (`penetration-testing.md`)](penetration-testing.md) | Building a safe local verification environment with Docker Compose, and vulnerability scanning steps                                                   | Security staff               |
+| [Benchmark comparison with WordPress (`benchmark.md`)](benchmark.md)               | Results of running AegisCMS and WordPress under the same conditions in Docker (with and without cache), and how to reproduce them                      | Operations staff, evaluators |
 
 ### 3. 🎨 Theme Development & Frontend
 

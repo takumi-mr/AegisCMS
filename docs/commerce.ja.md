@@ -38,7 +38,7 @@ enabled = true
 currency = "jpy"            # ISO 4217（小文字）。金額はすべてこの通貨の最小単位の整数（JPY なら円）
 provider = "manual"         # "manual"（銀行振込・代引き）または "stripe"
 low_stock_threshold = 5      # 在庫がこの数以下になったとき運営者に通知。null で無効
-# public_url = "https://shop.example.com"   # 決済後の戻り先。空ならリクエストの Host から
+# public_url = "https://shop.example.com"   # 決済後の戻り先・注文メールのリンク。空なら [seo].canonical_base_url、それも空ならリクエストの Host から（Host は送り手が決められるので、本番では必ず設定する）
 
 [commerce.manual]
 instructions = "下記口座にお振り込みください: ○○銀行 ○○支店 普通 1234567"
