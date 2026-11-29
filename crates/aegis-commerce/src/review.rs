@@ -209,14 +209,17 @@ impl ReviewService {
         // 注文内容に当該商品が含まれているか検証
         let lines: Vec<OrderLine> = serde_json::from_str(&order.lines_json)
             .map_err(|e| AegisError::Internal(format!("Failed to parse order lines: {}", e)))?;
-        let product_in_order = lines
+        // URL には ID でも slug でも来るので、注文の明細の商品 ID にそろえる（ID と slug で 2 件書かせない）
+        let Some(product_id) = lines
             .iter()
-            .any(|l| l.product_id == product_id || l.slug == product_id);
-        if !product_in_order {
+            .find(|l| l.product_id == product_id || l.slug == product_id)
+            .map(|l| l.product_id.clone())
+        else {
             return Err(AegisError::PermissionDenied(
                 "This order does not contain the specified product".to_string(),
             ));
-        }
+        };
+        let product_id = product_id.as_str();
 
         // 3. 投稿者権限の検証
         let (member_id, author_name, author_email) = match author {
@@ -241,7 +244,8 @@ impl ReviewService {
                 author_name,
             } => {
                 let token_hash = hash_token(&access_token);
-                if token_hash != order.access_token_hash {
+                // 比べる時間から、ハッシュの一致した長さを推測させない
+                if !hashes_match(&token_hash, &order.access_token_hash) {
                     return Err(AegisError::Authentication(
                         "Invalid order access token".to_string(),
                     ));
@@ -318,7 +322,21 @@ impl ReviewService {
             updated_at: timestamp,
         };
 
-        self.db.insert_review(&record).await?;
+        // 1 注文・1 商品・1 件は DB の一意の索引でも守る。同時に送られた 2 件目は、ここで断る
+        if let Err(e) = self.db.insert_review(&record).await {
+            if self
+                .db
+                .get_review_by_order_product(&order.id, product_id)
+                .await?
+                .is_some()
+            {
+                return Err(AegisError::Validation(
+                    "A review for this product has already been submitted for this order"
+                        .to_string(),
+                ));
+            }
+            return Err(e);
+        }
 
         // 6. 監査ログ
         let event = AuditEvent::new(AuditAction::ReviewCreate, AuditOutcome::Success)
@@ -514,4 +532,13 @@ impl ReviewService {
     async fn get_settings_map(&self) -> Result<std::collections::HashMap<String, String>> {
         self.db.list_settings().await
     }
+}
+
+/// 2 つのハッシュ（16 進の文字列）が同じか。比べる時間が、どこまで一致したかで変わらないようにする
+fn hashes_match(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }

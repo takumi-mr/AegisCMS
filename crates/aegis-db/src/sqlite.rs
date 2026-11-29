@@ -1318,7 +1318,8 @@ fields:
                 (3, true),
                 (4, true),
                 (5, true),
-                (6, true)
+                (6, true),
+                (7, true)
             ]
         );
         adapter.set_setting("site.title", "kept").await.unwrap();
@@ -1332,7 +1333,8 @@ fields:
                 (3, true),
                 (4, true),
                 (5, true),
-                (6, true)
+                (6, true),
+                (7, true)
             ]
         );
         assert_eq!(
@@ -1368,7 +1370,8 @@ fields:
                 (3, true),
                 (4, true),
                 (5, true),
-                (6, true)
+                (6, true),
+                (7, true)
             ]
         );
         assert_eq!(

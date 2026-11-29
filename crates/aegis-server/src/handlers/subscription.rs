@@ -197,6 +197,11 @@ fn subscription_form(
     form
 }
 
+/// 契約の開始を同時に 1 つにするロックの長さ（決済ページを作るまでの間だけ効けばよい）
+const SUBSCRIPTION_START_LOCK_SECS: u64 = 30;
+/// 反映した Stripe の通知の時刻を覚えておく長さ（契約の期間より長く）
+const SUBSCRIPTION_EVENT_SEEN_TTL_SECS: u64 = 40 * 86_400;
+
 /// 契約を始める: 会員とプランを確かめ、Checkout Session を作って、決済ページの URL を返す
 async fn start_subscription(
     state: &AppState,
@@ -228,47 +233,68 @@ async fn start_subscription(
         .plan(plan_id)
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Unknown plan", "unknown_plan"))?;
 
-    let existing = state
-        .db
-        .list_member_subscriptions(&member.id)
+    // 同じ会員の契約の開始は、同時に 1 つだけ（二度押し・複数のタブで、決済ページを重ねて作らない）
+    // 決済ページを作り終えたら（失敗しても）外す。外さないと、ページを閉じてやり直す人まで断ってしまう
+    let lock_key = format!("subscription_starting:{}", member.id);
+    let starting = state
+        .cache
+        .increment(&lock_key, Some(SUBSCRIPTION_START_LOCK_SECS))
         .await
         .map_err(internal)?;
-    let now = jiff::Timestamp::now();
-    if existing.iter().any(|s| grants_access(s, now)) {
+    if starting > 1 {
         return Err(api_error(
             StatusCode::CONFLICT,
-            "You already have a subscription",
-            "already_subscribed",
+            "A subscription is already being started; finish or close the payment page first",
+            "subscription_starting",
         ));
     }
-    let customer = existing
-        .iter()
-        .map(|s| s.stripe_customer_id.as_str())
-        .find(|c| !c.is_empty());
 
-    let base = state.config.members.public_url.trim().trim_end_matches('/');
-    let mut form = subscription_form(
-        plan,
-        &config.currency,
-        &member.id,
-        &member.email,
-        customer,
-        &format!("{base}/account?subscribed=1"),
-        &format!("{base}/account"),
-    );
-    crate::handlers::purchase::push_tax_code(&mut form, config.plan_tax_code(plan));
-    let checkout = stripe_client(state)?
-        .create_checkout_session(&form, &format!("aegis-subscribe-{}", uuid::Uuid::new_v4()))
-        .await
-        .map_err(|e| {
-            tracing::error!("Stripe checkout failed: {}", e);
-            api_error(
-                StatusCode::BAD_GATEWAY,
-                "The payment service could not start the payment",
-                "payment_start_failed",
-            )
-        })?;
-    Ok(checkout.url)
+    let result = async {
+        let existing = state
+            .db
+            .list_member_subscriptions(&member.id)
+            .await
+            .map_err(internal)?;
+        let now = jiff::Timestamp::now();
+        if existing.iter().any(|s| grants_access(s, now)) {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "You already have a subscription",
+                "already_subscribed",
+            ));
+        }
+        let customer = existing
+            .iter()
+            .map(|s| s.stripe_customer_id.as_str())
+            .find(|c| !c.is_empty());
+
+        let base = state.config.members.public_url.trim().trim_end_matches('/');
+        let mut form = subscription_form(
+            plan,
+            &config.currency,
+            &member.id,
+            &member.email,
+            customer,
+            &format!("{base}/account?subscribed=1"),
+            &format!("{base}/account"),
+        );
+        crate::handlers::purchase::push_tax_code(&mut form, config.plan_tax_code(plan));
+        let checkout = stripe_client(state)?
+            .create_checkout_session(&form, &format!("aegis-subscribe-{}", uuid::Uuid::new_v4()))
+            .await
+            .map_err(|e| {
+                tracing::error!("Stripe checkout failed: {}", e);
+                api_error(
+                    StatusCode::BAD_GATEWAY,
+                    "The payment service could not start the payment",
+                    "payment_start_failed",
+                )
+            })?;
+        Ok::<_, ApiError>(checkout.url)
+    }
+    .await;
+    let _ = state.cache.delete(&lock_key).await;
+    result
 }
 
 /// `POST /api/v1/members/subscriptions` — 契約を始める。`{ "redirect_url" }` を返す
@@ -444,7 +470,8 @@ pub async fn apply_event(
             Ok(true)
         }
         "customer.subscription.updated" | "customer.subscription.deleted" => {
-            sync_subscription(state, audit, object, event_type, event_id).await?;
+            let created = event["created"].as_i64();
+            sync_subscription(state, audit, object, event_type, event_id, created).await?;
             Ok(true)
         }
         _ => Ok(false),
@@ -621,6 +648,7 @@ async fn sync_subscription(
     remote: &Value,
     event_type: &str,
     event_id: &str,
+    created: Option<i64>,
 ) -> Result<(), ApiError> {
     let Some(stripe_id) = remote["id"].as_str() else {
         return Ok(());
@@ -633,6 +661,24 @@ async fn sync_subscription(
     else {
         return Ok(());
     };
+    // 解約した契約は戻らない（Stripe でも、取り消した契約は有効にならない）。管理者の即時解約や
+    // `deleted` のあとに、遅れて届いた・送り直された `updated`（有効）で戻さない
+    if record_now.status == SUBSCRIPTION_CANCELLED {
+        return Ok(());
+    }
+    // Stripe の通知は順番どおりに届くとは限らない。前に反映した通知より古いもの（`created` が小さい）は捨てる
+    let seen_key = format!("subscription_event_at:{stripe_id}");
+    if let Some(created) = created {
+        let seen = state
+            .cache
+            .get(&seen_key)
+            .await
+            .map_err(internal)?
+            .and_then(|v| v.parse::<i64>().ok());
+        if seen.is_some_and(|seen| created < seen) {
+            return Ok(());
+        }
+    }
     let status = if event_type == "customer.subscription.deleted" {
         Some(SUBSCRIPTION_CANCELLED)
     } else {
@@ -655,11 +701,26 @@ async fn sync_subscription(
         return Ok(());
     }
     record_now.updated_at = jiff::Timestamp::now().to_rfc3339_auto();
-    state
+    if !state
         .db
         .update_subscription(&record_now)
         .await
-        .map_err(internal)?;
+        .map_err(internal)?
+    {
+        // 読んだあとに解約された
+        return Ok(());
+    }
+    if let Some(created) = created {
+        state
+            .cache
+            .set(
+                &seen_key,
+                &created.to_string(),
+                Some(SUBSCRIPTION_EVENT_SEEN_TTL_SECS),
+            )
+            .await
+            .map_err(internal)?;
+    }
     record(
         state,
         audit,

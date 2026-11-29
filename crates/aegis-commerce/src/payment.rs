@@ -49,7 +49,8 @@ pub struct RefundResult {
 pub enum PaymentEventKind {
     /// 入金された（金額・通貨は注文と照合する）
     Paid { amount: i64, currency: String },
-    /// 返金された（外部ダッシュボードや Webhook での返金検知）
+    /// 返金された（外部ダッシュボードや Webhook での返金検知）。`amount` はこの取引の累計の返金額
+    /// （Stripe の `amount_refunded`）、`refund_ref` は最新の返金の ID
     Refunded {
         amount: i64,
         currency: String,

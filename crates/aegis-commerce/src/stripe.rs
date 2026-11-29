@@ -134,8 +134,15 @@ impl PaymentProvider for StripePaymentProvider {
             }
         }
 
-        // 二重返金を防止するべき等キー
-        let idempotency_key = format!("aegis-refund-{}-{}", req.order.id, req.amount);
+        // 二重返金を防止するべき等キー。注文の何回目の返金かを含める（同じ額の部分返金を 2 回目も通す。
+        // 同時に送られた同じ回の返金は、Stripe が同じ返金を返すので二重にならない）
+        let refund_number = serde_json::from_str::<Vec<serde_json::Value>>(&req.order.refunds_json)
+            .map(|refunds| refunds.len())
+            .unwrap_or(0);
+        let idempotency_key = format!(
+            "aegis-refund-{}-{}-{}",
+            req.order.id, refund_number, req.amount
+        );
 
         let response = self
             .client

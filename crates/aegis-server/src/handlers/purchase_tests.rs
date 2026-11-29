@@ -1332,3 +1332,73 @@ async fn test_a_failed_leave_restores_the_member() {
     let me = site.get("/api/v1/members/me", Some(&token)).await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
 }
+
+/// 解約した契約は、遅れて届いた・送り直された「有効」の通知で戻らない。順番の入れ替わった古い通知も捨てる
+#[tokio::test]
+async fn test_late_subscription_events_do_not_revive_or_roll_back() {
+    let site = site(true).await;
+    site.subscribed_member("a@example.com", "sub_late").await;
+    let status = || async {
+        site.state
+            .db
+            .get_subscription_by_stripe_id("sub_late")
+            .await
+            .unwrap()
+            .unwrap()
+            .status
+    };
+    let with_created = |mut event: Value, created: i64| {
+        event["created"] = json!(created);
+        event
+    };
+
+    // 新しい通知（支払いの失敗）のあとに、古い通知（有効）が届いても戻さない
+    let failed = with_created(
+        subscription_event(
+            "customer.subscription.updated",
+            "sub_late",
+            "past_due",
+            false,
+        ),
+        2_000,
+    );
+    assert_eq!(
+        site.webhook(failed, WEBHOOK_SECRET).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(status().await, "past_due");
+    let older = with_created(
+        subscription_event("customer.subscription.updated", "sub_late", "active", false),
+        1_000,
+    );
+    assert_eq!(
+        site.webhook(older, WEBHOOK_SECRET).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(status().await, "past_due");
+
+    // 解約のあとに「有効」の通知が届いても、解約のまま
+    let deleted = with_created(
+        subscription_event(
+            "customer.subscription.deleted",
+            "sub_late",
+            "canceled",
+            false,
+        ),
+        3_000,
+    );
+    assert_eq!(
+        site.webhook(deleted, WEBHOOK_SECRET).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(status().await, "cancelled");
+    let revived = with_created(
+        subscription_event("customer.subscription.updated", "sub_late", "active", false),
+        4_000,
+    );
+    assert_eq!(
+        site.webhook(revived, WEBHOOK_SECRET).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(status().await, "cancelled");
+}

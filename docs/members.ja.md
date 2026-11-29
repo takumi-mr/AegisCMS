@@ -35,7 +35,7 @@
 
 - 認証は `Authorization: Bearer mses_...`（API のクライアント向け）。セッションはキャッシュに置き、既定で 30 日。
 - パスワードは Argon2id。登録済みのメールでの登録は `409`。
-- レビューは「購入者（Verified Purchase）」だけが、1 注文につき 1 件、★1〜5 で投稿できる。**ゲスト購入の人も、注文のアクセストークンでレビューできる**（アカウントは要らない）。審査（承認待ち・スパム判定）は `[comments.moderation]` の仕組みを共有する。
+- レビューは「購入者（Verified Purchase）」だけが、1 注文・1 商品につき 1 件、★1〜5 で投稿できる（商品は ID でも slug でも指定でき、注文の明細の商品 ID にそろえて保存する。同時の投稿も DB の一意の索引で 1 件にする。v0.13 までに重複して入っていたレビューは、更新時の手順 0007 が最初の 1 件だけを残して消す）。**ゲスト購入の人も、注文のアクセストークンでレビューできる**（アカウントは要らない）。審査（承認待ち・スパム判定）は `[comments.moderation]` の仕組みを共有する。
 
 ### 足りないもの
 
@@ -523,7 +523,7 @@ interval_count = 1       # 3 で「3 か月ごと」
 
 1. 設計書。**済**
 2. **記事単独購入**（**済**）: 設定 `[members.purchase]`、`purchase_price`、`_aegis_purchases`（3 つの DB のマイグレーション・バックアップ・退会）、購入の開始、Webhook、判定と案内、監査ログ、記事の編集画面の価格の入力、テスト。コードは `crates/aegis-server/src/handlers/purchase.rs`（購入と Webhook）・`access.rs`（判定と案内）、`crates/aegis-db/src/purchases.rs`（保存）、`crates/aegis-commerce/src/stripe.rs` の `StripeClient` / `verify_webhook_event`（ショップと共有する Stripe の部品。`aegis-commerce` は `aegis-members` に依存するので、会員側のクレートからは使えず、サーバーが呼ぶ）。
-3. **サブスク**（**済**）: プラン `[[members.purchase.plans]]`、`_aegis_subscriptions`（マイグレーション・バックアップ・退会）、`mode=subscription` の Checkout（`POST /api/v1/members/subscriptions`・リンク `GET /account/subscribe?plan=..`）、Webhook（`checkout.session.completed` で開始、`customer.subscription.updated` / `deleted` で更新・解約。更新の支払いの失敗は `updated` の `past_due` で分かるので、`invoice.*` は受けない）、有効なレベル（`access.rs` の `member_session` が手動のレベルと契約のレベルの高いほうを使う）、解約・カード変更は Stripe の Customer Portal へ（`POST /api/v1/members/billing-portal`・リンク `GET /account/billing`。Stripe のダッシュボードでポータルを有効にしておく）。コードは `handlers/subscription.rs`、`aegis-db/src/subscriptions.rs`。
+3. **サブスク**（**済**）: プラン `[[members.purchase.plans]]`、`_aegis_subscriptions`（マイグレーション・バックアップ・退会）、`mode=subscription` の Checkout（`POST /api/v1/members/subscriptions`・リンク `GET /account/subscribe?plan=..`）、Webhook（`checkout.session.completed` で開始、`customer.subscription.updated` / `deleted` で更新・解約。**解約した契約は戻らない**（遅れて届いた・送り直された `updated` で有効にしない）。通知の `created` が前に反映した通知より古ければ捨てる。同じ会員の契約の開始（Checkout の作成）は同時に 1 つだけ（重なると `409` `subscription_starting`）。更新の支払いの失敗は `updated` の `past_due` で分かるので、`invoice.*` は受けない）、有効なレベル（`access.rs` の `member_session` が手動のレベルと契約のレベルの高いほうを使う）、解約・カード変更は Stripe の Customer Portal へ（`POST /api/v1/members/billing-portal`・リンク `GET /account/billing`。Stripe のダッシュボードでポータルを有効にしておく）。コードは `handlers/subscription.rs`、`aegis-db/src/subscriptions.rs`。
 4. **管理画面**（**済**）: 会員の詳細に購入・契約の一覧、無料の付与（`POST /api/v1/admin/members/{id}/purchases`）、権利の取り消し（`.../purchases/{id}/revoke`）、全額の返金（`.../purchases/{id}/refund`。Stripe の返金 API）、契約の即時解約（`.../subscriptions/{id}/cancel`）。いずれも `admin` だけ。会員の詳細の API（`GET /api/v1/admin/members/{id}`）が `purchases` / `subscriptions` を返す。
 5. **会員の画面**（**済**）: マイページ（`/account`）に「メンバーシップ」（プランの一覧と契約・解約へのリンク）と「購入した記事」。レベルが足りない会員への案内は、`upgrade_url` が無くプランがあれば、プランへのリンクを出す。
 

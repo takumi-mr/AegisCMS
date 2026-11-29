@@ -94,8 +94,9 @@ pub trait SubscriptionStorage: Send + Sync {
         &self,
         stripe_subscription_id: &str,
     ) -> Result<Option<SubscriptionRecord>>;
-    /// 状態・期間・解約の予約・レベルを更新する（Stripe の通知の写し）
-    async fn update_subscription(&self, subscription: &SubscriptionRecord) -> Result<()>;
+    /// 状態・期間・解約の予約・レベルを更新する（Stripe の通知の写し）。解約（`cancelled`）した契約は、
+    /// 解約以外には変えない（そのときは `false`）
+    async fn update_subscription(&self, subscription: &SubscriptionRecord) -> Result<bool>;
     /// 会員のサブスク（作成日の新しい順。解約済みを含む）
     async fn list_member_subscriptions(&self, member_id: &str) -> Result<Vec<SubscriptionRecord>>;
     /// 全サブスク（バックアップ用。作成日の古い順）
@@ -196,11 +197,14 @@ macro_rules! impl_subscription_storage {
             async fn update_subscription(
                 &self,
                 s: &$crate::subscriptions::SubscriptionRecord,
-            ) -> aegis_core::Result<()> {
+            ) -> aegis_core::Result<bool> {
                 let ph = $ph;
+                // 解約した契約は、解約のまま（Stripe でも、取り消した契約は戻らない）。遅れて届いた
+                // 通知や、同時の更新が「有効」で上書きしないよう、今が解約なら解約以外には変えない
                 let sql = format!(
                     "UPDATE {} SET level = {}, status = {}, current_period_end = {}, \
-                     cancel_at_period_end = {}, stripe_customer_id = {}, updated_at = {} WHERE id = {};",
+                     cancel_at_period_end = {}, stripe_customer_id = {}, updated_at = {} WHERE id = {} \
+                     AND (status <> '{}' OR {} = '{}');",
                     $crate::subscriptions::SUBSCRIPTION_TABLE,
                     ph(1),
                     ph(2),
@@ -208,11 +212,14 @@ macro_rules! impl_subscription_storage {
                     ph(4),
                     ph(5),
                     ph(6),
-                    ph(7)
+                    ph(7),
+                    $crate::subscriptions::SUBSCRIPTION_CANCELLED,
+                    ph(8),
+                    $crate::subscriptions::SUBSCRIPTION_CANCELLED
                 );
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
-                sqlx::query(&sql)
+                let res = sqlx::query(&sql)
                     .bind(&s.level)
                     .bind(&s.status)
                     .bind(&s.current_period_end)
@@ -220,10 +227,11 @@ macro_rules! impl_subscription_storage {
                     .bind(&s.stripe_customer_id)
                     .bind(&s.updated_at)
                     .bind(&s.id)
+                    .bind(&s.status)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;
-                Ok(())
+                Ok(res.rows_affected() > 0)
             }
 
             async fn list_member_subscriptions(
@@ -379,8 +387,22 @@ mod tests {
         got.cancel_at_period_end = true;
         got.current_period_end = "2027-01-10T00:00:00Z".to_string();
         got.updated_at = "2026-11-11T00:00:00Z".to_string();
-        db.update_subscription(&got).await.unwrap();
+        assert!(db.update_subscription(&got).await.unwrap());
         assert_eq!(db.get_subscription("s1").await.unwrap().unwrap(), got);
+
+        // 解約した契約は、遅れて届いた「有効」の写しで戻らない（解約のままの更新はできる）
+        got.status = SUBSCRIPTION_CANCELLED.to_string();
+        assert!(db.update_subscription(&got).await.unwrap());
+        let mut revived = got.clone();
+        revived.status = SUBSCRIPTION_ACTIVE.to_string();
+        revived.updated_at = "2026-11-12T00:00:00Z".to_string();
+        assert!(!db.update_subscription(&revived).await.unwrap());
+        assert_eq!(
+            db.get_subscription("s1").await.unwrap().unwrap().status,
+            SUBSCRIPTION_CANCELLED
+        );
+        got.cancel_at_period_end = false;
+        assert!(db.update_subscription(&got).await.unwrap());
 
         let mine = db.list_member_subscriptions("m1").await.unwrap();
         assert_eq!(
