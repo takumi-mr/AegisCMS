@@ -610,7 +610,7 @@ async fn restore_database_section<R: Read + Seek>(
                 db.insert_thread(&initial_thread, first).await?;
                 for post in rest {
                     let mut p = post.clone();
-                    db.insert_post(&mut p).await?;
+                    db.insert_post(&mut p, None).await?;
                 }
             } else {
                 let placeholder_post = ForumPostRecord {

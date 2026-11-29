@@ -31,6 +31,7 @@ const T1: &str = "2026-10-25T00:00:01.000000Z";
 const T2: &str = "2026-10-25T00:00:02.000000Z";
 const T5: &str = "2026-10-25T00:00:05.000000Z";
 const T9: &str = "2026-10-25T00:00:09.000000Z";
+const T10: &str = "2026-10-25T00:00:10.000000Z";
 
 async fn run_notification_queue_test<A: DatabaseAdapter>(adapter: &A) -> Result<()> {
     adapter.init().await?;
@@ -63,17 +64,27 @@ async fn run_notification_queue_test<A: DatabaseAdapter>(adapter: &A) -> Result<
     assert!(adapter.claim_notification("n1", T9, T9).await?);
     assert!(!adapter.claim_notification("missing", T2, T5).await?);
 
-    // 一時的な失敗: 次の試行の日時へ
-    adapter
-        .release_notification(&NotificationRelease {
-            id: "n1".to_string(),
-            status: QUEUE_PENDING.to_string(),
-            attempts: 1,
-            next_attempt_at: T5.to_string(),
-            last_error: Some("SMTP: connection refused".to_string()),
-            updated_at: T2.to_string(),
-        })
-        .await?;
+    // 一時的な失敗: 次の試行の日時へ。期限切れの古い権利（T5）では書けない（取り直したほうに任せる）
+    let failure = NotificationRelease {
+        id: "n1".to_string(),
+        status: QUEUE_PENDING.to_string(),
+        attempts: 1,
+        next_attempt_at: T5.to_string(),
+        last_error: Some("SMTP: connection refused".to_string()),
+        updated_at: T2.to_string(),
+        lease: T5.to_string(),
+    };
+    assert!(!adapter.release_notification(&failure).await?);
+    assert!(
+        adapter
+            .release_notification(&NotificationRelease {
+                lease: T9.to_string(),
+                ..failure
+            })
+            .await?
+    );
+    // 次の試行の日時より前には、権利も取れない（取り出した後に延ばされた待ちを守る）
+    assert!(!adapter.claim_notification("n1", T2, T5).await?);
     let n1 = adapter.get_notification("n1").await?.expect("n1");
     assert_eq!(n1.attempts, 1);
     assert_eq!(n1.locked_until, None);
@@ -89,22 +100,27 @@ async fn run_notification_queue_test<A: DatabaseAdapter>(adapter: &A) -> Result<
         .iter()
         .any(|n| n.id == "n1"));
 
-    // 送れた: 消す
+    // 送れた: 自分の権利のままなら消す
     assert!(adapter.claim_notification("n2", T2, T5).await?);
-    assert!(adapter.delete_notification("n2").await?);
-    assert!(!adapter.delete_notification("n2").await?);
+    assert!(!adapter.complete_notification("n2", T9).await?);
+    assert!(adapter.complete_notification("n2", T5).await?);
+    assert!(!adapter.complete_notification("n2", T5).await?);
 
     // 諦めた: failed は取り出されず、権利も取れない
-    adapter
-        .release_notification(&NotificationRelease {
-            id: "n1".to_string(),
-            status: QUEUE_FAILED.to_string(),
-            attempts: 3,
-            next_attempt_at: T5.to_string(),
-            last_error: Some("SMTP: 550 mailbox unavailable".to_string()),
-            updated_at: T5.to_string(),
-        })
-        .await?;
+    assert!(adapter.claim_notification("n1", T5, T9).await?);
+    assert!(
+        adapter
+            .release_notification(&NotificationRelease {
+                id: "n1".to_string(),
+                status: QUEUE_FAILED.to_string(),
+                attempts: 3,
+                next_attempt_at: T5.to_string(),
+                last_error: Some("SMTP: 550 mailbox unavailable".to_string()),
+                updated_at: T5.to_string(),
+                lease: T9.to_string(),
+            })
+            .await?
+    );
     let ids: Vec<_> = adapter
         .due_notifications(T9, 10)
         .await?
@@ -151,20 +167,31 @@ async fn run_notification_queue_test<A: DatabaseAdapter>(adapter: &A) -> Result<
     assert_eq!(n1.next_attempt_at, T9);
 
     // 古い失敗だけを消す
-    adapter
-        .release_notification(&NotificationRelease {
-            id: "n1".to_string(),
-            status: QUEUE_FAILED.to_string(),
-            attempts: 1,
-            next_attempt_at: T9.to_string(),
-            last_error: None,
-            updated_at: T1.to_string(),
-        })
-        .await?;
+    assert!(adapter.claim_notification("n1", T9, T10).await?);
+    assert!(
+        adapter
+            .release_notification(&NotificationRelease {
+                id: "n1".to_string(),
+                status: QUEUE_FAILED.to_string(),
+                attempts: 1,
+                next_attempt_at: T9.to_string(),
+                last_error: None,
+                updated_at: T1.to_string(),
+                lease: T10.to_string(),
+            })
+            .await?
+    );
     assert_eq!(adapter.delete_failed_notifications_before(T0).await?, 0);
     assert_eq!(adapter.delete_failed_notifications_before(T2).await?, 1);
     assert!(adapter.get_notification("n1").await?.is_none());
     assert!(adapter.get_notification("n3").await?.is_some());
+
+    // 管理者の削除: 送っている最中（有効な権利）は消さない。権利の期限が切れていれば消せる
+    adapter.enqueue_notifications(&[queued("n5", T0)]).await?;
+    assert!(adapter.claim_notification("n5", T2, T5).await?);
+    assert!(!adapter.discard_notification("n5", T2).await?);
+    assert!(adapter.discard_notification("n5", T9).await?);
+    assert!(!adapter.discard_notification("n5", T9).await?);
 
     // 大きな本文（HTML メール）も保存できる（MySQL の TEXT は 64KB まで）
     let mut big = queued("n4", T0);

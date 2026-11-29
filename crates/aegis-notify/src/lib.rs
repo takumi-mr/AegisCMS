@@ -413,13 +413,11 @@ impl NotificationService {
             let count = due.len();
             let mut tasks = tokio::task::JoinSet::new();
             for item in due {
-                let lease = now + jiff::SignedDuration::try_from(QUEUE_LEASE).unwrap_or_default();
+                let lease = format_audit_timestamp(
+                    &(now + jiff::SignedDuration::try_from(QUEUE_LEASE).unwrap_or_default()),
+                );
                 match queue
-                    .claim_notification(
-                        &item.id,
-                        &format_audit_timestamp(&now),
-                        &format_audit_timestamp(&lease),
-                    )
+                    .claim_notification(&item.id, &format_audit_timestamp(&now), &lease)
                     .await
                 {
                     Ok(true) => {}
@@ -429,9 +427,19 @@ impl NotificationService {
                         continue;
                     }
                 }
+                // 取り出してから権利を取るまでの間に、ほかのサーバーが試行して回数を進めていることがある。
+                // 権利を取った今の行（試行の回数）で送る
+                let item = match queue.get_notification(&item.id).await {
+                    Ok(Some(fresh)) => fresh,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        tracing::warn!("Could not read queued notification {}: {}", item.id, e);
+                        continue;
+                    }
+                };
                 let service = self.clone();
                 let queue = queue.clone();
-                tasks.spawn(async move { service.attempt(queue.as_ref(), item).await });
+                tasks.spawn(async move { service.attempt(queue.as_ref(), item, lease).await });
             }
             while let Some(result) = tasks.join_next().await {
                 if result.is_ok() {
@@ -446,7 +454,12 @@ impl NotificationService {
     }
 
     /// 権利を取った送信待ちを 1 回送り、結果を DB に残す
-    async fn attempt(&self, queue: &dyn NotificationQueueStorage, item: QueuedNotification) {
+    async fn attempt(
+        &self,
+        queue: &dyn NotificationQueueStorage,
+        item: QueuedNotification,
+        lease: String,
+    ) {
         let attempts = item.attempts.saturating_add(1);
         let max_attempts = self.inner.config.max_attempts.max(1);
         let message = serde_json::from_str::<NotificationMessage>(&item.message);
@@ -495,6 +508,7 @@ impl NotificationService {
                 self.release(
                     queue,
                     &item,
+                    &lease,
                     aegis_db::QUEUE_PENDING,
                     attempts,
                     next,
@@ -508,17 +522,32 @@ impl NotificationService {
         match &outcome {
             // 送れた（扱わない通知も含む）: 消す
             None | Some(Ok(())) => {
-                if let Err(e) = queue.delete_notification(&item.id).await {
-                    tracing::error!(
+                // 自分の権利のままのときだけ消す（期限が切れてほかのサーバーが取り直したものは、そちらに任せる）
+                match queue.complete_notification(&item.id, &lease).await {
+                    Ok(true) => {}
+                    Ok(false) => tracing::warn!(
+                        "Notification {} was delivered after its lease expired; another server may send it again",
+                        item.id
+                    ),
+                    Err(e) => tracing::error!(
                         "Notification {} was delivered but could not be removed from the queue (it may be sent again): {}",
                         item.id,
                         e
-                    );
+                    ),
                 }
             }
             Some(Err(e)) => {
-                self.release(queue, &item, aegis_db::QUEUE_FAILED, attempts, now, now, e)
-                    .await
+                self.release(
+                    queue,
+                    &item,
+                    &lease,
+                    aegis_db::QUEUE_FAILED,
+                    attempts,
+                    now,
+                    now,
+                    e,
+                )
+                .await
             }
         }
         if let (Some(result), Ok(message)) = (outcome, &message) {
@@ -538,6 +567,7 @@ impl NotificationService {
         &self,
         queue: &dyn NotificationQueueStorage,
         item: &QueuedNotification,
+        lease: &str,
         status: &str,
         attempts: u32,
         next_attempt_at: Timestamp,
@@ -551,13 +581,19 @@ impl NotificationService {
             next_attempt_at: format_audit_timestamp(&next_attempt_at),
             last_error: Some(error.message.clone()),
             updated_at: format_audit_timestamp(&now),
+            lease: lease.to_string(),
         };
-        if let Err(e) = queue.release_notification(&release).await {
-            tracing::error!(
+        match queue.release_notification(&release).await {
+            Ok(true) => {}
+            Ok(false) => tracing::warn!(
+                "Notification {} was taken over by another server after its lease expired; this attempt is not recorded",
+                item.id
+            ),
+            Err(e) => tracing::error!(
                 "Could not save the result of notification {} (it is retried after the lease expires): {}",
                 item.id,
                 e
-            );
+            ),
         }
     }
 

@@ -19,6 +19,7 @@ pub mod notifications;
 pub mod oembed;
 pub mod oidc;
 pub mod openapi;
+pub(crate) mod package_dir;
 pub mod password_reset;
 pub mod plugin;
 pub mod preview;

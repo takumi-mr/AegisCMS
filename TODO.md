@@ -11,13 +11,15 @@
 
 セキュリティ監査（[docs/security_race_condition_audit.md](docs/security_race_condition_audit.md) 第 2 版）の対応を、優先度（P0 → P1 → P2）の順に進める。各項目の末尾の ID は監査レポートの指摘番号。
 
-### バッチ 6 [P2]: コミュニティ・メルマガ・通知キュー・パッケージ導入の堅牢化 (`fix/community-queue-package-races`)
+### バッチ 7 [P2]: 管理者操作・ショップ・公開側の堅牢化 (`fix/admin-shop-public-hardening`)
 
-- [ ] フォーラムのレース対策（`insert_post` の `AND is_locked = 0 AND status = 'approved'`＋自動ロック不可分化、`rate_limit_secs` クールダウンの `cache.increment` 不可分化）（`crates/aegis-db/src/forum.rs`、`crates/aegis-forum/src/lib.rs`）[A-14]
-- [ ] メルマガのレース対策（`send_issue` のロック取得後 `latest_issue` 再確認・オーナートークン付きロック解放/DB 状態管理、購読者 `confirm` / `unsubscribe` / `subscribe` の条件付き `UPDATE`）（`crates/aegis-newsletter/src/lib.rs`、`crates/aegis-db/src/newsletter.rs`）[A-15]
-- [ ] 通知キューワーカーの Claim/Lease レース修正（`build_notification_claim` に `AND next_attempt_at <= ?` 追加、リース一致条件＋SQL 側 `attempts = attempts + 1`、管理者削除の期限切れリース判定と条件付き削除）（`crates/aegis-db/src/notifications.rs`、`crates/aegis-notify/src/lib.rs`、`crates/aegis-server/src/handlers/notifications.rs`）[A-16]
-- [ ] プラグイン/テーマ導入のロック直列化＋一時ディレクトリからのアトミック配置（コピー失敗時に元のパッケージが消える問題も解消）（`crates/aegis-server/src/handlers/{plugin,theme}.rs`）[A-17]
-- [ ] コメント重複・同時承認通知重複、`insert_content_version` のトランザクション内採番（`crates/aegis-comments/src/lib.rs`、`crates/aegis-db/src/{sqlite,postgres,mysql}.rs`）[A-18]
+- [ ] 最後のアクティブ管理者保護の TOCTOU 対策（排他トランザクション化、Argon2 ハッシュの事前計算）（`crates/aegis-auth/src/users.rs`）[A-05]
+- [ ] MySQL 大小文字非区別照合でのユーザー名不一致によるセッション失効漏れ・`is_self` ガード回避修正（DB の正規 `username` を使用）（`crates/aegis-server/src/handlers/users.rs`）[B-08]
+- [ ] API トークン上限（20 件）同時超過レースおよび OAuth 初回起動時の署名鍵生成競合の修正（`crates/aegis-auth/src/api_tokens.rs`、`crates/aegis-server/src/oauth.rs`）[A-18]
+- [ ] ショップ・購入のその他不具合修正（別決済セッションによる記事購入重複と取消漏れ、カート行ロック順序ソートによるデッドロック防止、公開期限切れ商品の購入不可化、下書きバリアント非公開化、未設定時 Host ヘッダー依存の戻り URL 対策）（`crates/aegis-server/src/handlers/{shop,purchase}.rs`、`crates/aegis-commerce/src/lib.rs`、`crates/aegis-db/src/orders.rs`）[A-18、B-10 の 3・5]
+- [ ] 公開一覧（`summarize_records`）からの `access_password` ハッシュおよび `public: false` フィールド除外、`themed_response` エラー HTML のエスケープ（`crates/aegis-server/src/handlers/public.rs`）[B-10 の 1、B-11]
+- [ ] Analytics CSV フォーミュラインジェクション無害化（先頭 `=`, `+`, `-`, `@`, `\t`, `\r`）、`POST /api/v1/analytics/event` のレート制限・`pending` マップ上限は実際に動かして要否を確認のうえ追加（`crates/aegis-analytics/src/lib.rs`、`crates/aegis-server/src/analytics.rs`）[B-10 の 4]
+- [ ] `sanitize_html_fragment_with_frames` の HTML エンティティ回避を、`&#106;avascript:` などを入れたテストでまず確認し、成立すればエンティティデコード＋スキーム/要素許可リスト化。プラグイン出力向け `remove_scripts` の強化（`crates/aegis-ast/src/{renderer,rewriter}.rs`）[B-06 の 2]
 
 ---
 
@@ -30,13 +32,3 @@
 ---
 
 ## 未着手タスク (Backlog)
-
-### バッチ 7 [P2]: 管理者操作・ショップ・公開側の堅牢化 (`fix/admin-shop-public-hardening`)
-
-- [ ] 最後のアクティブ管理者保護の TOCTOU 対策（排他トランザクション化、Argon2 ハッシュの事前計算）（`crates/aegis-auth/src/users.rs`）[A-05]
-- [ ] MySQL 大小文字非区別照合でのユーザー名不一致によるセッション失効漏れ・`is_self` ガード回避修正（DB の正規 `username` を使用）（`crates/aegis-server/src/handlers/users.rs`）[B-08]
-- [ ] API トークン上限（20 件）同時超過レースおよび OAuth 初回起動時の署名鍵生成競合の修正（`crates/aegis-auth/src/api_tokens.rs`、`crates/aegis-server/src/oauth.rs`）[A-18]
-- [ ] ショップ・購入のその他不具合修正（別決済セッションによる記事購入重複と取消漏れ、カート行ロック順序ソートによるデッドロック防止、公開期限切れ商品の購入不可化、下書きバリアント非公開化、未設定時 Host ヘッダー依存の戻り URL 対策）（`crates/aegis-server/src/handlers/{shop,purchase}.rs`、`crates/aegis-commerce/src/lib.rs`、`crates/aegis-db/src/orders.rs`）[A-18、B-10 の 3・5]
-- [ ] 公開一覧（`summarize_records`）からの `access_password` ハッシュおよび `public: false` フィールド除外、`themed_response` エラー HTML のエスケープ（`crates/aegis-server/src/handlers/public.rs`）[B-10 の 1、B-11]
-- [ ] Analytics CSV フォーミュラインジェクション無害化（先頭 `=`, `+`, `-`, `@`, `\t`, `\r`）、`POST /api/v1/analytics/event` のレート制限・`pending` マップ上限は実際に動かして要否を確認のうえ追加（`crates/aegis-analytics/src/lib.rs`、`crates/aegis-server/src/analytics.rs`）[B-10 の 4]
-- [ ] `sanitize_html_fragment_with_frames` の HTML エンティティ回避を、`&#106;avascript:` などを入れたテストでまず確認し、成立すればエンティティデコード＋スキーム/要素許可リスト化。プラグイン出力向け `remove_scripts` の強化（`crates/aegis-ast/src/{renderer,rewriter}.rs`）[B-06 の 2]

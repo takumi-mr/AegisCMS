@@ -804,3 +804,110 @@ async fn test_member_posts_are_kept_apart_from_staff_and_anonymized_on_leaving()
         (0, 0)
     );
 }
+
+async fn thread_for_races(f: &Fixture) -> String {
+    let cat = f
+        .service
+        .create_category(
+            CreateCategoryRequest {
+                slug: "races".to_string(),
+                name: "Races".to_string(),
+                description: String::new(),
+                position: 1,
+                visibility: CategoryVisibility::Public,
+            },
+            Some("admin"),
+        )
+        .await
+        .unwrap();
+    f.service
+        .create_thread(CreateThreadRequest {
+            category_id: cat.id,
+            title: "A busy thread".to_string(),
+            body: "First post of the thread".to_string(),
+            author_name: "Ferris".to_string(),
+            author: Some(Author::staff("staff1")),
+            ip: None,
+            user_agent: None,
+        })
+        .await
+        .unwrap()
+        .0
+        .id
+}
+
+fn reply(thread_id: &str, n: usize) -> CreatePostRequest {
+    CreatePostRequest {
+        thread_id: thread_id.to_string(),
+        body: format!("Reply number {n} to the thread"),
+        reply_to_post_id: None,
+        reply_to_number: None,
+        author_name: format!("Guest {n}"),
+        author: None,
+        ip: Some(format!("198.51.100.{n}")),
+        user_agent: None,
+    }
+}
+
+/// 同時の返信でも、自動ロックのレス数を超えて書けない（ロックの確認と上限でのロックを、レスを足すのと同じ文で行う）
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_replies_stop_at_the_auto_lock_count() {
+    let f = Arc::new(
+        fixture(ForumConfig {
+            rate_limit_secs: 0,
+            auto_lock_post_count: 5,
+            ..ForumConfig::default()
+        })
+        .await,
+    );
+    let thread_id = thread_for_races(&f).await;
+    let mut tasks = tokio::task::JoinSet::new();
+    for n in 0..16 {
+        let (f, thread_id) = (f.clone(), thread_id.clone());
+        tasks.spawn(async move { f.service.create_post(reply(&thread_id, n)).await });
+    }
+    let mut written = 0;
+    while let Some(result) = tasks.join_next().await {
+        match result.unwrap() {
+            Ok(_) => written += 1,
+            Err(ForumError::Locked) => {}
+            Err(e) => panic!("unexpected error: {e}"),
+        }
+    }
+    // 最初のレス（スレッドの本文）と合わせて 5 件まで
+    assert_eq!(written, 4);
+    let thread = f.service.get_thread(&thread_id).await.unwrap();
+    assert_eq!(thread.post_count, 5);
+    assert!(thread.is_locked);
+}
+
+/// 同じ人の同時の投稿は、連投の間隔（`rate_limit_secs`）をすり抜けない
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_posts_respect_the_cooldown() {
+    let f = Arc::new(
+        fixture(ForumConfig {
+            rate_limit_secs: 60,
+            ..ForumConfig::default()
+        })
+        .await,
+    );
+    let thread_id = thread_for_races(&f).await;
+    let mut tasks = tokio::task::JoinSet::new();
+    for n in 0..8 {
+        let (f, thread_id) = (f.clone(), thread_id.clone());
+        tasks.spawn(async move {
+            let mut request = reply(&thread_id, n);
+            request.ip = Some("198.51.100.200".to_string());
+            f.service.create_post(request).await
+        });
+    }
+    let mut written = 0;
+    while let Some(result) = tasks.join_next().await {
+        match result.unwrap() {
+            Ok(_) => written += 1,
+            Err(ForumError::RateLimited) => {}
+            Err(e) => panic!("unexpected error: {e}"),
+        }
+    }
+    assert_eq!(written, 1);
+}

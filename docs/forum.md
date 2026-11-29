@@ -102,7 +102,8 @@ A post is made in one of the following positions. The position is **decided by t
 
 - A member **cannot post without a public name** (`400` `{"code": "nickname_required"}`; the real name is not shown). It is set in My Page ([Member accounts 13](members.md#13-public-name-nickname-implemented)).
 - The approval workflow's "auto-approve people who have approved posts" looks at the pair `(author_kind, author_id)`. A staff member and a member with the same ID are different people.
-- The rate limit on consecutive posts (`rate_limit_secs`) is also counted by the pair of kind and ID.
+- The rate limit on consecutive posts (`rate_limit_secs`) is also counted by the pair of kind and ID. The mark is set at the same time as the check, so posts sent concurrently do not slip past the interval.
+- Replies to a locked thread and the automatic lock at `auto_lock_post_count` are decided in the same single statement that adds the reply. Even with concurrent replies, nobody can write to a locked thread or beyond the limit.
 
 **`posting`**: `"anyone"` (default) lets anyone post, and `"members"` lets only members and staff post. `"members"` requires `[members].enabled = true`, and otherwise it does not start. The former `allow_anonymous` has been removed (if it remains, startup fails with an error).
 

@@ -48,7 +48,10 @@ const RESEND_AFTER_SECS: i64 = 60;
 /// 配信で 1 回に読み込む購読者の数
 const SEND_BATCH: u64 = 500;
 /// 配信の二重実行を止める鍵の有効時間（秒）
-const SEND_LOCK_SECS: u64 = 300;
+/// 配信のロックの長さ。大量の購読者への配信の途中で切れて、別の配信が始まらないよう長めにする
+const SEND_LOCK_SECS: u64 = 3600;
+/// 解除を、同時の状態の変化で読み直してやり直す回数
+const UNSUBSCRIBE_ATTEMPTS: usize = 5;
 /// 確認待ちのまま残す日数（これより古いものは消す。確認リンクの有効期限はもっと短い）
 const PENDING_RETENTION_DAYS: i64 = 7;
 /// まとめて操作できる購読者の数
@@ -401,29 +404,38 @@ impl NewsletterService {
                 STATUS_ACTIVE => {}
                 STATUS_PENDING => {
                     if older_than(&subscriber.updated_at, RESEND_AFTER_SECS) {
+                        let read = (subscriber.status.clone(), subscriber.updated_at.clone());
                         subscriber.token = new_token();
                         subscriber.updated_at = at;
                         subscriber.ip = client.ip.clone();
-                        self.deps
+                        // 同時の申し込みで確認メールを何通も送らない（書けた 1 本だけが送る）
+                        if self
+                            .deps
                             .db
-                            .update_newsletter_subscriber(&subscriber)
-                            .await?;
-                        self.send_confirmation(&subscriber);
+                            .update_newsletter_subscriber(&subscriber, (&read.0, &read.1))
+                            .await?
+                        {
+                            self.send_confirmation(&subscriber);
+                        }
                     }
                 }
                 _ => {
                     // 解除した人が、もう一度申し込んだ: 確認からやり直す。古いリンクは使えなくする
+                    let read = (subscriber.status.clone(), subscriber.updated_at.clone());
                     subscriber.status = STATUS_PENDING.to_string();
                     subscriber.token = new_token();
                     subscriber.confirmed_at = None;
                     subscriber.unsubscribed_at = None;
                     subscriber.ip = client.ip.clone();
                     subscriber.updated_at = at;
-                    self.deps
+                    if self
+                        .deps
                         .db
-                        .update_newsletter_subscriber(&subscriber)
-                        .await?;
-                    self.send_confirmation(&subscriber);
+                        .update_newsletter_subscriber(&subscriber, (&read.0, &read.1))
+                        .await?
+                    {
+                        self.send_confirmation(&subscriber);
+                    }
                 }
             },
         }
@@ -468,13 +480,15 @@ impl NewsletterService {
                     return Err(invalid());
                 }
                 let at = now();
+                // 確認待ちのままのときだけ（同時に解除されたら、確認で購読に戻さない）
+                let read_at = subscriber.updated_at.clone();
                 subscriber.status = STATUS_ACTIVE.to_string();
                 subscriber.confirmed_at = Some(at.clone());
                 subscriber.updated_at = at;
                 if !self
                     .deps
                     .db
-                    .update_newsletter_subscriber(&subscriber)
+                    .update_newsletter_subscriber(&subscriber, (STATUS_PENDING, &read_at))
                     .await?
                 {
                     return Err(invalid());
@@ -491,28 +505,34 @@ impl NewsletterService {
         if !plausible_token(token) {
             return Err(invalid());
         }
-        let mut subscriber = self
-            .deps
-            .db
-            .get_newsletter_subscriber_by_token(token)
-            .await?
-            .ok_or_else(invalid)?;
-        if subscriber.status == STATUS_UNSUBSCRIBED {
-            return Ok(UnsubscribeOutcome::AlreadyUnsubscribed);
+        // 同時に状態が変わった（確認・申し込み直し）ときは、読み直して解除する。解除は必ず効かせる
+        for _ in 0..UNSUBSCRIBE_ATTEMPTS {
+            let mut subscriber = self
+                .deps
+                .db
+                .get_newsletter_subscriber_by_token(token)
+                .await?
+                .ok_or_else(invalid)?;
+            if subscriber.status == STATUS_UNSUBSCRIBED {
+                return Ok(UnsubscribeOutcome::AlreadyUnsubscribed);
+            }
+            let read = (subscriber.status.clone(), subscriber.updated_at.clone());
+            let at = now();
+            subscriber.status = STATUS_UNSUBSCRIBED.to_string();
+            subscriber.unsubscribed_at = Some(at.clone());
+            subscriber.updated_at = at;
+            if self
+                .deps
+                .db
+                .update_newsletter_subscriber(&subscriber, (&read.0, &read.1))
+                .await?
+            {
+                return Ok(UnsubscribeOutcome::Unsubscribed);
+            }
         }
-        let at = now();
-        subscriber.status = STATUS_UNSUBSCRIBED.to_string();
-        subscriber.unsubscribed_at = Some(at.clone());
-        subscriber.updated_at = at;
-        if !self
-            .deps
-            .db
-            .update_newsletter_subscriber(&subscriber)
-            .await?
-        {
-            return Err(invalid());
-        }
-        Ok(UnsubscribeOutcome::Unsubscribed)
+        Err(NewsletterError::Unavailable(
+            "The subscription kept changing; please try again".to_string(),
+        ))
     }
 
     // --- 管理 ---
@@ -677,9 +697,19 @@ impl NewsletterService {
                 "This content is already being sent".to_string(),
             ));
         }
-        let result = self
-            .send_to_subscribers(notifier.as_ref(), content, created_by)
-            .await;
+        // ロックを取ったあとで、送り済みか確かめ直す（確かめてからロックを取るまでの間に、別の配信が
+        // 終わっていることがある）
+        let result = match self
+            .latest_issue(&content.content_type, &content.content_id)
+            .await
+        {
+            Ok(Some(previous)) if !force => Err(NewsletterError::AlreadySent(previous.created_at)),
+            Ok(_) => {
+                self.send_to_subscribers(notifier.as_ref(), content, created_by)
+                    .await
+            }
+            Err(e) => Err(e),
+        };
         let _ = self.deps.cache.delete(&lock).await;
 
         let (outcome, details) = match &result {

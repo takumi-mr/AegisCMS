@@ -42,8 +42,8 @@ pub use contact::{
 };
 pub use forum::{
     ForumCategoryRecord, ForumPostRecord, ForumReportRecord, ForumStorage, ForumThreadRecord,
-    PostListQuery, ThreadListQuery, FORUM_CATEGORY_TABLE, FORUM_POST_TABLE, FORUM_REPORT_TABLE,
-    FORUM_THREAD_TABLE,
+    PostListQuery, ReplyGuard, ThreadListQuery, FORUM_CATEGORY_TABLE, FORUM_POST_TABLE,
+    FORUM_REPORT_TABLE, FORUM_THREAD_TABLE,
 };
 pub use members::{MemberChanges, MemberRecord, MemberStorage, MEMBER_COLUMNS, MEMBER_TABLE};
 pub use mysql::MySqlAdapter;

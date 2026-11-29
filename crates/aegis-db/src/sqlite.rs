@@ -186,6 +186,9 @@ pub struct SqliteAdapter {
     published: crate::published_exec::SharedPlan,
 }
 
+/// 版の保存を、同時の保存で番号が重なったときにやり直す回数
+const CONTENT_VERSION_ATTEMPTS: usize = 5;
+
 impl SqliteAdapter {
     pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self> {
         let options = SqliteConnectOptions::from_str(database_url)
@@ -612,11 +615,22 @@ impl DatabaseAdapter for SqliteAdapter {
     }
 
     async fn insert_content_version(&self, version: &ContentVersionRecord) -> Result<i64> {
-        let revision: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(revision), 0) + 1 FROM _aegis_content_versions WHERE content_type = ?1 AND content_id = ?2")
-            .bind(&version.content_type).bind(&version.content_id).fetch_one(&self.pool).await.map_err(|e| AegisError::Database(e.to_string()))?;
-        sqlx::query("INSERT INTO _aegis_content_versions (content_type, content_id, revision, snapshot_json, created_at, created_by, change_note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-            .bind(&version.content_type).bind(&version.content_id).bind(revision).bind(&version.snapshot_json).bind(&version.created_at).bind(&version.created_by).bind(&version.change_note).execute(&self.pool).await.map_err(|e| AegisError::Database(e.to_string()))?;
-        Ok(revision)
+        // 版番号は「今の最大 + 1」。同時に保存されると同じ番号を取り合い、主キーで 2 本目が断られるので、
+        // 数え直して入れ直す（保存をエラーにしない）
+        let mut last_error = None;
+        for _ in 0..CONTENT_VERSION_ATTEMPTS {
+            let revision: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(revision), 0) + 1 FROM _aegis_content_versions WHERE content_type = ?1 AND content_id = ?2")
+                .bind(&version.content_type).bind(&version.content_id).fetch_one(&self.pool).await.map_err(|e| AegisError::Database(e.to_string()))?;
+            match sqlx::query("INSERT INTO _aegis_content_versions (content_type, content_id, revision, snapshot_json, created_at, created_by, change_note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+                .bind(&version.content_type).bind(&version.content_id).bind(revision).bind(&version.snapshot_json).bind(&version.created_at).bind(&version.created_by).bind(&version.change_note).execute(&self.pool).await
+            {
+                Ok(_) => return Ok(revision),
+                Err(e) => last_error = Some(e),
+            }
+        }
+        Err(AegisError::Database(
+            last_error.map(|e| e.to_string()).unwrap_or_default(),
+        ))
     }
 
     async fn list_content_versions(
