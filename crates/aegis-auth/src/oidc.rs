@@ -605,6 +605,44 @@ mod tests {
         assert_eq!(setup.login(alice(json!([]))).await.unwrap().role, "viewer");
     }
 
+    /// IdP のメールアドレスがほかのスタッフのものと重なっても、ログインは止めない。
+    /// そのメールアドレスは写さない（メールアドレスは 1 人に 1 つ）
+    #[tokio::test]
+    async fn test_an_email_used_by_another_user_is_not_copied() {
+        let setup = setup(|_| {}).await;
+        create_user(
+            setup.db.as_ref(),
+            NewUser {
+                username: "bob".to_string(),
+                password: "bob-password-1".to_string(),
+                role: "editor".to_string(),
+                email: Some("alice@example.com".to_string()),
+                display_name: None,
+            },
+        )
+        .await
+        .unwrap();
+        // 初めてのログイン: メールアドレスなしで作る
+        let identity = setup.login(alice(json!(["cms-editors"]))).await.unwrap();
+        assert_eq!(identity.external_id, "alice");
+        let stored = setup
+            .db
+            .get_user_by_username("alice")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.email, None);
+        // 次のログイン: やはり写さないが、ログインはできる
+        setup.login(alice(json!(["cms-editors"]))).await.unwrap();
+        let stored = setup
+            .db
+            .get_user_by_username("alice")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.email, None);
+    }
+
     #[tokio::test]
     async fn test_without_role_claim_the_account_role_applies() {
         let setup = setup(|config| config.role_claim = String::new()).await;

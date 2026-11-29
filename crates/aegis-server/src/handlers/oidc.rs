@@ -13,9 +13,9 @@ use aegis_auth::OIDC_CALLBACK_CREDENTIALS;
 use aegis_core::AuthCredentials;
 
 /// `GET /api/v1/auth/oidc/login` — IdP の認可エンドポイントへリダイレクトする
-pub async fn oidc_login(State(state): State<Arc<AppState>>) -> Response {
+pub async fn oidc_login(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     match &state.oidc {
-        Some(oidc) => redirect_to_idp(oidc).await,
+        Some(oidc) => redirect_to_idp(&state, &headers, oidc).await,
         None => sso_disabled("OIDC"),
     }
 }
@@ -44,7 +44,7 @@ pub async fn oidc_callback(
         parameters,
         ..Default::default()
     };
-    finish_sso_login(&state, &audit, oidc, credentials).await
+    finish_sso_login(&state, &audit, oidc, &headers, credentials).await
 }
 
 #[cfg(all(test, feature = "oidc"))]
@@ -86,17 +86,62 @@ mod tests {
             .to_string()
     }
 
+    /// 紐付けの Cookie（`Set-Cookie` の値の名前=値の部分）を、次の要求の `Cookie` にする
+    fn binding_headers(resp: &Response) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(cookie) = resp
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| v.starts_with("aegis_sso_binding="))
+        {
+            let pair = cookie.split(';').next().unwrap().to_string();
+            headers.insert(header::COOKIE, pair.parse().unwrap());
+        }
+        headers
+    }
+
     async fn sign_in(state: &Arc<AppState>, idp: &MockIdp, claims: serde_json::Value) -> String {
-        let to_idp = location(&oidc_login(State(state.clone())).await);
+        let started = oidc_login(State(state.clone()), HeaderMap::new()).await;
+        let to_idp = location(&started);
         let parameters = idp.sign_in(&to_idp, claims);
         let resp = oidc_callback(
             State(state.clone()),
             AuditContext::default(),
-            HeaderMap::new(),
+            binding_headers(&started),
             Query(parameters),
         )
         .await;
         location(&resp)
+    }
+
+    /// 攻撃者が自分のブラウザで始めて済ませた戻り（コールバックの URL）を、被害者のブラウザで開かせても、
+    /// ログインさせない（ログイン CSRF）。始めたブラウザの Cookie が無い・違うと `invalid_state`
+    #[tokio::test]
+    async fn test_a_callback_from_another_browser_is_refused() {
+        let idp = MockIdp::start().await;
+        let state = state_with_oidc(&idp, PluginSupervisor::new()).await;
+        let claims =
+            json!({ "sub": "u-9", "preferred_username": "mallory", "email": "m@example.com" });
+
+        let attackers = oidc_login(State(state.clone()), HeaderMap::new()).await;
+        let parameters = idp.sign_in(&location(&attackers), claims);
+        // 被害者のブラウザ: Cookie が無い、または被害者自身が始めたログインの Cookie
+        let victims = oidc_login(State(state.clone()), HeaderMap::new()).await;
+        for headers in [HeaderMap::new(), binding_headers(&victims)] {
+            let resp = oidc_callback(
+                State(state.clone()),
+                AuditContext::default(),
+                headers,
+                Query(parameters.clone()),
+            )
+            .await;
+            assert_eq!(
+                location(&resp),
+                "http://localhost:5173/admin/#login_error=invalid_state"
+            );
+        }
     }
 
     #[tokio::test]
@@ -115,7 +160,7 @@ mod tests {
             })
         );
         assert_eq!(
-            oidc_login(State(state)).await.status(),
+            oidc_login(State(state), HeaderMap::new()).await.status(),
             StatusCode::NOT_FOUND
         );
 

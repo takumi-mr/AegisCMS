@@ -121,6 +121,8 @@ impl AccountPolicy<'_> {
         if db.get_user_by_username(&username).await?.is_some() {
             return Err(auth_error(REASON_USERNAME_TAKEN));
         }
+        // メールアドレスは 1 人に 1 つ。ほかのユーザーが使っていれば、付けずに作る（ログインは止めない）
+        let email = self.free_email(db, profile.email.as_deref(), None).await?;
         let user = create_user(
             db,
             NewUser {
@@ -128,7 +130,7 @@ impl AccountPolicy<'_> {
                 // Unusable for password login: nobody knows it
                 password: random_token(),
                 role: claimed_role.unwrap_or(self.default_role).to_string(),
-                email: profile.email.clone(),
+                email,
                 display_name: profile.display_name.clone(),
             },
         )
@@ -145,6 +147,26 @@ impl AccountPolicy<'_> {
             self.provider
         );
         Ok(user)
+    }
+
+    /// IdP のメールアドレスを、`except_id` 以外のユーザーが使っていなければそのまま、使っていれば `None`
+    async fn free_email(
+        &self,
+        db: &dyn DatabaseAdapter,
+        email: Option<&str>,
+        except_id: Option<&str>,
+    ) -> Result<Option<String>> {
+        match super::users::ensure_email_free(db, email, except_id).await {
+            Ok(()) => Ok(email.map(str::to_string)),
+            Err(AegisError::Validation(_)) => {
+                tracing::warn!(
+                    "The {} email address of a login is already used by another user; it is not copied",
+                    self.provider
+                );
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// The account the IdP user signs in to, with the IdP's role (when it decides the role),
@@ -164,6 +186,11 @@ impl AccountPolicy<'_> {
 
         // With a role claim the IdP decides the role; keep the account (and the user list) in sync
         let role = claimed_role.unwrap_or_else(|| user.role.clone());
+        // ほかのユーザーが使っているメールアドレスは写さない（今のメールアドレスのままにする）
+        let mut profile = profile;
+        profile.email = self
+            .free_email(db, profile.email.as_deref(), Some(&user.id))
+            .await?;
         let changed = user.role != role
             || (profile.email.is_some() && user.email != profile.email)
             || (profile.display_name.is_some() && user.display_name != profile.display_name);

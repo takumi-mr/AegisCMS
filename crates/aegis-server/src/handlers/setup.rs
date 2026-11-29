@@ -7,7 +7,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::setup::{is_initialized, run_init, InitOptions};
+use crate::setup::{is_initialized, InitOptions};
 use crate::state::AppState;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -56,6 +56,10 @@ pub async fn setup_status(State(state): State<Arc<AppState>>) -> impl IntoRespon
         ),
     }
 }
+
+/// 初期化を始めた印のキー。印は初期化が済んでも残してよい（そのあとは `is_initialized` が断る）
+const SETUP_CLAIM_KEY: &str = "setup:claim";
+const SETUP_CLAIM_TTL_SECS: u64 = 3600;
 
 /// `POST /api/v1/setup`
 /// Initialize AegisCMS with the first administrator account and initial data.
@@ -117,8 +121,42 @@ pub async fn setup_init(
         create_sample_data: payload.create_sample_data,
     };
 
-    // 3. Execute setup
-    match run_init(&state.config, opts).await {
+    // 3. 初期化は 1 回だけ。確かめてから作るまでの間に同時に届いた 2 本目が、もう 1 人の admin を
+    //    作らないよう、始めた印を不可分に置く（クラスタでは共有のキャッシュで効く）
+    let claimed = matches!(
+        state
+            .cache
+            .increment(SETUP_CLAIM_KEY, Some(SETUP_CLAIM_TTL_SECS))
+            .await,
+        Ok(1)
+    );
+    if !claimed {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "code": "ALREADY_INITIALIZED",
+                "error": "System is already initialized or is being initialized",
+            })),
+        );
+    }
+    if let Err(e) = crate::setup::ensure_directories(&state.config).await {
+        let _ = state.cache.delete(SETUP_CLAIM_KEY).await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "code": "SETUP_FAILED",
+                "error": format!("Initialization failed: {}", e),
+            })),
+        );
+    }
+    // 動いているサーバーの DB をそのまま使う（接続し直さず、マイグレーションも流し直さない）
+    let schemas = state.schemas.read().await.clone();
+    let outcome = crate::setup::initialize(state.db.as_ref(), &schemas, opts).await;
+    if outcome.is_err() {
+        // 失敗したらやり直せるようにする
+        let _ = state.cache.delete(SETUP_CLAIM_KEY).await;
+    }
+    match outcome {
         Ok(result) => (
             StatusCode::CREATED,
             Json(json!({
@@ -466,5 +504,64 @@ fields:
             .unwrap();
         let err_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(err_json["code"], "ALREADY_INITIALIZED");
+    }
+
+    /// 初期化の前に、別々の管理者名で同時に送られても、作られる admin は 1 人だけ
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_concurrent_setups_create_one_admin() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_file = temp_dir.path().join("concurrent_setup.db");
+        let mut config = AegisConfig::default();
+        config.database.url = format!("sqlite://{}?mode=rwc", db_file.to_str().unwrap());
+        config.paths.schemas_dir = temp_dir.path().join("schemas");
+        tokio::fs::create_dir_all(&config.paths.schemas_dir)
+            .await
+            .unwrap();
+        let db_adapter = aegis_db::create_database_adapter(&config.database)
+            .await
+            .unwrap();
+        db_adapter.run_migrations(&HashMap::new()).await.unwrap();
+        let state = Arc::new(
+            crate::test_support::test_app_state_with_db(
+                db_adapter,
+                config.clone(),
+                aegis_runtime::PluginSupervisor::new(),
+                Vec::new(),
+            )
+            .await,
+        );
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for n in 0..8 {
+            let (state, config) = (state.clone(), config.clone());
+            tasks.spawn(async move {
+                let body = serde_json::json!({
+                    "site_title": "Site",
+                    "admin_username": format!("admin{n}"),
+                    "admin_password": "admin-password-1",
+                    "create_sample_data": false
+                });
+                let req = Request::post("/api/v1/setup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap();
+                crate::app::router(&config, state)
+                    .oneshot(req)
+                    .await
+                    .unwrap()
+                    .status()
+            });
+        }
+        let mut created = 0;
+        while let Some(status) = tasks.join_next().await {
+            let status = status.unwrap();
+            if status == StatusCode::CREATED {
+                created += 1;
+            } else {
+                assert_eq!(status, StatusCode::FORBIDDEN);
+            }
+        }
+        assert_eq!(created, 1);
+        assert_eq!(state.db.list_users().await.unwrap().len(), 1);
     }
 }

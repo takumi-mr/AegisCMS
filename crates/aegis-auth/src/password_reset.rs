@@ -152,10 +152,10 @@ impl PasswordResetService {
         }
 
         let key = cache_key(token);
-        let Some(value) = self.cache.get(&key).await? else {
+        // 使えるのは 1 回だけ。読むのと消すのを不可分に行う（同時に送られても、通るのは 1 本）
+        let Some(value) = self.cache.take(&key).await? else {
             return Err(PasswordResetError::InvalidToken);
         };
-        self.cache.delete(&key).await?;
 
         let pending: PendingReset =
             serde_json::from_str(&value).map_err(|_| PasswordResetError::InvalidToken)?;
@@ -166,7 +166,8 @@ impl PasswordResetService {
             .await?
             .ok_or(PasswordResetError::UserNotFound)?;
 
-        if user.id != pending.user_id {
+        // 申し込みのあとで無効化されたアカウントは、パスワードを変えられない
+        if user.id != pending.user_id || user.disabled {
             return Err(PasswordResetError::InvalidToken);
         }
 

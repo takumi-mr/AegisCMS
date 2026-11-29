@@ -1,6 +1,6 @@
 use axum::{
     extract::{rejection::FormRejection, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Form,
 };
@@ -14,9 +14,9 @@ use aegis_auth::SAML_RESPONSE_CREDENTIALS;
 use aegis_core::AuthCredentials;
 
 /// `GET /api/v1/auth/saml/login` — `AuthnRequest` を付けて IdP の SSO サービスへリダイレクトする
-pub async fn saml_login(State(state): State<Arc<AppState>>) -> Response {
+pub async fn saml_login(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     match &state.saml {
-        Some(saml) => redirect_to_idp(&saml.sso).await,
+        Some(saml) => redirect_to_idp(&state, &headers, &saml.sso).await,
         None => sso_disabled("SAML"),
     }
 }
@@ -27,6 +27,7 @@ pub async fn saml_login(State(state): State<Arc<AppState>>) -> Response {
 pub async fn saml_acs(
     State(state): State<Arc<AppState>>,
     audit: AuditContext,
+    headers: HeaderMap,
     form: Result<Form<HashMap<String, String>>, FormRejection>,
 ) -> Response {
     let Some(saml) = &state.saml else {
@@ -44,7 +45,7 @@ pub async fn saml_acs(
         parameters,
         ..Default::default()
     };
-    finish_sso_login(&state, &audit, &saml.sso, credentials).await
+    finish_sso_login(&state, &audit, &saml.sso, &headers, credentials).await
 }
 
 /// `GET /api/v1/auth/saml/metadata` — IdP に登録する SP メタデータ（Entity ID と ACS の URL）
@@ -99,15 +100,55 @@ mod tests {
             .to_string()
     }
 
-    async fn post(state: &Arc<AppState>, saml_response: String) -> String {
+    /// 紐付けの Cookie（`Set-Cookie` の値の名前=値の部分）を、次の要求の `Cookie` にする
+    fn binding_headers(resp: &Response) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(cookie) = resp
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| v.starts_with("aegis_sso_binding="))
+        {
+            let pair = cookie.split(';').next().unwrap().to_string();
+            headers.insert(header::COOKIE, pair.parse().unwrap());
+        }
+        headers
+    }
+
+    /// ログインを始める（HTTPS のサイトとして）。IdP への URL と、始めたブラウザの Cookie を返す
+    async fn start(state: &Arc<AppState>) -> (String, HeaderMap) {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        let started = saml_login(State(state.clone()), headers).await;
+        (location(&started), binding_headers(&started))
+    }
+
+    fn relay_state(to_idp: &str) -> String {
+        url::Url::parse(to_idp)
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == "RelayState")
+            .map(|(_, v)| v.into_owned())
+            .unwrap()
+    }
+
+    /// IdP の応答を、`to_idp` で始めたログインのものとして返す（`headers` は送るブラウザの Cookie）
+    async fn post(
+        state: &Arc<AppState>,
+        to_idp: &str,
+        headers: HeaderMap,
+        saml_response: String,
+    ) -> String {
         let form = HashMap::from([
             ("SAMLResponse".to_string(), saml_response),
-            ("RelayState".to_string(), "ignored".to_string()),
+            ("RelayState".to_string(), relay_state(to_idp)),
         ]);
         location(
             &saml_acs(
                 State(state.clone()),
                 AuditContext::default(),
+                headers,
                 Ok(Form(form)),
             )
             .await,
@@ -115,15 +156,28 @@ mod tests {
     }
 
     async fn sign_in(state: &Arc<AppState>, idp: &MockSamlIdp, user: &MockUser) -> String {
-        let to_idp = location(&saml_login(State(state.clone())).await);
-        post(state, idp.sign_in(&to_idp, user)).await
+        let (to_idp, headers) = start(state).await;
+        post(state, &to_idp, headers, idp.sign_in(&to_idp, user)).await
+    }
+
+    /// 攻撃者が自分で始めて済ませた SAMLResponse を、被害者のブラウザから送らせても、ログインさせない
+    #[tokio::test]
+    async fn test_a_response_posted_from_another_browser_is_refused() {
+        let idp = MockSamlIdp::new();
+        let state = state_with_saml(&idp, PluginSupervisor::new()).await;
+        let (to_idp, _attackers_cookie) = start(&state).await;
+        let response = idp.sign_in(&to_idp, &MockUser::new("mallory"));
+        let back = post(&state, &to_idp, HeaderMap::new(), response).await;
+        assert_eq!(back, format!("{ADMIN}#login_error=invalid_state"));
     }
 
     #[tokio::test]
     async fn test_providers_metadata_and_disabled_endpoints() {
         let state = crate::test_support::test_state(PluginSupervisor::new()).await;
         assert_eq!(
-            saml_login(State(state.clone())).await.status(),
+            saml_login(State(state.clone()), HeaderMap::new())
+                .await
+                .status(),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
@@ -182,9 +236,15 @@ mod tests {
         let state = state_with_saml(&idp, PluginSupervisor::new()).await;
 
         // Signed by an IdP this SP does not trust
-        let to_idp = location(&saml_login(State(state.clone())).await);
+        let (to_idp, headers) = start(&state).await;
         let other = MockSamlIdp::with_new_key();
-        let back = post(&state, other.sign_in(&to_idp, &MockUser::new("eve"))).await;
+        let back = post(
+            &state,
+            &to_idp,
+            headers,
+            other.sign_in(&to_idp, &MockUser::new("eve")),
+        )
+        .await;
         assert_eq!(back, format!("{}#login_error=invalid_token", ADMIN));
         let events = state
             .db
@@ -202,6 +262,7 @@ mod tests {
         let resp = saml_acs(
             State(state.clone()),
             AuditContext::default(),
+            HeaderMap::new(),
             Err(FormRejection::InvalidFormContentType(Default::default())),
         )
         .await;

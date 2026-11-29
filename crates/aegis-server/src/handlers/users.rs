@@ -673,10 +673,10 @@ async fn current_user(state: &AppState, session: &SessionData) -> Result<UserRec
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "User not found"))
 }
 
-/// 2FA を変える前の本人確認は、ログインと同じ失敗回数の上限の中で数える（乗っ取ったセッションから
-/// パスワードやコードを総当たりさせない）。ロック中なら `429`
+/// 2FA を変える前の本人確認は、ログインと同じ回数の上限の中で数える（乗っ取ったセッションから
+/// パスワードやコードを総当たりさせない）。検証の前に試行を 1 回数え、ロック中・上限を超えたら `429`
 async fn ensure_not_locked(state: &AppState, username: &str) -> Result<(), ApiError> {
-    match state.login_limiter.check(username, None).await {
+    match state.login_limiter.begin_attempt(username, None).await {
         Ok(None) => Ok(()),
         Ok(Some(lockout)) => Err(api_error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -686,6 +686,13 @@ async fn ensure_not_locked(state: &AppState, username: &str) -> Result<(), ApiEr
             ),
         )),
         Err(e) => Err(from_aegis(e)),
+    }
+}
+
+/// 本人確認が通ったら、試行の回数を数え直す（成功した確認は回数に残さない）
+async fn record_confirmation_success(state: &AppState, username: &str) {
+    if let Err(e) = state.login_limiter.record_success(username).await {
+        tracing::warn!("Failed to reset the 2FA confirmation attempts: {}", e);
     }
 }
 
@@ -764,6 +771,7 @@ pub async fn enable_2fa(
             "Authentication failed: please provide your current password",
         ));
     }
+    record_confirmation_success(&state, &user.username).await;
 
     let setup_key = totp_setup_key(&user.username);
     let Some(secret) = state.cache.get(&setup_key).await.map_err(from_aegis)? else {
@@ -839,6 +847,7 @@ pub async fn disable_2fa(
         ));
     }
 
+    record_confirmation_success(&state, &user.username).await;
     aegis_auth::users::disable_2fa(&*state.db, &session.user_id)
         .await
         .map_err(from_aegis)?;

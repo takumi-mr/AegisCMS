@@ -45,7 +45,7 @@ pub async fn create_session(
     let provider = state.auth_provider.provider_id();
 
     // ロック中は資格情報を検証しない（Argon2 の負荷もかけさせない）
-    let lockout = match state.login_limiter.check(&username, ip).await {
+    let lockout = match state.login_limiter.begin_attempt(&username, ip).await {
         Ok(lockout) => lockout,
         Err(e) => {
             state
@@ -220,6 +220,9 @@ pub async fn create_session(
     }
 }
 
+/// 使ったバックアップコードの印を残す時間（DB からコードを消すまでの間だけ効けばよい）
+const BACKUP_CODE_USED_TTL_SECS: u64 = 86_400;
+
 #[derive(Debug, Deserialize)]
 pub struct Verify2faRequest {
     pub challenge_token: String,
@@ -305,7 +308,7 @@ pub async fn verify_2fa(
 
     // ログインがロックされている間は、チャレンジを持っていてもコードを試させない
     // （コードの総当たりも、パスワードと同じ失敗回数の上限の中に収める）
-    match state.login_limiter.check(&username, ip).await {
+    match state.login_limiter.begin_attempt(&username, ip).await {
         Ok(Some(lockout)) => return too_many_attempts(lockout.retry_after_secs),
         Ok(None) => {}
         Err(e) => {
@@ -383,9 +386,32 @@ pub async fn verify_2fa(
     let is_valid = if valid_totp {
         true
     } else if let Some(codes_json) = &user.backup_codes {
+        // 同じバックアップコードを同時に送られても、通すのは 1 本だけ（DB からコードを消す前に、
+        // 2 本目が同じ一覧を読んでしまうため、使ったコードに印を付ける）
+        let first_use = || async {
+            let used_key = format!(
+                "backup_code_used:{}:{}",
+                user.username,
+                aegis_auth::hash_backup_code(&payload.code)
+            );
+            matches!(
+                state
+                    .cache
+                    .increment(&used_key, Some(BACKUP_CODE_USED_TTL_SECS))
+                    .await,
+                Ok(1)
+            )
+        };
         if let Some(remaining_json) =
             aegis_auth::verify_and_consume_backup_code(codes_json, &payload.code)
         {
+            if !first_use().await {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({ "error": "Invalid verification code" })),
+                )
+                    .into_response();
+            }
             // 使ったコードを消せなかったら、ログインさせない（消せないまま通すと、同じコードが何度でも使える）
             if let Err(e) =
                 aegis_auth::users::update_backup_codes(&*state.db, &user.username, &remaining_json)
@@ -1232,5 +1258,50 @@ mod tests {
         .unwrap();
         let created = aegis_core::time::parse_rfc3339(&session.created_at).unwrap();
         assert!(before <= created && created <= after);
+    }
+
+    /// 同じバックアップコードを、別々のチャレンジで同時に送っても、通るのは 1 本だけ
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_a_backup_code_works_once_even_when_sent_concurrently() {
+        let state = crate::test_support::test_state_with_config(
+            AegisConfig::default(),
+            aegis_runtime::PluginSupervisor::new(),
+        )
+        .await;
+        create_user(
+            state.db.as_ref(),
+            NewUser {
+                username: "alice".to_string(),
+                password: "correct-password".to_string(),
+                role: "editor".to_string(),
+                email: None,
+                display_name: None,
+            },
+        )
+        .await
+        .unwrap();
+        let setup = aegis_auth::generate_totp_setup("alice", "AegisCMS").unwrap();
+        let (codes, backup_json) = aegis_auth::generate_backup_codes();
+        aegis_auth::users::enable_2fa(state.db.as_ref(), "alice", &setup.secret, &backup_json)
+            .await
+            .unwrap();
+
+        let ip = "203.0.113.30";
+        let mut tokens = Vec::new();
+        for _ in 0..4 {
+            tokens.push(challenge(&state, ip).await);
+        }
+        let mut tasks = tokio::task::JoinSet::new();
+        for token in tokens {
+            let (state, code) = (state.clone(), codes[0].clone());
+            tasks.spawn(async move { verify(&state, ip, &token, &code).await.status() });
+        }
+        let mut created = 0;
+        while let Some(status) = tasks.join_next().await {
+            if status.unwrap() == StatusCode::CREATED {
+                created += 1;
+            }
+        }
+        assert_eq!(created, 1);
     }
 }

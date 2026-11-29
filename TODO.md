@@ -11,14 +11,13 @@
 
 セキュリティ監査（[docs/security_race_condition_audit.md](docs/security_race_condition_audit.md) 第 2 版）の対応を、優先度（P0 → P1 → P2）の順に進める。各項目の末尾の ID は監査レポートの指摘番号。
 
-### バッチ 5 [P1]: 単一利用トークン・ブルートフォース・SSO・初期セットアップ (`fix/auth-tokens-sso-races`)
+### バッチ 6 [P2]: コミュニティ・メルマガ・通知キュー・パッケージ導入の堅牢化 (`fix/community-queue-package-races`)
 
-- [ ] `CacheBackend::take`（不可分な取得＋削除: メモリは単一 WriteLock、Redis は `GETDEL`/Lua）または不可分消費ガードを共通導入し、招待・パスワード再設定・新規登録・会員メール確認/再設定トークンの同時リプレイを解消（`aegis-core`・`aegis-cache`・`aegis-auth`・`aegis-members`）[A-02、A-12]
-- [ ] `_aegis_users.email` の一意制約追加（3 DB 方言マイグレーション）および `PasswordResetService::complete` の `user.disabled` チェック追加（`crates/aegis-auth/src/password_reset.rs`、`crates/aegis-db/migrations/`）[A-02、A-12]
-- [ ] 2FA バックアップコードの同時再利用レース防止（不可分ガードまたは SQL 楽観ロック）（`crates/aegis-server/src/handlers/auth.rs`、`crates/aegis-auth/src/users.rs`）[A-04 のレース部分]
-- [ ] ログイン・2FA・会員ログイン・コンテンツパスワードのブルートフォース制限の同時バースト回避対策（検証前の試行枠先行確保）（`crates/aegis-auth/src/rate_limit.rs`、各ハンドラ）[A-10]
-- [ ] OIDC / SAML ログインの Login CSRF 対策（`oauth.rs` 同様のブラウザ紐付け Cookie 導入）（`crates/aegis-server/src/handlers/{oidc,saml,sso}.rs`）[B-09]
-- [ ] 初期セットアップ（`POST /api/v1/setup`）の TOCTOU 対策（不可分な初期化クレーム導入、既存 `state.db` の再利用）（`crates/aegis-server/src/handlers/setup.rs`、`crates/aegis-server/src/setup.rs`）[A-01]
+- [ ] フォーラムのレース対策（`insert_post` の `AND is_locked = 0 AND status = 'approved'`＋自動ロック不可分化、`rate_limit_secs` クールダウンの `cache.increment` 不可分化）（`crates/aegis-db/src/forum.rs`、`crates/aegis-forum/src/lib.rs`）[A-14]
+- [ ] メルマガのレース対策（`send_issue` のロック取得後 `latest_issue` 再確認・オーナートークン付きロック解放/DB 状態管理、購読者 `confirm` / `unsubscribe` / `subscribe` の条件付き `UPDATE`）（`crates/aegis-newsletter/src/lib.rs`、`crates/aegis-db/src/newsletter.rs`）[A-15]
+- [ ] 通知キューワーカーの Claim/Lease レース修正（`build_notification_claim` に `AND next_attempt_at <= ?` 追加、リース一致条件＋SQL 側 `attempts = attempts + 1`、管理者削除の期限切れリース判定と条件付き削除）（`crates/aegis-db/src/notifications.rs`、`crates/aegis-notify/src/lib.rs`、`crates/aegis-server/src/handlers/notifications.rs`）[A-16]
+- [ ] プラグイン/テーマ導入のロック直列化＋一時ディレクトリからのアトミック配置（コピー失敗時に元のパッケージが消える問題も解消）（`crates/aegis-server/src/handlers/{plugin,theme}.rs`）[A-17]
+- [ ] コメント重複・同時承認通知重複、`insert_content_version` のトランザクション内採番（`crates/aegis-comments/src/lib.rs`、`crates/aegis-db/src/{sqlite,postgres,mysql}.rs`）[A-18]
 
 ---
 
@@ -31,14 +30,6 @@
 ---
 
 ## 未着手タスク (Backlog)
-
-### バッチ 6 [P2]: コミュニティ・メルマガ・通知キュー・パッケージ導入の堅牢化 (`fix/community-queue-package-races`)
-
-- [ ] フォーラムのレース対策（`insert_post` の `AND is_locked = 0 AND status = 'approved'`＋自動ロック不可分化、`rate_limit_secs` クールダウンの `cache.increment` 不可分化）（`crates/aegis-db/src/forum.rs`、`crates/aegis-forum/src/lib.rs`）[A-14]
-- [ ] メルマガのレース対策（`send_issue` のロック取得後 `latest_issue` 再確認・オーナートークン付きロック解放/DB 状態管理、購読者 `confirm` / `unsubscribe` / `subscribe` の条件付き `UPDATE`）（`crates/aegis-newsletter/src/lib.rs`、`crates/aegis-db/src/newsletter.rs`）[A-15]
-- [ ] 通知キューワーカーの Claim/Lease レース修正（`build_notification_claim` に `AND next_attempt_at <= ?` 追加、リース一致条件＋SQL 側 `attempts = attempts + 1`、管理者削除の期限切れリース判定と条件付き削除）（`crates/aegis-db/src/notifications.rs`、`crates/aegis-notify/src/lib.rs`、`crates/aegis-server/src/handlers/notifications.rs`）[A-16]
-- [ ] プラグイン/テーマ導入のロック直列化＋一時ディレクトリからのアトミック配置（コピー失敗時に元のパッケージが消える問題も解消）（`crates/aegis-server/src/handlers/{plugin,theme}.rs`）[A-17]
-- [ ] コメント重複・同時承認通知重複、`insert_content_version` のトランザクション内採番（`crates/aegis-comments/src/lib.rs`、`crates/aegis-db/src/{sqlite,postgres,mysql}.rs`）[A-18]
 
 ### バッチ 7 [P2]: 管理者操作・ショップ・公開側の堅牢化 (`fix/admin-shop-public-hardening`)
 

@@ -31,6 +31,15 @@ Accounts are stored in the DB system table `_aegis_users` (common to SQLite / Po
 | `backup_codes`              | An array of SHA-256 hashes of single-use backup codes (a JSON string)                                                                               |
 | `created_at` / `updated_at` | RFC 3339 (UTC)                                                                                                                                      |
 
+**An email address belongs to one user** (case-insensitive; any number of users may have none). This is because password reset and the like decide the account from the email address. Creating, updating, inviting, and registering with an email address another user has gives `400` (`email_taken` for invitations and registrations), and a unique DB index (migration 0008) also guards it. When the IdP's email address of an SSO login matches another user's, the login is not stopped and that email address is not copied (a warning is logged).
+
+> [!IMPORTANT]
+> Up to v0.13, administrators could create users with the same email address, so if there are duplicates, migration 0008 fails on upgrade and the server does not start (users are not deleted automatically). Before upgrading, find duplicates with the SQL below and change or clear one of the email addresses. If you fixed it after the failure, delete the version 8 row of `_sqlx_migrations` and start again ([versioning 6.1](versioning.md#61-how-to-write-steps)).
+>
+> ```sql
+> SELECT LOWER(email), COUNT(*) FROM _aegis_users WHERE email IS NOT NULL GROUP BY LOWER(email) HAVING COUNT(*) > 1;
+> ```
+
 ### Roles and API Permissions
 
 The basic strength of roles is `admin` ⊃ `editor` ⊃ `reviewer` ⊃ `contributor` ⊃ `viewer` (a higher role covers the operations of lower roles, but `reviewer` is a least-privilege role specialized for review work, restricted from creating and deleting).
@@ -212,6 +221,7 @@ Admin Studio (`/admin`) logs in with this API from the login screen, keeps the t
 - **Rate limiting of login attempts** (`[auth.login_rate_limit]`): authentication failures (user absent, password mismatch, account disabled) are counted per username and per client IP, and when the limit is reached within `window_secs` (default 15 minutes) (default: 5 for the username / 20 for the IP), they are refused with `429` for `lockout_secs` (default 15 minutes).
     - While locked, credentials are not verified (refused even with the correct password, and no Argon2 load either). The response does not distinguish whether the lock was by username or IP.
     - Usernames are counted case-insensitively, and nonexistent usernames are counted the same way (so the presence of a lock cannot be used to guess whether a user exists).
+    - **Concurrent attempts cannot exceed the limit**: failures are counted only after verification, so on their own, attempts sent concurrently would all reach verification before the first failure is counted. So **before** a password or 2FA code is verified, one attempt is counted per username (keys `login:attempt:*`), and attempts over the limit are locked on the spot. A successful attempt starts the count again, so people who keep logging in correctly are not locked out (attempts are not counted per IP; IPs are limited by failures only). Member logins, article passwords, and the identity check for setting up or removing 2FA work the same way.
     - A successful login resets that username's failure count. The IP's failure count is not reset, so that an attacker holding one valid account cannot erase the count.
     - Failure counts are stored in the `[cache]` backend (keys `login:fail:*` / `login:lock:*`). With `memory` they are per process and vanish on restart, so use `redis` when running multiple instances.
     - Behind a reverse proxy all requests come from the proxy's IP, so set `[audit].trust_forwarded_for = true` (when enabled `X-Forwarded-For` can be spoofed, so do so only behind a trusted proxy).
@@ -258,6 +268,10 @@ cms-editors = "editor"
 4. It redirects to `post_login_redirect` with `#session=<token>` appended, and Admin Studio stores the token and removes it from the address bar. On failure it returns with `#login_error=<reason>` and shows it on the login screen.
 
 The fragment (after `#`) does not remain in server logs or `Referer`, which is why it is used for handing over the token.
+
+**Login CSRF protection (checking the browser that started)**: when a login starts, the browser gets a short-lived cookie (`aegis_sso_binding`; `HttpOnly`, `Path` `/api/v1/auth`, 10 minutes) that is remembered together with what comes back from the IdP (`state` for OIDC, the `RelayState` that AegisCMS adds for SAML). If the cookie is missing or different on the way back, it is refused with `#login_error=invalid_state`. An attacker cannot make a victim open the return URL (or `SAMLResponse`) of a login the attacker finished with their own account and so log the victim's browser in to the attacker's account.
+
+- The SAML return is a POST from the IdP's site, so the cookie is `SameSite=None; Secure`. Browsers accept `Secure` cookies only over HTTPS, so **on a site that is not HTTPS (for development), this check is skipped for SAML**. Run production over HTTPS. The OIDC return is a page navigation, so it is `SameSite=Lax` and checked over HTTP too.
 
 ### 6.3 Users and Roles
 

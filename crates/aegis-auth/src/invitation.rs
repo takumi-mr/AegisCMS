@@ -215,10 +215,10 @@ impl InvitationService {
             return Err(InvitationError::InvalidToken);
         }
         let key = cache_key(token);
-        let Some(value) = self.cache.get(&key).await? else {
+        // 使えるのは 1 回だけ。読むのと消すのを不可分に行う（同時に送られても、通るのは 1 本）
+        let Some(value) = self.cache.take(&key).await? else {
             return Err(InvitationError::InvalidToken);
         };
-        self.cache.delete(&key).await?;
 
         let pending: PendingInvitation =
             serde_json::from_str(&value).map_err(|_| InvitationError::InvalidToken)?;
@@ -271,7 +271,12 @@ impl InvitationService {
             false,
             false,
         )
-        .await?;
+        .await
+        // 同時に同じメールアドレスのアカウントができた（DB の一意の索引で断られた）
+        .map_err(|e| match e {
+            AegisError::Validation(_) => InvitationError::EmailTaken,
+            other => InvitationError::Internal(other),
+        })?;
 
         Ok(user)
     }
@@ -374,5 +379,44 @@ mod tests {
             service.get_invitation_info(&invite.token).await,
             Err(InvitationError::InvalidToken)
         ));
+    }
+
+    /// 1 つの招待のリンクを、別々のユーザー名で同時に送っても、作られるアカウントは 1 つだけ
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_an_invitation_creates_one_account_even_when_replayed_concurrently() {
+        let service = Arc::new(service().await);
+        let invite = service
+            .create_invitation(
+                "admin",
+                InviteRequest {
+                    email: "dora@example.com".to_string(),
+                    role: "admin".to_string(),
+                    display_name: None,
+                },
+            )
+            .await
+            .unwrap();
+        let mut tasks = tokio::task::JoinSet::new();
+        for n in 0..8 {
+            let (service, token) = (service.clone(), invite.token.clone());
+            tasks.spawn(async move {
+                service
+                    .accept_invitation(AcceptInviteRequest {
+                        token,
+                        username: format!("dora{n}"),
+                        password: "secure-pass-789".to_string(),
+                        display_name: None,
+                    })
+                    .await
+                    .is_ok()
+            });
+        }
+        let mut created = 0;
+        while let Some(ok) = tasks.join_next().await {
+            if ok.unwrap() {
+                created += 1;
+            }
+        }
+        assert_eq!(created, 1);
     }
 }

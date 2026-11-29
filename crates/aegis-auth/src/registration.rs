@@ -190,10 +190,10 @@ impl RegistrationService {
             return Err(RegistrationError::InvalidToken);
         }
         let key = cache_key(token);
-        let Some(value) = self.cache.get(&key).await? else {
+        // 使えるのは 1 回だけ。読むのと消すのを不可分に行う（同時に送られても、通るのは 1 本）
+        let Some(value) = self.cache.take(&key).await? else {
             return Err(RegistrationError::InvalidToken);
         };
-        self.cache.delete(&key).await?;
         let pending: PendingRegistration =
             serde_json::from_str(&value).map_err(|_| RegistrationError::InvalidToken)?;
 
@@ -221,7 +221,12 @@ impl RegistrationService {
             self.config.require_approval,
             self.config.require_approval,
         )
-        .await?;
+        .await
+        // 同時に同じメールアドレスのアカウントができた（DB の一意の索引で断られた）
+        .map_err(|e| match e {
+            AegisError::Validation(_) => RegistrationError::EmailTaken,
+            other => RegistrationError::Internal(other),
+        })?;
         Ok(user)
     }
 
