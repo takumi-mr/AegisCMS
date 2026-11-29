@@ -85,7 +85,47 @@ pub(crate) async fn ensure_username_free(db: &dyn DatabaseAdapter, username: &st
     Ok(())
 }
 
-/// 検証済みの入力（`new_user.password` は使わず、ハッシュ済みの `password_hash`）でユーザーを保存する
+/// メールアドレスが使われているときのエラーの文言
+pub const EMAIL_TAKEN_MESSAGE: &str = "This email address is already used by another account";
+
+/// `email` を、`except_id` のユーザー以外が使っていないか確かめる（大文字・小文字は区別しない。未設定は
+/// 何人でもよい）。使われていれば `Validation`。DB の一意の索引（手順 0008）でも守るので、同時の作成は
+/// どちらかが保存の時点で断られる
+pub async fn ensure_email_free(
+    db: &dyn DatabaseAdapter,
+    email: Option<&str>,
+    except_id: Option<&str>,
+) -> Result<()> {
+    let Some(email) = email.map(str::trim).filter(|e| !e.is_empty()) else {
+        return Ok(());
+    };
+    let taken = db.list_users().await?.iter().any(|u| {
+        Some(u.id.as_str()) != except_id
+            && u.email
+                .as_deref()
+                .is_some_and(|e| e.trim().eq_ignore_ascii_case(email))
+    });
+    if taken {
+        return Err(AegisError::Validation(EMAIL_TAKEN_MESSAGE.to_string()));
+    }
+    Ok(())
+}
+
+/// 保存に失敗したとき、メールアドレスの重複（DB の一意の索引）なら `Validation` にする
+async fn email_conflict_or(
+    db: &dyn DatabaseAdapter,
+    email: Option<&str>,
+    except_id: Option<&str>,
+    error: AegisError,
+) -> AegisError {
+    match ensure_email_free(db, email, except_id).await {
+        Err(taken @ AegisError::Validation(_)) => taken,
+        _ => error,
+    }
+}
+
+/// 検証済みの入力（`new_user.password` は使わず、ハッシュ済みの `password_hash`）でユーザーを保存する。
+/// メールアドレスがほかのユーザーに使われていれば `Validation`
 pub async fn insert_new_user(
     db: &dyn DatabaseAdapter,
     new_user: NewUser,
@@ -110,7 +150,10 @@ pub async fn insert_new_user(
         totp_enabled: false,
         backup_codes: None,
     };
-    db.insert_user(&user).await?;
+    ensure_email_free(db, user.email.as_deref(), None).await?;
+    if let Err(e) = db.insert_user(&user).await {
+        return Err(email_conflict_or(db, user.email.as_deref(), None, e).await);
+    }
     Ok(user)
 }
 
@@ -229,6 +272,9 @@ pub async fn update_user(
     let mut user = current.clone();
     if let Some(email) = changes.email {
         user.email = optional_text(email);
+        if user.email != current.email {
+            ensure_email_free(db, user.email.as_deref(), Some(&current.id)).await?;
+        }
     }
     if let Some(display_name) = changes.display_name {
         user.display_name = optional_text(display_name);
@@ -254,7 +300,9 @@ pub async fn update_user(
     }
     if user != current {
         user.updated_at = now();
-        db.update_user(&user).await?;
+        if let Err(e) = db.update_user(&user).await {
+            return Err(email_conflict_or(db, user.email.as_deref(), Some(&current.id), e).await);
+        }
     }
     Ok(user)
 }
@@ -437,5 +485,45 @@ mod tests {
             Err(AegisError::NotFound(_))
         ));
         assert!(db.list_users().await.unwrap().is_empty());
+    }
+
+    /// メールアドレスは 1 人に 1 つ（大文字・小文字は区別しない）。作成でも更新でも、他人のものは使えない
+    #[tokio::test]
+    async fn test_an_email_address_belongs_to_one_user() {
+        let db = memory_db().await;
+        let with_email = |username: &str, email: &str| NewUser {
+            email: Some(email.to_string()),
+            ..new_user(username, "editor")
+        };
+        create_user(&db, with_email("alice", "alice@example.com"))
+            .await
+            .unwrap();
+        let taken = create_user(&db, with_email("alice2", " Alice@Example.com "))
+            .await
+            .unwrap_err();
+        assert!(matches!(taken, AegisError::Validation(ref m) if m == EMAIL_TAKEN_MESSAGE));
+
+        create_user(&db, new_user("bob", "editor")).await.unwrap();
+        let changed = update_user(
+            &db,
+            "bob",
+            UserChanges {
+                email: Some("ALICE@example.com".to_string()),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(matches!(changed, Err(AegisError::Validation(_))));
+        // 自分のメールアドレスのままの更新・大文字小文字の書き換えはできる
+        update_user(
+            &db,
+            "alice",
+            UserChanges {
+                email: Some("Alice@example.com".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
     }
 }

@@ -684,7 +684,10 @@ impl MemberService {
                         "The password does not match the one you registered with".to_string(),
                     ));
                 }
-                self.cache.delete(&key).await?;
+                // 同時に送られた確認のうち、使えるのは 1 本だけ
+                if self.cache.take(&key).await?.is_none() {
+                    return Err(invalid());
+                }
                 let mut changes = MemberChanges {
                     status: Some("active".to_string()),
                     ..Default::default()
@@ -1197,11 +1200,10 @@ impl MemberService {
         }
 
         let key = format!("{}{}", RESET_PREFIX, sha256_hex(token));
-        let Some(value) = self.cache.get(&key).await? else {
+        // 使えるのは 1 回だけ。失敗しても使えないようにする。読むのと消すのを不可分に行う
+        let Some(value) = self.cache.take(&key).await? else {
             return Err(invalid());
         };
-        // 使えるのは 1 回だけ。失敗しても使えないようにする
-        self.cache.delete(&key).await?;
         let pending: PendingToken = serde_json::from_str(&value).map_err(|_| invalid())?;
 
         let mut record = self

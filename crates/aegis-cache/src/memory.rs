@@ -137,11 +137,40 @@ impl CacheBackend for MemoryCacheBackend {
         );
         Ok(count)
     }
+
+    async fn take(&self, key: &str) -> Result<Option<String>> {
+        let mut store = self.store.write().await;
+        Ok(store
+            .remove(key)
+            .filter(|entry| !entry.is_expired())
+            .map(|entry| entry.value))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 取り出しは 1 回だけ。同時に何本取りに来ても、値を受け取るのは 1 本
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_take_hands_the_value_to_one_caller() {
+        let cache = std::sync::Arc::new(MemoryCacheBackend::new());
+        cache.set("token", "v", Some(60)).await.unwrap();
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..16 {
+            let cache = cache.clone();
+            tasks.spawn(async move { cache.take("token").await.unwrap() });
+        }
+        let mut got = Vec::new();
+        while let Some(value) = tasks.join_next().await {
+            if let Some(value) = value.unwrap() {
+                got.push(value);
+            }
+        }
+        assert_eq!(got, vec!["v".to_string()]);
+        assert_eq!(cache.get("token").await.unwrap(), None);
+        assert_eq!(cache.take("missing").await.unwrap(), None);
+    }
 
     #[tokio::test]
     async fn test_memory_cache_crud() {

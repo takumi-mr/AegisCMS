@@ -1182,7 +1182,16 @@ mod sso {
             &to_idp,
             json!({ "sub": "u-2", "preferred_username": "dave" }),
         );
-        let back = callback(&state, parameters, None).await;
+        // ブラウザは、ログインを始めたときの紐付けの Cookie を戻りに付ける
+        let binding = login
+            .headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| v.starts_with("aegis_sso_binding="))
+            .map(|v| v.split(';').next().unwrap().to_string())
+            .expect("the login sets the binding cookie");
+        let back = callback(&state, parameters, Some(&binding)).await;
         assert!(back.headers[header::LOCATION]
             .to_str()
             .unwrap()

@@ -1076,7 +1076,7 @@ fn sso_cookie(value: &str, max_age: u32, secure: bool) -> HeaderValue {
     .expect("cookie is ASCII")
 }
 
-fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -1265,7 +1265,7 @@ struct Granted {
     replaces: Option<String>,
 }
 
-fn sha256_hex(value: &str) -> String {
+pub(crate) fn sha256_hex(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
 

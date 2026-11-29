@@ -34,6 +34,7 @@ pub struct LoginLockout {
 /// キャッシュには次のキーを置く（`{id}` はユーザー名なら小文字化した名前の SHA-256、IP はそのまま）:
 /// - `login:fail:{scope}:{id}`: 失敗回数。最初の失敗から `window_secs` で消える
 /// - `login:lock:{scope}:{id}`: ロック解除時刻（UNIX 秒）。`lockout_secs` で消える
+/// - `login:attempt:username:{id}`: 検証を始めた回数（[`begin_attempt`](Self::begin_attempt)）。成功で消える
 pub struct LoginRateLimiter {
     cache: Arc<dyn CacheBackend>,
     config: LoginRateLimitConfig,
@@ -76,6 +77,54 @@ impl LoginRateLimiter {
 
     fn fail_key(scope: LockScope, id: &str) -> String {
         format!("login:fail:{}:{}", scope.as_str(), id)
+    }
+
+    fn attempt_key(scope: LockScope, id: &str) -> String {
+        format!("login:attempt:{}:{}", scope.as_str(), id)
+    }
+
+    /// 資格情報を検証する前に呼ぶ。ロック中ならそのロックを返す。ロックされていなければ、検証の**前に**
+    /// ユーザー名ごとの試行を 1 回数え、上限（`max_failures_per_user`）を超えたらロックをかけて返す。
+    ///
+    /// 失敗の回数（[`record_failure`](Self::record_failure)）は検証が終わってから数えるので、それだけだと
+    /// 同時に何本も送られた試行が、最初の失敗が数えられる前にすべて検証まで進んでしまう。試行を先に数えて、
+    /// 同時に送っても上限の回数までしか検証させない。成功したら [`record_success`](Self::record_success) で
+    /// 数え直す（成功したログインは試行の回数に残らない）。IP ごとの試行は数えない（同じ IP から大勢が
+    /// 正しくログインする環境で、成功まで数えて締め出さないため。IP は失敗の回数だけで制限する）
+    pub async fn begin_attempt(
+        &self,
+        username: &str,
+        ip: Option<&str>,
+    ) -> Result<Option<LoginLockout>> {
+        if let Some(lockout) = self.check(username, ip).await? {
+            return Ok(Some(lockout));
+        }
+        let window = self.config.window_secs.max(1);
+        for (scope, id, max_attempts) in self.scopes(username, None) {
+            let attempts = self
+                .cache
+                .increment(&Self::attempt_key(scope, &id), Some(window))
+                .await?;
+            if attempts > max_attempts {
+                let lockout_secs = self.config.lockout_secs.max(1);
+                let until = Timestamp::now().as_second() + lockout_secs as i64;
+                self.cache
+                    .set(
+                        &Self::lock_key(scope, &id),
+                        &until.to_string(),
+                        Some(lockout_secs),
+                    )
+                    .await?;
+                // ロック解除後は 0 回から数え直す
+                self.cache.delete(&Self::attempt_key(scope, &id)).await?;
+                self.cache.delete(&Self::fail_key(scope, &id)).await?;
+                return Ok(Some(LoginLockout {
+                    scope,
+                    retry_after_secs: lockout_secs,
+                }));
+            }
+        }
+        Ok(None)
     }
 
     fn lock_key(scope: LockScope, id: &str) -> String {
@@ -149,6 +198,7 @@ impl LoginRateLimiter {
                 .await?;
             // ロック解除後は 0 回から数え直す
             self.cache.delete(&Self::fail_key(scope, &id)).await?;
+            self.cache.delete(&Self::attempt_key(scope, &id)).await?;
             lockout.get_or_insert(LoginLockout {
                 scope,
                 retry_after_secs: lockout_secs,
@@ -162,6 +212,7 @@ impl LoginRateLimiter {
     pub async fn record_success(&self, username: &str) -> Result<()> {
         for (scope, id, _) in self.scopes(username, None) {
             self.cache.delete(&Self::fail_key(scope, &id)).await?;
+            self.cache.delete(&Self::attempt_key(scope, &id)).await?;
         }
         Ok(())
     }
@@ -173,6 +224,7 @@ impl LoginRateLimiter {
             had_lock |= self.cache.get(&Self::lock_key(scope, &id)).await?.is_some();
             self.cache.delete(&Self::lock_key(scope, &id)).await?;
             self.cache.delete(&Self::fail_key(scope, &id)).await?;
+            self.cache.delete(&Self::attempt_key(scope, &id)).await?;
         }
         Ok(had_lock)
     }
@@ -366,5 +418,54 @@ mod tests {
         let lockout = limiter.check("bob", Some(ip)).await.unwrap().unwrap();
         assert_eq!(lockout.scope, LockScope::Ip);
         assert!(lockout.retry_after_secs > 0 && lockout.retry_after_secs <= 300);
+    }
+
+    /// 同時に何本送っても、検証まで進めるのはユーザーごとの上限の回数だけ（残りはロックで断る）
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_a_burst_of_attempts_is_cut_at_the_user_limit() {
+        let limiter = Arc::new(limiter(config(5, 0)));
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..32 {
+            let limiter = limiter.clone();
+            tasks.spawn(async move { limiter.begin_attempt("alice", None).await.unwrap() });
+        }
+        let mut allowed = 0;
+        while let Some(result) = tasks.join_next().await {
+            if result.unwrap().is_none() {
+                allowed += 1;
+            }
+        }
+        assert_eq!(allowed, 5);
+        assert!(limiter.check("alice", None).await.unwrap().is_some());
+        // 別のユーザーは巻き込まない
+        assert!(limiter.begin_attempt("bob", None).await.unwrap().is_none());
+    }
+
+    /// 成功したログインは試行の回数に残らない（正しくログインし続ける人を締め出さない）
+    #[tokio::test]
+    async fn test_successful_attempts_do_not_add_up() {
+        let limiter = limiter(config(3, 0));
+        for _ in 0..10 {
+            assert!(limiter
+                .begin_attempt("alice", None)
+                .await
+                .unwrap()
+                .is_none());
+            limiter.record_success("alice").await.unwrap();
+        }
+        // 失敗が続けば、上限でロックされる
+        for _ in 0..3 {
+            assert!(limiter
+                .begin_attempt("alice", None)
+                .await
+                .unwrap()
+                .is_none());
+            limiter.record_failure("alice", None).await.unwrap();
+        }
+        assert!(limiter
+            .begin_attempt("alice", None)
+            .await
+            .unwrap()
+            .is_some());
     }
 }

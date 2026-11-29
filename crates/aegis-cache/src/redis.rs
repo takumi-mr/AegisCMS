@@ -132,11 +132,68 @@ return count",
             .map_err(|e| AegisError::Database(format!("Redis INCR error: {}", e)))?;
         Ok(count)
     }
+
+    async fn take(&self, key: &str) -> Result<Option<String>> {
+        // GETDEL は Redis 6.2 から。古い Redis でも動くよう、GET と DEL を 1 つのスクリプトで不可分に行う。
+        // 送り直すと、1 回目で消えた値を取り損ねる（使い捨ての値は使えなくなる側に倒す）ので、再試行しない
+        let script = redis::Script::new(
+            r"local value = redis.call('GET', KEYS[1])
+if value then
+  redis.call('DEL', KEYS[1])
+end
+return value",
+        );
+        let mut conn = self.manager.clone();
+        script
+            .key(key)
+            .invoke_async(&mut conn)
+            .await
+            .map_err(|e| AegisError::Database(format!("Redis GET/DEL error: {}", e)))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 実機の Redis（`REDIS_URL`、既定 redis://127.0.0.1:6379。`task docker:dbs:up`）で、取り出しが 1 回だけなこと
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_take_hands_the_value_to_one_caller_real_redis() {
+        let url = match std::env::var("REDIS_URL") {
+            Ok(url) => url,
+            Err(_) => {
+                let probe = tokio::net::TcpStream::connect("127.0.0.1:6379");
+                if !matches!(
+                    tokio::time::timeout(Duration::from_millis(200), probe).await,
+                    Ok(Ok(_))
+                ) {
+                    eprintln!("Skipping Redis take test: 127.0.0.1:6379 is not reachable (start with task docker:dbs:up)");
+                    return;
+                }
+                "redis://127.0.0.1:6379".to_string()
+            }
+        };
+        let cache = std::sync::Arc::new(
+            RedisCacheBackend::connect(&url, Duration::from_secs(2))
+                .await
+                .unwrap(),
+        );
+        let key = format!("aegis-test-take-{}", std::process::id());
+        cache.set(&key, "v", Some(60)).await.unwrap();
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..16 {
+            let (cache, key) = (cache.clone(), key.clone());
+            tasks.spawn(async move { cache.take(&key).await.unwrap() });
+        }
+        let mut got = Vec::new();
+        while let Some(value) = tasks.join_next().await {
+            if let Some(value) = value.unwrap() {
+                got.push(value);
+            }
+        }
+        assert_eq!(got, vec!["v".to_string()]);
+        assert_eq!(cache.get(&key).await.unwrap(), None);
+    }
 
     #[test]
     fn test_invalid_redis_url() {

@@ -136,8 +136,30 @@ pub async fn run_init(config: &AegisConfig, options: InitOptions) -> anyhow::Res
         }
     }
 
+    initialize(db_adapter.as_ref(), &schemas, options).await
+}
+
+/// 接続済み・マイグレーション済みの DB に、最初の管理者・サイト名・サンプルを作る（`run_init` の後半）。
+/// 動いているサーバーの Web のセットアップは、こちらを自分の DB で呼ぶ（接続し直さない）
+pub async fn initialize(
+    db_adapter: &dyn aegis_db::DatabaseAdapter,
+    schemas: &HashMap<String, aegis_schema::SchemaDefinition>,
+    options: InitOptions,
+) -> anyhow::Result<InitResult> {
+    let username = options.admin_username.trim();
+    if username.is_empty() {
+        anyhow::bail!("Admin username cannot be empty");
+    }
+    if options.admin_password.len() < 8 {
+        anyhow::bail!("Admin password must be at least 8 characters long");
+    }
+    let title = options.site_title.trim();
+    if !title.is_empty() {
+        validate_title(title).map_err(|e| anyhow::anyhow!("{}", e))?;
+    }
+
     // Check if user accounts already exist
-    if is_initialized(db_adapter.as_ref()).await? {
+    if is_initialized(db_adapter).await? {
         anyhow::bail!("System is already initialized: user accounts already exist.");
     }
 
@@ -155,7 +177,7 @@ pub async fn run_init(config: &AegisConfig, options: InitOptions) -> anyhow::Res
             .map(|d| d.trim().to_string())
             .filter(|d| !d.is_empty()),
     };
-    let admin_user = create_user(db_adapter.as_ref(), new_user).await?;
+    let admin_user = create_user(db_adapter, new_user).await?;
 
     // Save site title setting
     if !title.is_empty() {

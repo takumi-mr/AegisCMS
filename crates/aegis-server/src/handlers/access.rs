@@ -583,7 +583,7 @@ pub async fn unlock_content_password(
     );
     match state
         .login_limiter
-        .check(&limiter_key, client_ip.as_deref())
+        .begin_attempt(&limiter_key, client_ip.as_deref())
         .await
     {
         Ok(Some(lockout)) => {

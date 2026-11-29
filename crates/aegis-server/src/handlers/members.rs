@@ -359,7 +359,11 @@ pub async fn login(
     // 管理者のユーザー名と同じ文字列でも数えが混ざらないよう、`member:` を付けた別の枠で数える
     let limiter_key = format!("member:{}", req.email.trim().to_lowercase());
     let ip = client_ip.clone();
-    match state.login_limiter.check(&limiter_key, ip.as_deref()).await {
+    match state
+        .login_limiter
+        .begin_attempt(&limiter_key, ip.as_deref())
+        .await
+    {
         Ok(Some(lockout)) => {
             return Ok((
                 StatusCode::TOO_MANY_REQUESTS,

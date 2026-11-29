@@ -84,7 +84,7 @@ fn normalize_backup_code(code: &str) -> String {
 }
 
 /// バックアップコードの SHA-256 ハッシュ文字列を計算
-fn hash_backup_code(code: &str) -> String {
+pub fn hash_backup_code(code: &str) -> String {
     let normalized = normalize_backup_code(code);
     let mut hasher = Sha256::new();
     hasher.update(normalized.as_bytes());
