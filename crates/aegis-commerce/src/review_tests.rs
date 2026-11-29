@@ -773,4 +773,100 @@ mod tests {
         assert!(none.is_empty());
         assert_eq!(stats.review_count, 0);
     }
+
+    /// 商品は ID でも slug でも指定できるが、同じ注文の同じ商品は 1 件だけ（slug で 2 件目を書けない）。
+    /// 保存する商品 ID は、注文の明細の ID にそろえる
+    #[tokio::test]
+    async fn test_a_slug_and_an_id_count_as_the_same_product() {
+        let (service, db) = setup_review_service().await;
+        create_dummy_order(
+            &db,
+            "ord_slug",
+            Some("cust_9"),
+            "user@example.com",
+            "prod_keyboard",
+            OrderStatus::Paid,
+            "tok",
+        )
+        .await;
+        let submission = ReviewSubmission {
+            order_id: "ord_slug".to_string(),
+            rating: 4,
+            title: "Nice".to_string(),
+            body: "Typing feels good.".to_string(),
+            author_name: None,
+            access_token: None,
+        };
+        let author = ReviewAuthor::Member {
+            member_id: "cust_9".to_string(),
+            email: "user@example.com".to_string(),
+            name: "Alice".to_string(),
+        };
+        let first = service
+            .submit_review(
+                "test-product",
+                submission.clone(),
+                author.clone(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(first.product_id, "prod_keyboard");
+        let second = service
+            .submit_review("prod_keyboard", submission, author, None, None)
+            .await;
+        assert!(matches!(second, Err(aegis_core::AegisError::Validation(_))));
+    }
+
+    /// 同時に送られた同じ注文・同じ商品のレビューは、1 件だけが入る（DB の一意の索引）
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_concurrent_reviews_for_the_same_order_product_keep_one() {
+        let (service, db) = setup_review_service().await;
+        create_dummy_order(
+            &db,
+            "ord_race",
+            Some("cust_r"),
+            "race@example.com",
+            "prod_race",
+            OrderStatus::Paid,
+            "tok",
+        )
+        .await;
+        let service = Arc::new(service);
+        let mut tasks = tokio::task::JoinSet::new();
+        for n in 0..8 {
+            let service = service.clone();
+            tasks.spawn(async move {
+                service
+                    .submit_review(
+                        "prod_race",
+                        ReviewSubmission {
+                            order_id: "ord_race".to_string(),
+                            rating: 5,
+                            title: format!("Review {n}"),
+                            body: "Fast".to_string(),
+                            author_name: None,
+                            access_token: None,
+                        },
+                        ReviewAuthor::Member {
+                            member_id: "cust_r".to_string(),
+                            email: "race@example.com".to_string(),
+                            name: "Racer".to_string(),
+                        },
+                        None,
+                        None,
+                    )
+                    .await
+                    .is_ok()
+            });
+        }
+        let mut accepted = 0;
+        while let Some(ok) = tasks.join_next().await {
+            if ok.unwrap() {
+                accepted += 1;
+            }
+        }
+        assert_eq!(accepted, 1);
+    }
 }

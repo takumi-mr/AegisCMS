@@ -98,6 +98,9 @@ pub struct CartItem {
     pub quantity: u32,
 }
 
+/// 返金の記録を、同時の変更で読み直してやり直す回数
+const REFUND_RECORD_ATTEMPTS: usize = 5;
+
 /// `POST /api/v1/shop/quote` / `checkout` の本文
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CartRequest {
@@ -112,7 +115,9 @@ pub struct CartRequest {
     pub shipping_address: Option<ShippingAddress>,
     #[serde(default)]
     pub coupon_code: Option<String>,
-    #[serde(default)]
+    /// 注文を結びつける会員。リクエストの本文からは読まない（ログイン中の会員のセッションからサーバーが決める。
+    /// 本文から読むと、公開されている他人の会員 ID に注文を結びつけられてしまう）
+    #[serde(default, skip_deserializing)]
     pub member_id: Option<String>,
 }
 
@@ -879,111 +884,148 @@ impl CommerceService {
             format!("manual-{}", Uuid::new_v4().simple())
         };
 
-        let now = Timestamp::now().to_rfc3339_secs();
-        let mut refunds: Vec<OrderRefundRecord> =
-            serde_json::from_str(&order.refunds_json).unwrap_or_default();
-        // 取り消し済みの注文は取り消し時に在庫を戻しているため戻さない。
-        // すでに在庫を戻した返金がある場合も、二重に戻さない。
-        let restock = restock
-            && current_status != OrderStatus::Cancelled
-            && !refunds.iter().any(|r| r.restocked);
-        let refund_entry_id = format!("ref-{}", Uuid::new_v4().simple());
-        refunds.push(OrderRefundRecord {
-            id: refund_entry_id.clone(),
-            amount: refund_amount,
-            currency: order.currency.clone(),
-            refund_ref: refund_ref.clone(),
-            reason: reason.clone(),
-            created_at: now.clone(),
-            restocked: restock,
-        });
-        let refunds_json =
-            serde_json::to_string(&refunds).map_err(|e| CommerceError::Internal(e.to_string()))?;
+        // 返金は、もう決済サービスで済んでいる。注文への記録は、読んだ時点の累計返金額・状態のままのときだけ
+        // 書く（楽観ロック）。同時の返金・取り消しで変わっていたら読み直し、在庫を戻すかどうかも読み直した
+        // 状態で決めて、記録し直す（取り消しで戻した在庫を、返金でもう一度戻さない）
+        let mut current = order.clone();
+        for _ in 0..REFUND_RECORD_ATTEMPTS {
+            let mut refunds: Vec<OrderRefundRecord> =
+                serde_json::from_str(&current.refunds_json).unwrap_or_default();
+            // 同じ返金（同時に送られ、べき等キーで決済サービスから同じ返金が返った）は、もう記録されている
+            if refunds.iter().any(|r| r.refund_ref == refund_ref) {
+                return Ok(current);
+            }
+            // 読み直した注文で、返金できる残りを確かめ直す（同時の全額返金で、合計を超えて記録しない）
+            if current.refunded_amount + refund_amount > current.total {
+                if self.provider.supports_refund() {
+                    tracing::error!(
+                        "Refund {} of order {} exceeds the order total after a concurrent refund",
+                        refund_ref,
+                        order.id
+                    );
+                }
+                return Err(CommerceError::Conflict(
+                    "The order was refunded concurrently; reload the order".to_string(),
+                ));
+            }
+            let status: OrderStatus = current.status.parse().map_err(CommerceError::Internal)?;
+            let now = Timestamp::now().to_rfc3339_secs();
+            // 取り消し済みの注文は取り消し時に在庫を戻しているため戻さない。
+            // すでに在庫を戻した返金がある場合も、二重に戻さない。
+            let restocked =
+                restock && status != OrderStatus::Cancelled && !refunds.iter().any(|r| r.restocked);
+            let refund_entry_id = format!("ref-{}", Uuid::new_v4().simple());
+            refunds.push(OrderRefundRecord {
+                id: refund_entry_id.clone(),
+                amount: refund_amount,
+                currency: current.currency.clone(),
+                refund_ref: refund_ref.clone(),
+                reason: reason.clone(),
+                created_at: now.clone(),
+                restocked,
+            });
+            let refunds_json = serde_json::to_string(&refunds)
+                .map_err(|e| CommerceError::Internal(e.to_string()))?;
 
-        let new_refunded_amount = order.refunded_amount + refund_amount;
-        let is_full = new_refunded_amount >= order.total;
-        let new_status = if is_full {
-            Some(OrderStatus::Refunded.as_str().to_string())
-        } else {
-            None
-        };
+            let new_refunded_amount = current.refunded_amount + refund_amount;
+            let new_status = (new_refunded_amount >= current.total)
+                .then(|| OrderStatus::Refunded.as_str().to_string());
 
-        let restock_reservations = if restock {
-            let product_table = self.product_schema().await?.table_name();
-            let lines: Vec<OrderLine> = serde_json::from_str(&order.lines_json).unwrap_or_default();
-            lines
-                .into_iter()
-                .map(|l| StockReservation {
-                    table: product_table.clone(),
-                    product_id: l.product_id,
-                    variant_id: l.variant_id,
-                    quantity: l.quantity as i64,
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+            let restock_reservations = if restocked {
+                let product_table = self.product_schema().await?.table_name();
+                let lines: Vec<OrderLine> =
+                    serde_json::from_str(&current.lines_json).unwrap_or_default();
+                lines
+                    .into_iter()
+                    .map(|l| StockReservation {
+                        table: product_table.clone(),
+                        product_id: l.product_id,
+                        variant_id: l.variant_id,
+                        quantity: l.quantity as i64,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
 
-        let update = OrderRefundUpdate {
-            id: order.id.clone(),
-            refunded_amount: new_refunded_amount,
-            refunds_json: refunds_json.clone(),
-            new_status: new_status.clone(),
-            updated_at: now.clone(),
-            note: reason.clone(),
-            restock: restock_reservations,
-        };
+            let update = OrderRefundUpdate {
+                id: current.id.clone(),
+                refunded_amount: new_refunded_amount,
+                refunds_json: refunds_json.clone(),
+                new_status: new_status.clone(),
+                updated_at: now.clone(),
+                note: reason.clone(),
+                restock: restock_reservations,
+                expected_refunded_amount: current.refunded_amount,
+                expected_status: current.status.clone(),
+            };
 
-        let ok = self
-            .deps
-            .db
-            .record_order_refund(&update)
-            .await
-            .map_err(|e| CommerceError::Internal(e.to_string()))?;
+            let ok = self
+                .deps
+                .db
+                .record_order_refund(&update)
+                .await
+                .map_err(|e| CommerceError::Internal(e.to_string()))?;
+            if !ok {
+                current = self
+                    .deps
+                    .db
+                    .get_order(&order.id)
+                    .await
+                    .map_err(|e| CommerceError::Internal(e.to_string()))?
+                    .ok_or_else(|| {
+                        CommerceError::Internal(format!("Order {} disappeared", order.id))
+                    })?;
+                continue;
+            }
 
-        if !ok {
-            return Err(CommerceError::Conflict(
-                "Failed to update order for refund. It may have been updated concurrently."
-                    .to_string(),
-            ));
+            self.deps
+                .audit
+                .record(
+                    audit
+                        .event(AuditAction::OrderUpdate, AuditOutcome::Success)
+                        .with_resource("order", Some(current.id.clone()))
+                        .with_details(json!({
+                            "number": current.number,
+                            "action": "refund",
+                            "refund_id": refund_entry_id,
+                            "refund_ref": refund_ref,
+                            "amount": refund_amount,
+                            "currency": current.currency,
+                            "total_refunded": new_refunded_amount,
+                            "status": new_status.as_deref().unwrap_or(&current.status),
+                            "restocked": restocked,
+                            "reason": reason,
+                        })),
+                )
+                .await;
+
+            let mut updated = current.clone();
+            updated.refunded_amount = new_refunded_amount;
+            updated.refunds_json = refunds_json;
+            if let Some(new_status) = new_status {
+                let to = OrderStatus::Refunded;
+                updated.status = new_status;
+                self.notify(&updated, Some(status), to);
+                self.notify_status_change(&updated, status, to, "admin_refund");
+            }
+            updated.updated_at = now;
+            if reason.is_some() {
+                updated.note = reason;
+            }
+            return Ok(updated);
         }
 
-        self.deps
-            .audit
-            .record(
-                audit
-                    .event(AuditAction::OrderUpdate, AuditOutcome::Success)
-                    .with_resource("order", Some(order.id.clone()))
-                    .with_details(json!({
-                        "number": order.number,
-                        "action": "refund",
-                        "refund_id": refund_entry_id,
-                        "refund_ref": refund_ref,
-                        "amount": refund_amount,
-                        "currency": order.currency,
-                        "total_refunded": new_refunded_amount,
-                        "status": new_status.as_deref().unwrap_or(&order.status),
-                        "restocked": restock,
-                        "reason": reason,
-                    })),
-            )
-            .await;
-
-        let mut updated = order.clone();
-        updated.refunded_amount = new_refunded_amount;
-        updated.refunds_json = refunds_json;
-        if let Some(status) = new_status {
-            let to = OrderStatus::Refunded;
-            updated.status = status;
-            self.notify(&updated, Some(current_status), to);
-            self.notify_status_change(&updated, current_status, to, "admin_refund");
-        }
-        updated.updated_at = now;
-        if reason.is_some() {
-            updated.note = reason;
-        }
-
-        Ok(updated)
+        // 決済サービスでは返金済みなのに、記録できなかった。運営者が注文を確かめられるよう、返金の ID を残す
+        tracing::error!(
+            "Refund {} of order {} succeeded at the payment provider but could not be recorded",
+            refund_ref,
+            order.id
+        );
+        Err(CommerceError::Conflict(format!(
+            "The refund {} was made but the order kept changing; reload the order and check its refunds",
+            refund_ref
+        )))
     }
 
     /// 決済サービスからの通知（入金・期限切れ・失敗・返金）を注文に反映する。重複した通知は何もしない
@@ -998,7 +1040,14 @@ impl CommerceService {
             .get_order(&event.order_id)
             .await
             .map_err(|e| CommerceError::Internal(e.to_string()))?
-            .filter(|o| o.payment_ref.as_deref() == Some(event.payment_ref.as_str()))
+            // 返金の通知（Charge）には Checkout Session の ID が無く、PaymentIntent の ID で来るので、
+            // 入金のときに保存した確定取引 ID（`transaction_id`）とも照合する
+            .filter(|o| {
+                o.payment_ref.as_deref() == Some(event.payment_ref.as_str())
+                    || (matches!(event.kind, PaymentEventKind::Refunded { .. })
+                        && !event.payment_ref.is_empty()
+                        && o.transaction_id.as_deref() == Some(event.payment_ref.as_str()))
+            })
             .ok_or_else(|| {
                 CommerceError::NotFound(format!(
                     "No order {} with payment {}",
@@ -1079,39 +1128,66 @@ impl CommerceService {
                 currency: _,
                 refund_ref,
             } => {
-                let mut refunds: Vec<OrderRefundRecord> =
-                    serde_json::from_str(&order.refunds_json).unwrap_or_default();
-                if !refunds.iter().any(|r| r.refund_ref == *refund_ref) {
+                // `amount` は決済サービスでの累計の返金額。記録済みの額との差分だけを足す。アプリ自身の返金
+                // （記録済み）・同じ通知の再送・遅れて届いた古い通知は、差分が無いので何もしない
+                let mut current = order.clone();
+                for _ in 0..REFUND_RECORD_ATTEMPTS {
+                    let delta = amount - current.refunded_amount;
+                    if delta <= 0 {
+                        break;
+                    }
+                    let mut refunds: Vec<OrderRefundRecord> =
+                        serde_json::from_str(&current.refunds_json).unwrap_or_default();
+                    // 同じ返金 ID がもうある（それ以外の返金の分の差分）ときは、通知の ID で見分ける
+                    let entry_ref = if refunds.iter().any(|r| r.refund_ref == *refund_ref) {
+                        format!("{}@{}", refund_ref, event.event_id)
+                    } else {
+                        refund_ref.clone()
+                    };
                     let now = Timestamp::now().to_rfc3339_secs();
-                    let refund_entry_id = format!("ref-{}", Uuid::new_v4().simple());
                     refunds.push(OrderRefundRecord {
-                        id: refund_entry_id,
-                        amount: *amount,
-                        currency: order.currency.clone(),
-                        refund_ref: refund_ref.clone(),
+                        id: format!("ref-{}", Uuid::new_v4().simple()),
+                        amount: delta,
+                        currency: current.currency.clone(),
+                        refund_ref: entry_ref.clone(),
                         reason: Some("External webhook refund".to_string()),
                         created_at: now.clone(),
                         restocked: false,
                     });
                     let refunds_json =
                         serde_json::to_string(&refunds).unwrap_or_else(|_| "[]".to_string());
-                    let new_refunded_amount = order.refunded_amount + amount;
-                    let is_full = new_refunded_amount >= order.total;
-                    let new_status = if is_full {
-                        Some(OrderStatus::Refunded.as_str().to_string())
-                    } else {
-                        None
-                    };
+                    let new_status = (*amount >= current.total)
+                        .then(|| OrderStatus::Refunded.as_str().to_string());
                     let update = OrderRefundUpdate {
-                        id: order.id.clone(),
-                        refunded_amount: new_refunded_amount,
+                        id: current.id.clone(),
+                        refunded_amount: *amount,
                         refunds_json,
                         new_status,
                         updated_at: now,
-                        note: Some(format!("Refunded via webhook: {}", refund_ref)),
+                        note: Some(format!("Refunded via webhook: {}", entry_ref)),
                         restock: vec![],
+                        expected_refunded_amount: current.refunded_amount,
+                        expected_status: current.status.clone(),
                     };
-                    let _ = self.deps.db.record_order_refund(&update).await;
+                    if self
+                        .deps
+                        .db
+                        .record_order_refund(&update)
+                        .await
+                        .map_err(|e| CommerceError::Internal(e.to_string()))?
+                    {
+                        break;
+                    }
+                    // 同時に変わった（アプリの返金・別の通知）。読み直して、差分を取り直す
+                    current = self
+                        .deps
+                        .db
+                        .get_order(&order.id)
+                        .await
+                        .map_err(|e| CommerceError::Internal(e.to_string()))?
+                        .ok_or_else(|| {
+                            CommerceError::Internal(format!("Order {} disappeared", order.id))
+                        })?;
                 }
             }
             PaymentEventKind::AwaitingPayment => {

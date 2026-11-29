@@ -11,12 +11,14 @@
 
 セキュリティ監査（[docs/security_race_condition_audit.md](docs/security_race_condition_audit.md) 第 2 版）の対応を、優先度（P0 → P1 → P2）の順に進める。各項目の末尾の ID は監査レポートの指摘番号。
 
-### バッチ 4 [P1]: コマース・返金・サブスクリプション・レビュー (`fix/commerce-payments-races`)
+### バッチ 5 [P1]: 単一利用トークン・ブルートフォース・SSO・初期セットアップ (`fix/auth-tokens-sso-races`)
 
-- [ ] 注文返金・在庫戻しの楽観ロック導入（`WHERE id = ? AND refunded_amount = ? AND status = ?`、キャンセル済み注文の在庫戻し禁止）、同額部分返金の Stripe `Idempotency-Key` 衝突修正、`charge.refunded` Webhook の `transaction_id` 照合・累計額差分反映。**照合の修正は `refund_ref` による重複排除と同時に入れる**（照合だけ先に直すとアプリ自身の返金が二重加算される）（`crates/aegis-db/src/orders.rs`、`crates/aegis-commerce/src/{lib,stripe}.rs`）[A-07]
-- [ ] サブスクリプション Webhook 順序逆転による解約復活防止（Stripe 最新状態再取得または `cancelled` 遷移禁止＋`event.created` 単調性チェック）および同時契約作成重複防止（`crates/aegis-server/src/handlers/subscription.rs`、`crates/aegis-db/src/subscriptions.rs`）[A-08]
-- [ ] 商品レビューの重複投稿対策（`product_id` 正規化＋3 DB 方言マイグレーションで `_aegis_reviews (order_id, product_id)` に `UNIQUE` 制約追加、注文アクセストークンの定数時間比較化）（`crates/aegis-commerce/src/review.rs`、`crates/aegis-db/migrations/`）[A-09、B-11]
-- [ ] `CartRequest.member_id` のクライアント指定禁止（`#[serde(skip_deserializing)]` 付与＋セッションからのみ設定）（`crates/aegis-commerce/src/lib.rs`、`crates/aegis-server/src/handlers/shop.rs`）[B-05]
+- [ ] `CacheBackend::take`（不可分な取得＋削除: メモリは単一 WriteLock、Redis は `GETDEL`/Lua）または不可分消費ガードを共通導入し、招待・パスワード再設定・新規登録・会員メール確認/再設定トークンの同時リプレイを解消（`aegis-core`・`aegis-cache`・`aegis-auth`・`aegis-members`）[A-02、A-12]
+- [ ] `_aegis_users.email` の一意制約追加（3 DB 方言マイグレーション）および `PasswordResetService::complete` の `user.disabled` チェック追加（`crates/aegis-auth/src/password_reset.rs`、`crates/aegis-db/migrations/`）[A-02、A-12]
+- [ ] 2FA バックアップコードの同時再利用レース防止（不可分ガードまたは SQL 楽観ロック）（`crates/aegis-server/src/handlers/auth.rs`、`crates/aegis-auth/src/users.rs`）[A-04 のレース部分]
+- [ ] ログイン・2FA・会員ログイン・コンテンツパスワードのブルートフォース制限の同時バースト回避対策（検証前の試行枠先行確保）（`crates/aegis-auth/src/rate_limit.rs`、各ハンドラ）[A-10]
+- [ ] OIDC / SAML ログインの Login CSRF 対策（`oauth.rs` 同様のブラウザ紐付け Cookie 導入）（`crates/aegis-server/src/handlers/{oidc,saml,sso}.rs`）[B-09]
+- [ ] 初期セットアップ（`POST /api/v1/setup`）の TOCTOU 対策（不可分な初期化クレーム導入、既存 `state.db` の再利用）（`crates/aegis-server/src/handlers/setup.rs`、`crates/aegis-server/src/setup.rs`）[A-01]
 
 ---
 
@@ -29,15 +31,6 @@
 ---
 
 ## 未着手タスク (Backlog)
-
-### バッチ 5 [P1]: 単一利用トークン・ブルートフォース・SSO・初期セットアップ (`fix/auth-tokens-sso-races`)
-
-- [ ] `CacheBackend::take`（不可分な取得＋削除: メモリは単一 WriteLock、Redis は `GETDEL`/Lua）または不可分消費ガードを共通導入し、招待・パスワード再設定・新規登録・会員メール確認/再設定トークンの同時リプレイを解消（`aegis-core`・`aegis-cache`・`aegis-auth`・`aegis-members`）[A-02、A-12]
-- [ ] `_aegis_users.email` の一意制約追加（3 DB 方言マイグレーション）および `PasswordResetService::complete` の `user.disabled` チェック追加（`crates/aegis-auth/src/password_reset.rs`、`crates/aegis-db/migrations/`）[A-02、A-12]
-- [ ] 2FA バックアップコードの同時再利用レース防止（不可分ガードまたは SQL 楽観ロック）（`crates/aegis-server/src/handlers/auth.rs`、`crates/aegis-auth/src/users.rs`）[A-04 のレース部分]
-- [ ] ログイン・2FA・会員ログイン・コンテンツパスワードのブルートフォース制限の同時バースト回避対策（検証前の試行枠先行確保）（`crates/aegis-auth/src/rate_limit.rs`、各ハンドラ）[A-10]
-- [ ] OIDC / SAML ログインの Login CSRF 対策（`oauth.rs` 同様のブラウザ紐付け Cookie 導入）（`crates/aegis-server/src/handlers/{oidc,saml,sso}.rs`）[B-09]
-- [ ] 初期セットアップ（`POST /api/v1/setup`）の TOCTOU 対策（不可分な初期化クレーム導入、既存 `state.db` の再利用）（`crates/aegis-server/src/handlers/setup.rs`、`crates/aegis-server/src/setup.rs`）[A-01]
 
 ### バッチ 6 [P2]: コミュニティ・メルマガ・通知キュー・パッケージ導入の堅牢化 (`fix/community-queue-package-races`)
 

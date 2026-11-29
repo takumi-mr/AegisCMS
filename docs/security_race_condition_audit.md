@@ -177,6 +177,7 @@ AegisCMS（v0.13.0）のバックエンド全主要クレート（認証・OAuth
     - `record_order_refund` に `WHERE id = ? AND refunded_amount = ? AND status = ?` の楽観ロック条件を追加し、`cancelled` 状態での在庫戻しを禁止する。
     - Stripe の返金 `Idempotency-Key` に返金連番または試行 UUID を含める。
     - `charge.refunded` は `transaction_id` で照合し、累計 `amount_refunded` との差分または個別 refund オブジェクト ID で冪等に反映する。
+    - **対応時の追記**: 楽観ロックで弾かれたとき、決済サービスでは返金済みなので、記録を諦めずに注文を読み直して記録し直す（返金できる残り・在庫を戻すかを読み直した状態で判断し直す）。Idempotency-Key には注文の何回目の返金かを含める。
 - **修正の順番に関する注意**: 現状は `payment_ref` の照合が失敗するため、アプリ自身が Stripe API で行った返金の `charge.refunded` も無視されており、そのおかげで二重加算がたまたま起きていません。照合だけを先に直すと、アプリ自身の返金が二重に加算されます。照合の修正は、`refund_ref`（Stripe の refund ID）による重複排除と、累計額との差分による反映と同時に入れること。あわせて、`refunds.data[0]` だけを見ている点（複数回の返金で最新以外を取りこぼす）も直す。
 
 ---

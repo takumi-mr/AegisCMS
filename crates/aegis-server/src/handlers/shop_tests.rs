@@ -2014,3 +2014,159 @@ async fn test_refund_amount_is_validated_and_nothing_is_recorded_on_rejection() 
     assert_eq!(res["refunded_amount"], 2900);
     assert_eq!(res["refunds"].as_array().unwrap().len(), 1);
 }
+
+/// 注文に結びつける会員は、ログイン中の会員のセッションからだけ決まる。本文の `member_id` は読まない
+/// （公開されている他人の会員 ID に、注文を結びつけさせない）
+#[tokio::test]
+async fn test_checkout_ignores_a_member_id_in_the_body() {
+    let shop = shop(|_| {}).await;
+    let (status, checkout) = shop
+        .call(
+            "POST",
+            "/api/v1/shop/checkout",
+            Some(json!({
+                "items": [{"product": "mug", "quantity": 1}],
+                "email": "buyer@example.com",
+                "name": "Buyer",
+                "payment_provider": "manual",
+                "member_id": "someone-elses-member-id"
+            })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{checkout}");
+    let id = checkout["order"]["id"].as_str().unwrap();
+    let order = shop.state.db.get_order(id).await.unwrap().unwrap();
+    assert_eq!(order.member_id, None);
+}
+
+/// 同時に何本も全額返金（在庫を戻す）を送っても、返金の記録は 1 件、在庫を戻すのも 1 回だけ。
+/// 累計の返金額は注文の合計を超えない（楽観ロックで読み直し、残りを確かめ直す）
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_refunds_are_recorded_and_restocked_once() {
+    let shop = Arc::new(shop(|_| {}).await);
+    let order_id = paid_mug_order(&shop).await;
+    assert_eq!(mug_stock(&shop).await, 1);
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let (shop, order_id) = (shop.clone(), order_id.clone());
+        tasks.spawn(async move {
+            shop.call(
+                "POST",
+                &format!("/api/v1/orders/{order_id}/refund"),
+                Some(json!({ "restock": true })),
+                Some(&shop.staff_token),
+            )
+            .await
+            .0
+        });
+    }
+    let mut ok = 0;
+    while let Some(status) = tasks.join_next().await {
+        let status = status.unwrap();
+        assert!(
+            status == StatusCode::OK || status == StatusCode::CONFLICT,
+            "{status}"
+        );
+        if status == StatusCode::OK {
+            ok += 1;
+        }
+    }
+    assert_eq!(ok, 1);
+    let order = shop.state.db.get_order(&order_id).await.unwrap().unwrap();
+    assert_eq!(order.refunded_amount, order.total);
+    let refunds: Vec<Value> = serde_json::from_str(&order.refunds_json).unwrap();
+    assert_eq!(refunds.len(), 1);
+    assert_eq!(mug_stock(&shop).await, 3);
+}
+
+/// Stripe のダッシュボードで返金した通知（`charge.refunded`）は、PaymentIntent の ID で注文に結びつき、
+/// 累計の返金額との差分だけを記録する（再送・遅れて届いた古い通知では増えない）
+#[tokio::test]
+async fn test_charge_refunded_webhooks_record_the_difference_once() {
+    let (api_base, _forms) = mock_stripe().await;
+    let shop = shop(|config| {
+        config.commerce.provider = PaymentProviderKind::Stripe;
+        config.commerce.public_url = "https://shop.example.com".to_string();
+        config.commerce.stripe.secret_key = "sk_test_mock".to_string();
+        config.commerce.stripe.webhook_secret = "whsec_mock".to_string();
+        config.commerce.stripe.api_base = api_base;
+    })
+    .await;
+    let (status, created) = shop
+        .checkout(json!([{ "product": "mug", "quantity": 2 }]))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["order"]["id"].as_str().unwrap().to_string();
+
+    let webhook = |event: Value| {
+        let body = event.to_string();
+        let signature = stripe::sign_webhook_payload(
+            "whsec_mock",
+            body.as_bytes(),
+            jiff::Timestamp::now().as_second(),
+        );
+        shop.send(
+            Request::post("/api/v1/shop/webhooks/stripe")
+                .header("stripe-signature", signature)
+                .body(Body::from(body))
+                .unwrap(),
+        )
+    };
+    let (status, _) = webhook(json!({
+        "id": "evt_paid",
+        "type": "checkout.session.completed",
+        "data": { "object": {
+            "id": "cs_test_1",
+            "client_reference_id": id,
+            "payment_intent": "pi_1",
+            "payment_status": "paid",
+            "amount_total": 2900,
+            "currency": "jpy"
+        }}
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let refunded = |event_id: &str, total: i64, latest: &str| {
+        json!({
+            "id": event_id,
+            "type": "charge.refunded",
+            "data": { "object": {
+                "id": "ch_1",
+                "payment_intent": "pi_1",
+                "metadata": { "order_id": id },
+                "amount_refunded": total,
+                "currency": "jpy",
+                "refunds": { "data": [{ "id": latest }] }
+            }}
+        })
+    };
+    let order = || async { shop.state.db.get_order(&id).await.unwrap().unwrap() };
+
+    // 1,000 円の返金（再送されても 1 回）
+    for _ in 0..2 {
+        let (status, _) = webhook(refunded("evt_r1", 1000, "re_1")).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    assert_eq!(order().await.refunded_amount, 1000);
+    // 累計 2,900 円になった通知: 差分の 1,900 円だけを足して、全額返金に
+    let (status, _) = webhook(refunded("evt_r2", 2900, "re_2")).await;
+    assert_eq!(status, StatusCode::OK);
+    let after = order().await;
+    assert_eq!(
+        (after.refunded_amount, after.status.as_str()),
+        (2900, "refunded")
+    );
+    let refunds: Vec<Value> = serde_json::from_str(&after.refunds_json).unwrap();
+    let amounts: Vec<i64> = refunds
+        .iter()
+        .map(|r| r["amount"].as_i64().unwrap())
+        .collect();
+    assert_eq!(amounts, vec![1000, 1900]);
+    // 遅れて届いた古い通知では変わらない
+    let (status, _) = webhook(refunded("evt_r1_late", 1000, "re_1")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(order().await.refunded_amount, 2900);
+}

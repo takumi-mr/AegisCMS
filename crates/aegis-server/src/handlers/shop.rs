@@ -215,18 +215,14 @@ pub async fn checkout(
     let commerce = commerce(&state)?;
     let site = site_url(&state, &headers);
 
-    // ログイン中の会員アカウントがあれば自動紐付け
-    if request.member_id.is_none() {
-        if let Ok(session) =
-            crate::handlers::members::resolve_member_session(&state, &headers).await
-        {
-            request.member_id = Some(session.member_id);
-            if request.email.trim().is_empty() {
-                request.email = session.email;
-            }
-            if request.name.trim().is_empty() {
-                request.name = session.name;
-            }
+    // ログイン中の会員アカウントがあれば自動紐付け（`member_id` は本文から読まないので、ここでしか入らない）
+    if let Ok(session) = crate::handlers::members::resolve_member_session(&state, &headers).await {
+        request.member_id = Some(session.member_id);
+        if request.email.trim().is_empty() {
+            request.email = session.email;
+        }
+        if request.name.trim().is_empty() {
+            request.name = session.name;
         }
     }
 

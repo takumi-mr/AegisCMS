@@ -407,6 +407,7 @@ where
     );
 
     // 返金（2400円のうち1000円部分返金、在庫は戻さない）
+    let before_ref1 = adapter.get_order("ord-001").await?.unwrap();
     let refund1 = aegis_db::OrderRefundUpdate {
         id: "ord-001".to_string(),
         refunded_amount: 1000,
@@ -417,9 +418,19 @@ where
         updated_at: "2026-10-25T01:00:00Z".to_string(),
         note: Some("Partial refund".to_string()),
         restock: vec![],
+        expected_refunded_amount: before_ref1.refunded_amount,
+        expected_status: before_ref1.status.clone(),
     };
     let ok = adapter.record_order_refund(&refund1).await?;
     assert!(ok);
+    // 楽観ロック: 読んだときの累計返金額・状態から変わっていれば書かない（同時の返金を後勝ちで壊さない）
+    assert!(!adapter.record_order_refund(&refund1).await?);
+    let stale_status = aegis_db::OrderRefundUpdate {
+        expected_refunded_amount: 1000,
+        expected_status: "paid-but-not-now".to_string(),
+        ..refund1.clone()
+    };
+    assert!(!adapter.record_order_refund(&stale_status).await?);
     let ord_after_ref1 = adapter.get_order("ord-001").await?.unwrap();
     assert_eq!(ord_after_ref1.refunded_amount, 1000);
     assert!(ord_after_ref1.refunds_json.contains("re_123"));
@@ -436,6 +447,8 @@ where
         updated_at: "2026-10-25T01:05:00Z".to_string(),
         note: None,
         restock: vec![],
+        expected_refunded_amount: 1000,
+        expected_status: before_ref1.status.clone(),
     };
     let ok2 = adapter.record_order_refund(&refund2).await?;
     assert!(ok2);
@@ -569,7 +582,10 @@ where
     assert_eq!(v1_still.stock, Some(2));
 
     // バリエーション在庫の返金時復帰検証（2個戻して 4 に復旧）
+    let before_var = adapter.get_order("ord-var-001").await?.unwrap();
     let refund_var = aegis_db::OrderRefundUpdate {
+        expected_refunded_amount: before_var.refunded_amount,
+        expected_status: before_var.status.clone(),
         id: "ord-var-001".to_string(),
         refunded_amount: 3000,
         refunds_json: "[]".to_string(),

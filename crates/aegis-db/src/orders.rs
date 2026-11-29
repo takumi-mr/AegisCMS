@@ -174,6 +174,10 @@ pub struct OrderRefundUpdate {
     pub note: Option<String>,
     /// 同一トランザクションで戻す在庫（商品行ごとの数量）
     pub restock: Vec<StockReservation>,
+    /// 楽観ロック: 返金を決めたときに読んだ累計返金額と状態。どちらかが変わっていたら更新しない（`false`）。
+    /// 同時の返金・取り消しで、在庫を二重に戻したり、返金の履歴を後勝ちで壊したりしない
+    pub expected_refunded_amount: i64,
+    pub expected_status: String,
 }
 
 /// 注文一覧の条件
@@ -308,19 +312,22 @@ pub fn build_order_transaction_id_update(placeholder: impl Fn(usize) -> String) 
     )
 }
 
-/// 返金時の注文更新。バインド順: refunded_amount, refunds_json, status (nullable), note (nullable), updated_at, id
+/// 返金時の注文更新。バインド順: refunded_amount, refunds_json, status (nullable), note (nullable), updated_at, id,
+/// expected_refunded_amount, expected_status（楽観ロック）
 pub fn build_order_refund_update(placeholder: impl Fn(usize) -> String) -> String {
     format!(
         "UPDATE {} SET refunded_amount = {}, refunds_json = {}, \
          status = COALESCE({}, status), note = COALESCE({}, note), \
-         updated_at = {} WHERE id = {};",
+         updated_at = {} WHERE id = {} AND refunded_amount = {} AND status = {};",
         ORDER_TABLE,
         placeholder(1),
         placeholder(2),
         placeholder(3),
         placeholder(4),
         placeholder(5),
-        placeholder(6)
+        placeholder(6),
+        placeholder(7),
+        placeholder(8)
     )
 }
 
@@ -573,6 +580,8 @@ macro_rules! impl_order_storage {
                     .bind(&refund.note)
                     .bind(&refund.updated_at)
                     .bind(&refund.id)
+                    .bind(refund.expected_refunded_amount)
+                    .bind(&refund.expected_status)
                     .execute(&mut *tx)
                     .await
                     .map_err(db_err)?;
