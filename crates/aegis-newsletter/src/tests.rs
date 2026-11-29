@@ -278,9 +278,10 @@ async fn test_a_pending_address_gets_a_fresh_link_after_a_minute() {
             .await
             .unwrap()
             .unwrap();
+    let read = (subscriber.status.clone(), subscriber.updated_at.clone());
     subscriber.updated_at =
         (Timestamp::now() - jiff::SignedDuration::from_mins(5)).to_rfc3339_micros();
-    f.db.update_newsletter_subscriber(&subscriber)
+    f.db.update_newsletter_subscriber(&subscriber, (&read.0, &read.1))
         .await
         .unwrap();
 
@@ -304,9 +305,10 @@ async fn test_an_expired_confirmation_link_does_not_work() {
             .await
             .unwrap()
             .unwrap();
+    let read = (subscriber.status.clone(), subscriber.updated_at.clone());
     subscriber.updated_at =
         (Timestamp::now() - jiff::SignedDuration::from_hours(2)).to_rfc3339_micros();
-    f.db.update_newsletter_subscriber(&subscriber)
+    f.db.update_newsletter_subscriber(&subscriber, (&read.0, &read.1))
         .await
         .unwrap();
 
@@ -725,8 +727,11 @@ async fn test_old_unconfirmed_sign_ups_are_cleaned_up() {
                 .await
                 .unwrap()
                 .unwrap();
+        let read = (s.status.clone(), s.updated_at.clone());
         s.updated_at = (Timestamp::now() - aegis_core::time::days(days)).to_rfc3339_micros();
-        f.db.update_newsletter_subscriber(&s).await.unwrap();
+        f.db.update_newsletter_subscriber(&s, (&read.0, &read.1))
+            .await
+            .unwrap();
     }
     assert_eq!(f.service.clean_up(Timestamp::now()).await, 1);
     assert!(f
@@ -784,4 +789,48 @@ async fn test_many_subscribers_are_sent_in_batches() {
         .collect();
     assert_eq!(unique.len(), total);
     assert_eq!(f.service.active_emails().await.unwrap().len(), total);
+}
+
+/// 確認と解除が同時に走っても、解除が効いたら購読には戻らない（解除は読み直して必ず効かせる）
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_an_unsubscribe_racing_a_confirmation_stays_unsubscribed() {
+    let f = Arc::new(fixture(|_| {}).await);
+    for round in 0..10 {
+        let email = format!("racer{round}@example.com");
+        let token = sign_up(&f, &email).await;
+        let (a, b) = (f.clone(), f.clone());
+        let (t1, t2) = (token.clone(), token.clone());
+        let confirm = tokio::spawn(async move { a.service.confirm(&t1).await });
+        let unsubscribe = tokio::spawn(async move { b.service.unsubscribe(&t2).await });
+        let _ = confirm.await.unwrap();
+        unsubscribe.await.unwrap().unwrap();
+        assert_eq!(status_of(&f, &email).await, "unsubscribed", "round {round}");
+    }
+}
+
+/// 同じ記事の配信を同時に始めても、送るのは 1 回だけ
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_sends_of_one_issue_send_once() {
+    let f = Arc::new(fixture(|_| {}).await);
+    let token = sign_up(&f, "reader@example.com").await;
+    f.service.confirm(&token).await.unwrap();
+    f.notifier.take();
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let f = f.clone();
+        tasks.spawn(async move {
+            f.service
+                .send_issue(&admin(), &content(), None, false)
+                .await
+                .is_ok()
+        });
+    }
+    let mut sent = 0;
+    while let Some(ok) = tasks.join_next().await {
+        if ok.unwrap() {
+            sent += 1;
+        }
+    }
+    assert_eq!(sent, 1);
+    assert_eq!(f.notifier.take().len(), 1);
 }

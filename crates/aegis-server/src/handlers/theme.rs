@@ -192,17 +192,8 @@ pub(crate) async fn install_theme_package(
     let themes_dir = state.theme.themes_dir();
     let target_dir = themes_dir.join(&manifest.id);
 
-    let placed = (|| -> std::result::Result<(), String> {
-        if target_dir.exists() {
-            std::fs::remove_dir_all(&target_dir)
-                .map_err(|e| format!("Failed to remove existing theme directory: {}", e))?;
-        } else {
-            std::fs::create_dir_all(themes_dir)
-                .map_err(|e| format!("Failed to create themes dir: {}", e))?;
-        }
-        copy_dir_all(&pkg_root, &target_dir)
-            .map_err(|e| format!("Failed to install theme files: {}", e))
-    })();
+    // 一時ディレクトリにコピーしてから名前の付け替えで入れ替える（失敗しても元のテーマは残る）
+    let placed = super::package_dir::replace_package_dir(&pkg_root, &target_dir);
     let _ = std::fs::remove_dir_all(&temp_root);
     placed.map_err(InstallError::Internal)?;
 
@@ -264,21 +255,6 @@ fn find_theme_package_root(dir: &std::path::Path) -> aegis_core::Result<std::pat
     Err(aegis_core::AegisError::Validation(
         "Missing 'theme.json' in archive".to_string(),
     ))
-}
-
-fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let dest_path = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_dir_all(&entry.path(), &dest_path)?;
-        } else {
-            std::fs::copy(entry.path(), dest_path)?;
-        }
-    }
-    Ok(())
 }
 
 /// `GET /themes/{theme_id}/preview` — テーマのプレビュー画像を配信

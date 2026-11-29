@@ -1164,3 +1164,33 @@ fn test_thread_order_and_depth() {
     );
     assert_eq!(looped.len(), 2);
 }
+
+/// 同じコメントを同時に何本送っても、入るのは 1 件だけ
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_duplicate_comments_keep_one() {
+    let mut config = enabled();
+    config.moderation.require_approval = false;
+    let f = Arc::new(fixture(config).await);
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let f = f.clone();
+        tasks.spawn(async move {
+            f.service
+                .submit(
+                    &f.target,
+                    request("Hanako", "Same words"),
+                    &client("192.0.2.40"),
+                )
+                .await
+                .is_ok()
+        });
+    }
+    let mut accepted = 0;
+    while let Some(ok) = tasks.join_next().await {
+        if ok.unwrap() {
+            accepted += 1;
+        }
+    }
+    assert_eq!(accepted, 1);
+    assert_eq!(all_comments(&f.db).await.len(), 1);
+}

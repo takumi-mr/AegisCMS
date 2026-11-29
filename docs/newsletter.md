@@ -124,6 +124,7 @@ Errors are in English and carry a machine-readable `code`. Sending and deleting 
 
 ## 7. Behavior Rules
 
-- **The same article is never sent twice at once** (double-clicking the button, multiple administrators). While another send is in progress, it returns `503 unavailable`.
+- **The same article is never sent twice at once** (double-clicking the button, multiple administrators). While another send is in progress, it returns `503 unavailable`. After taking the sending lock, it checks again whether the article was already sent, so it is not sent twice even if another send finished before the lock was taken (the lock lasts an hour so that it does not expire in the middle of a large send).
+- **A subscriber is written only while their state is still what was read**. Even if a confirmation and an unsubscription run at the same time, an unsubscribed person does not become subscribed again (the unsubscription is read again and always takes effect). Repeated sign-ups send one confirmation email.
 - Delivery loads subscribers 500 at a time while handing them to notifications, so memory is not exhausted even with many subscribers. If the server stops partway, the ones already in the notification outbox are sent after restart, but subscribers not yet handed over do not receive it (the history is recorded at the end, so in that case you can resend with `force`; people who already received it get a duplicate).
 - The unsubscribe URL appears only in the email body. The `List-Unsubscribe` header (one-click unsubscribe) is not added (because the email channel does not support adding headers).

@@ -330,15 +330,17 @@ impl ForumService {
 
     /// レートリミット（連投防止）のチェック
     async fn check_rate_limit(&self, identifier: &str, ip: Option<&str>) -> ForumResult<()> {
+        // 連投の間隔（`rate_limit_secs`）は、確かめるのと同時に印を置く。確かめてから投稿を保存するまでの間
+        // （モデレーション・DB）に同時に送られた投稿が、すべて間隔をすり抜けないようにする
         if self.config.rate_limit_secs > 0 {
             let key = format!("{}{}", RATE_LIMIT_PREFIX, identifier);
-            let exists = self
+            let count = self
                 .deps
                 .cache
-                .get(&key)
+                .increment(&key, Some(self.config.rate_limit_secs))
                 .await
                 .map_err(|e| ForumError::Internal(e.to_string()))?;
-            if exists.is_some() {
+            if count > 1 {
                 return Err(ForumError::RateLimited);
             }
         }
@@ -352,20 +354,6 @@ impl ForumService {
         {
             return Err(ForumError::RateLimited);
         }
-        Ok(())
-    }
-
-    /// レートリミットキーの記録（TTL = rate_limit_secs）
-    async fn record_rate_limit(&self, identifier: &str) -> ForumResult<()> {
-        if self.config.rate_limit_secs == 0 {
-            return Ok(());
-        }
-        let key = format!("{}{}", RATE_LIMIT_PREFIX, identifier);
-        self.deps
-            .cache
-            .set(&key, "1", Some(self.config.rate_limit_secs))
-            .await
-            .map_err(|e| ForumError::Internal(e.to_string()))?;
         Ok(())
     }
 
@@ -823,7 +811,6 @@ impl ForumService {
         };
 
         self.deps.db.insert_thread(&thread, &first_post).await?;
-        self.record_rate_limit(&rate_id).await?;
 
         self.record_audit_as(
             AuditAction::ForumThreadCreate,
@@ -1058,17 +1045,16 @@ impl ForumService {
             updated_at: timestamp.clone(),
         };
 
-        let new_num = self.deps.db.insert_post(&mut post).await?;
-        self.record_rate_limit(&rate_id).await?;
-
-        // 自動ロック判定（上限レス数に達した場合）
-        if self.config.auto_lock_post_count > 0 && new_num >= self.config.auto_lock_post_count {
-            let _ = self
-                .deps
-                .db
-                .set_thread_locked(&req.thread_id, true, &timestamp)
-                .await;
-        }
+        // ロックの確認と上限での自動ロックは、レスを足すのと同じ文で行う（確かめてから足すまでの間に
+        // ロックされた・同時の返信で上限を超えた、を防ぐ）
+        let guard = aegis_db::ReplyGuard {
+            auto_lock_post_count: self.config.auto_lock_post_count,
+        };
+        let new_num = match self.deps.db.insert_post(&mut post, Some(guard)).await {
+            Ok(n) => n,
+            Err(AegisError::PermissionDenied(_)) => return Err(ForumError::Locked),
+            Err(e) => return Err(e.into()),
+        };
 
         self.record_audit_as(
             AuditAction::ForumPostCreate,

@@ -323,17 +323,20 @@ pub async fn delete_queued_notification(
         .await
         .map_err(|e| internal("Failed to read a queued notification", e))?
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Notification not found"))?;
-    if item.locked_until.is_some() && item.status == QUEUE_PENDING {
+    // 送っている最中（有効な権利がある）のものは消さない。期限の切れた権利（送っていたサーバーが止まった）は
+    // 送っていないものとして消せる。確かめるのと消すのは 1 つの文で行う
+    let now = aegis_core::format_audit_timestamp(&jiff::Timestamp::now());
+    if !state
+        .db
+        .discard_notification(&id, &now)
+        .await
+        .map_err(|e| internal("Failed to delete a queued notification", e))?
+    {
         return Err(api_error(
             StatusCode::CONFLICT,
             "The notification is being sent right now",
         ));
     }
-    state
-        .db
-        .delete_notification(&id)
-        .await
-        .map_err(|e| internal("Failed to delete a queued notification", e))?;
     record_queue_update(&state, &audit, &item, "discard").await;
     Ok(StatusCode::NO_CONTENT)
 }

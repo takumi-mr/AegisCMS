@@ -64,6 +64,9 @@ pub struct NotificationRelease {
     pub next_attempt_at: String,
     pub last_error: Option<String>,
     pub updated_at: String,
+    /// 権利を取ったときの `locked_until`。今もこの値のときだけ書く（期限が切れて、ほかのサーバーが
+    /// 取り直した通知を上書きしない）
+    pub lease: String,
 }
 
 /// 一覧の条件（新しい順）
@@ -94,8 +97,17 @@ pub trait NotificationQueueStorage: Send + Sync {
     /// server holds it (only one server wins)
     async fn claim_notification(&self, id: &str, now: &str, locked_until: &str) -> Result<bool>;
 
-    /// Record the outcome of an attempt that did not deliver (retry later or give up), letting go of it
-    async fn release_notification(&self, release: &NotificationRelease) -> Result<()>;
+    /// Record the outcome of an attempt that did not deliver (retry later or give up), letting go of it.
+    /// Only while the lease is still `release.lease`; false when another server took it over
+    async fn release_notification(&self, release: &NotificationRelease) -> Result<bool>;
+
+    /// Delete a delivered notification while the lease is still `lease`. False when another server
+    /// took it over (it may then be sent again, which is better than losing it)
+    async fn complete_notification(&self, id: &str, lease: &str) -> Result<bool>;
+
+    /// Delete a notification nobody is sending right now (failed, or pending without a lease that is
+    /// still valid at `now`). False when there is no such row
+    async fn discard_notification(&self, id: &str, now: &str) -> Result<bool>;
 
     /// Delete a notification (delivered or discarded). False when no row has that id
     async fn delete_notification(&self, id: &str) -> Result<bool>;
@@ -143,31 +155,35 @@ pub fn build_due_notifications(limit: u64, placeholder: impl Fn(usize) -> String
     )
 }
 
-/// 送信の権利を取る。バインド順は locked_until, id, now。条件に合わなければ 0 行
+/// 送信の権利を取る。バインド順は locked_until, id, now, now。次の試行の日時を過ぎていて、ほかの
+/// サーバーの有効な権利が無いものだけ（取り出した後に、ほかのサーバーが失敗して次の試行を先に延ばした
+/// 通知を、待たずに送り直さない）。条件に合わなければ 0 行
 pub fn build_notification_claim(placeholder: impl Fn(usize) -> String) -> String {
     format!(
         "UPDATE {} SET locked_until = {} WHERE id = {} AND status = '{}' \
-         AND (locked_until IS NULL OR locked_until < {});",
+         AND (locked_until IS NULL OR locked_until < {}) AND next_attempt_at <= {};",
         NOTIFICATION_QUEUE_TABLE,
         placeholder(1),
         placeholder(2),
         QUEUE_PENDING,
-        placeholder(3)
+        placeholder(3),
+        placeholder(4)
     )
 }
 
-/// 試行の結果を残して手放す。バインド順は status, attempts, next_attempt_at, last_error, updated_at, id
+/// 試行の結果を残して手放す。バインド順は status, attempts, next_attempt_at, last_error, updated_at, id, lease
 pub fn build_notification_release(placeholder: impl Fn(usize) -> String) -> String {
     format!(
         "UPDATE {} SET status = {}, attempts = {}, next_attempt_at = {}, last_error = {}, \
-         updated_at = {}, locked_until = NULL WHERE id = {};",
+         updated_at = {}, locked_until = NULL WHERE id = {} AND locked_until = {};",
         NOTIFICATION_QUEUE_TABLE,
         placeholder(1),
         placeholder(2),
         placeholder(3),
         placeholder(4),
         placeholder(5),
-        placeholder(6)
+        placeholder(6),
+        placeholder(7)
     )
 }
 
@@ -309,6 +325,7 @@ macro_rules! impl_notification_queue_storage {
                     .bind(locked_until)
                     .bind(id)
                     .bind(now)
+                    .bind(now)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;
@@ -318,20 +335,64 @@ macro_rules! impl_notification_queue_storage {
             async fn release_notification(
                 &self,
                 r: &$crate::notifications::NotificationRelease,
-            ) -> aegis_core::Result<()> {
+            ) -> aegis_core::Result<bool> {
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
-                sqlx::query(&$crate::notifications::build_notification_release($ph))
+                let res = sqlx::query(&$crate::notifications::build_notification_release($ph))
                     .bind(&r.status)
                     .bind(i64::from(r.attempts))
                     .bind(&r.next_attempt_at)
                     .bind(&r.last_error)
                     .bind(&r.updated_at)
                     .bind(&r.id)
+                    .bind(&r.lease)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;
-                Ok(())
+                Ok(res.rows_affected() > 0)
+            }
+
+            async fn complete_notification(
+                &self,
+                id: &str,
+                lease: &str,
+            ) -> aegis_core::Result<bool> {
+                let ph = $ph;
+                let sql = format!(
+                    "DELETE FROM {} WHERE id = {} AND locked_until = {};",
+                    $crate::notifications::NOTIFICATION_QUEUE_TABLE,
+                    ph(1),
+                    ph(2)
+                );
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let res = sqlx::query(&sql)
+                    .bind(id)
+                    .bind(lease)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+                Ok(res.rows_affected() > 0)
+            }
+
+            async fn discard_notification(&self, id: &str, now: &str) -> aegis_core::Result<bool> {
+                let ph = $ph;
+                let sql = format!(
+                    "DELETE FROM {} WHERE id = {} AND (status <> '{}' OR locked_until IS NULL OR locked_until < {});",
+                    $crate::notifications::NOTIFICATION_QUEUE_TABLE,
+                    ph(1),
+                    $crate::notifications::QUEUE_PENDING,
+                    ph(2)
+                );
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let res = sqlx::query(&sql)
+                    .bind(id)
+                    .bind(now)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+                Ok(res.rows_affected() > 0)
             }
 
             async fn delete_notification(&self, id: &str) -> aegis_core::Result<bool> {
@@ -481,7 +542,8 @@ mod tests {
         assert_eq!(
             build_notification_claim(|_| "?".to_string()),
             "UPDATE _aegis_notification_queue SET locked_until = ? WHERE id = ? \
-             AND status = 'pending' AND (locked_until IS NULL OR locked_until < ?);"
+             AND status = 'pending' AND (locked_until IS NULL OR locked_until < ?) \
+             AND next_attempt_at <= ?;"
         );
         assert_eq!(
             build_notification_retry(|i| format!("?{}", i)),

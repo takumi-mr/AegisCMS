@@ -37,6 +37,11 @@ use uuid::Uuid;
 pub use config::{AvatarProvider, CommentsConfig};
 pub use moderation::{ModerationConfig, ModerationPolicy, PolicyOverrides};
 
+/// 承認を知らせた印を残す時間（同時の承認で 2 通送らないため。承認したあと短い間だけ効けばよい）
+const APPROVAL_NOTICE_TTL_SECS: u64 = 3600;
+/// 同じコメントの同時の投稿を断る印の長さ（投稿が終われば消す。消せなかったときの上限）
+const DUPLICATE_GUARD_SECS: u64 = 60;
+
 /// `_aegis_settings` の名前の接頭辞（`comments.require_approval` など）
 pub const SETTINGS_PREFIX: &str = "comments";
 /// コンテンツごとにコメントを閉じたことを覚える `_aegis_settings` の名前の接頭辞
@@ -478,6 +483,55 @@ impl CommentService {
         request: CommentRequest,
         client: &ClientInfo,
     ) -> CommentResult<Submitted> {
+        // 保存済みのコメントとの重複は DB で確かめる（`submit_once`）が、それだけでは同時に送られた同じ
+        // コメントが両方とも通る。同じ記事・同じ人・同じ本文の投稿は、終わるまで 1 本だけにする
+        let guard = match (
+            self.config.reject_duplicates,
+            moderation::normalize_email(&request.email),
+            moderation::normalize_body(&request.body, self.config.max_length),
+        ) {
+            (true, Ok(email), Ok(body)) => {
+                use sha2::{Digest, Sha256};
+                let digest = Sha256::digest(
+                    format!(
+                        "{}
+{}
+{}
+{}",
+                        target.content_type,
+                        target.id,
+                        email.to_ascii_lowercase(),
+                        body
+                    )
+                    .as_bytes(),
+                );
+                let key = format!("comment_submitting:{:x}", digest);
+                let seen = self
+                    .deps
+                    .cache
+                    .increment(&key, Some(DUPLICATE_GUARD_SECS))
+                    .await?;
+                if seen > 1 {
+                    return Err(CommentError::Duplicate);
+                }
+                Some(key)
+            }
+            // 入力の誤りは `submit_once` が返す
+            _ => None,
+        };
+        let result = self.submit_once(target, request, client).await;
+        if let Some(key) = guard {
+            let _ = self.deps.cache.delete(&key).await;
+        }
+        result
+    }
+
+    async fn submit_once(
+        &self,
+        target: &CommentTarget,
+        request: CommentRequest,
+        client: &ClientInfo,
+    ) -> CommentResult<Submitted> {
         let author_name =
             moderation::normalize_name(&request.name).map_err(CommentError::Invalid)?;
         let author_email =
@@ -894,10 +948,25 @@ impl CommentService {
         let changed = result?;
 
         if status == ModerationStatus::Approved {
-            for reply in before
-                .iter()
+            // 複数のモデレーターが同時に承認しても、知らせるのは 1 回だけ（どちらも承認前の状態を読んでいる）
+            let mut first_approvals = Vec::with_capacity(before.len());
+            for comment in before
+                .into_iter()
                 .filter(|c| c.status != ModerationStatus::Approved.as_str())
             {
+                let key = format!("comment_approval_notice:{}", comment.id);
+                if matches!(
+                    self.deps
+                        .cache
+                        .increment(&key, Some(APPROVAL_NOTICE_TTL_SECS))
+                        .await,
+                    Ok(1)
+                ) {
+                    first_approvals.push(comment);
+                }
+            }
+            let before = first_approvals;
+            for reply in &before {
                 let Some(parent_id) = &reply.parent_id else {
                     continue;
                 };

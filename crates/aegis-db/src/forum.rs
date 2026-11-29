@@ -171,6 +171,13 @@ pub struct ThreadListQuery {
     pub offset: u64,
 }
 
+/// 返信として足すときの条件（[`ForumStorage::insert_post`]）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReplyGuard {
+    /// このレス数に達したらスレッドをロックする（0 ならロックしない）
+    pub auto_lock_post_count: u64,
+}
+
 /// 投稿一覧取得条件（キーセットページネーション対応）
 #[derive(Debug, Clone, Default)]
 pub struct PostListQuery {
@@ -210,7 +217,14 @@ pub trait ForumStorage: Send + Sync {
     async fn delete_thread(&self, id: &str) -> Result<bool>;
 
     // 投稿操作
-    async fn insert_post(&self, post: &mut ForumPostRecord) -> Result<u64>;
+    /// レスを足して、レス番号を返す。`reply` を渡すと、返信として足す: ロックされたスレッドには足さず
+    /// （`PermissionDenied`）、足したレスで `auto_lock_post_count` に達したら同じ文でロックする（同時の返信で
+    /// ロックや上限をすり抜けない）。復元（バックアップ）は `None` で、ロック済みのスレッドにも戻す
+    async fn insert_post(
+        &self,
+        post: &mut ForumPostRecord,
+        reply: Option<ReplyGuard>,
+    ) -> Result<u64>;
     async fn get_post(&self, id: &str) -> Result<Option<ForumPostRecord>>;
     async fn list_posts(&self, query: &PostListQuery) -> Result<Vec<ForumPostRecord>>;
     /// 条件に合うレスの総数（`limit` `offset` と `after_post_number` は見ない。ページ数の計算用）
@@ -815,6 +829,7 @@ macro_rules! impl_forum_storage {
             async fn insert_post(
                 &self,
                 post: &mut $crate::forum::ForumPostRecord,
+                reply: Option<$crate::forum::ReplyGuard>,
             ) -> aegis_core::Result<u64> {
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
@@ -822,12 +837,26 @@ macro_rules! impl_forum_storage {
 
                 let mut tx = self.pool.begin().await.map_err(db_err)?;
 
-                // スレッドの post_count をインクリメント
-                let inc_sql = format!(
-                    "UPDATE {} SET post_count = post_count + 1, last_post_at = {}, updated_at = {} WHERE id = {};",
-                    $crate::forum::FORUM_THREAD_TABLE,
-                    ph(1), ph(2), ph(3)
-                );
+                // スレッドの post_count をインクリメント。返信なら、ロック済みのスレッドには足さず、
+                // 上限に達したら同じ文でロックする（スレッドの行のロックの中で決まるので、同時の返信でもずれない）
+                let inc_sql = match reply {
+                    // `is_locked` を先に書く。MySQL は SET を左から順に評価し、後ろの式は前で書き換えた値を
+                    // 見るので、`post_count` を先に増やすと 1 件手前でロックしてしまう（PostgreSQL・SQLite は
+                    // どの式も更新前の値を見る）
+                    Some(guard) => format!(
+                        "UPDATE {} SET \
+                         is_locked = CASE WHEN {} > 0 AND post_count + 1 >= {} THEN 1 ELSE is_locked END, \
+                         post_count = post_count + 1, last_post_at = {}, updated_at = {} \
+                         WHERE id = {} AND is_locked = 0;",
+                        $crate::forum::FORUM_THREAD_TABLE,
+                        guard.auto_lock_post_count, guard.auto_lock_post_count, ph(1), ph(2), ph(3)
+                    ),
+                    None => format!(
+                        "UPDATE {} SET post_count = post_count + 1, last_post_at = {}, updated_at = {} WHERE id = {};",
+                        $crate::forum::FORUM_THREAD_TABLE,
+                        ph(1), ph(2), ph(3)
+                    ),
+                };
                 let inc_res = sqlx::query(&inc_sql)
                     .bind(&post.created_at)
                     .bind(&post.updated_at)
@@ -837,6 +866,23 @@ macro_rules! impl_forum_storage {
                     .map_err(db_err)?;
 
                 if inc_res.rows_affected() == 0 {
+                    if reply.is_some() {
+                        let exists_sql = format!(
+                            "SELECT COUNT(*) FROM {} WHERE id = {};",
+                            $crate::forum::FORUM_THREAD_TABLE,
+                            ph(1)
+                        );
+                        let exists: i64 = sqlx::query_scalar(&exists_sql)
+                            .bind(&post.thread_id)
+                            .fetch_one(&mut *tx)
+                            .await
+                            .map_err(db_err)?;
+                        if exists > 0 {
+                            return Err(aegis_core::AegisError::PermissionDenied(
+                                "Thread is locked".to_string(),
+                            ));
+                        }
+                    }
                     return Err(aegis_core::AegisError::NotFound(format!(
                         "Thread {} not found",
                         post.thread_id

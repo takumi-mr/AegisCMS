@@ -653,17 +653,8 @@ pub(crate) async fn install_plugin_package(
     let plugins_dir = &state.config.paths.plugins_dir;
     let target_dir = plugins_dir.join(&manifest.name);
 
-    let placed = (|| -> std::result::Result<(), String> {
-        if target_dir.exists() {
-            std::fs::remove_dir_all(&target_dir)
-                .map_err(|e| format!("Failed to remove existing plugin directory: {}", e))?;
-        } else {
-            std::fs::create_dir_all(plugins_dir)
-                .map_err(|e| format!("Failed to create plugins dir: {}", e))?;
-        }
-        copy_dir_all(&pkg_root, &target_dir)
-            .map_err(|e| format!("Failed to install plugin files: {}", e))
-    })();
+    // 一時ディレクトリにコピーしてから名前の付け替えで入れ替える（失敗しても元のプラグインは残る）
+    let placed = super::package_dir::replace_package_dir(&pkg_root, &target_dir);
     let _ = std::fs::remove_dir_all(&temp_root);
     placed.map_err(InstallError::Internal)?;
 
@@ -715,21 +706,6 @@ fn find_plugin_package_root(dir: &std::path::Path) -> aegis_core::Result<std::pa
     Err(AegisError::Validation(
         "Missing 'plugin.manifest.json' in archive".to_string(),
     ))
-}
-
-fn copy_dir_all(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let dest_path = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_dir_all(&entry.path(), &dest_path)?;
-        } else {
-            std::fs::copy(entry.path(), dest_path)?;
-        }
-    }
-    Ok(())
 }
 
 /// プラグインのアセットとして配信する拡張子（小文字）。ブラウザーがスクリプトを動かす文書（HTML・XHTML・

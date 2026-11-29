@@ -418,7 +418,7 @@ mod tests {
             created_at: "2026-10-29T01:05:00Z".to_string(),
             updated_at: "2026-10-29T01:05:00Z".to_string(),
         };
-        src_db.insert_post(&mut fpost2).await.unwrap();
+        src_db.insert_post(&mut fpost2, None).await.unwrap();
 
         let freport = ForumReportRecord {
             id: "frep-1".to_string(),

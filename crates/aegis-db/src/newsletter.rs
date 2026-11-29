@@ -115,9 +115,12 @@ pub trait NewsletterStorage: Send + Sync {
 
     /// 状態・トークン・日時・IP を書き換える（`id` が一致する行。メールアドレスと登録日時は変えない）。
     /// 行が無ければ false
+    /// 購読者を書き換える。`expected` は読んだときの（状態, `updated_at`）で、どちらかが変わっていたら書かない
+    /// （`false`）。確認と解除が同時に走って解除が消える・申し込みの連打で確認メールの間隔をすり抜ける、を防ぐ
     async fn update_newsletter_subscriber(
         &self,
         subscriber: &NewsletterSubscriberRecord,
+        expected: (&str, &str),
     ) -> Result<bool>;
 
     /// 条件に合う購読者（登録の新しい順）と総数
@@ -172,11 +175,12 @@ pub fn build_subscriber_insert(placeholder: impl Fn(usize) -> String) -> String 
     )
 }
 
-/// 購読者の UPDATE 文。バインド順は status, token, ip, confirmed_at, unsubscribed_at, updated_at, id
+/// 購読者の UPDATE 文。バインド順は status, token, ip, confirmed_at, unsubscribed_at, updated_at, id,
+/// 読んだときの status, 読んだときの updated_at（楽観ロック）
 pub fn build_subscriber_update(placeholder: impl Fn(usize) -> String) -> String {
     format!(
         "UPDATE {} SET status = {}, token = {}, ip = {}, confirmed_at = {}, unsubscribed_at = {}, \
-         updated_at = {} WHERE id = {};",
+         updated_at = {} WHERE id = {} AND status = {} AND updated_at = {};",
         NEWSLETTER_SUBSCRIBER_TABLE,
         placeholder(1),
         placeholder(2),
@@ -185,6 +189,8 @@ pub fn build_subscriber_update(placeholder: impl Fn(usize) -> String) -> String 
         placeholder(5),
         placeholder(6),
         placeholder(7),
+        placeholder(8),
+        placeholder(9),
     )
 }
 
@@ -370,6 +376,7 @@ macro_rules! impl_newsletter_storage {
             async fn update_newsletter_subscriber(
                 &self,
                 s: &$crate::newsletter::NewsletterSubscriberRecord,
+                expected: (&str, &str),
             ) -> aegis_core::Result<bool> {
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
@@ -381,6 +388,8 @@ macro_rules! impl_newsletter_storage {
                     .bind(&s.unsubscribed_at)
                     .bind(&s.updated_at)
                     .bind(&s.id)
+                    .bind(expected.0)
+                    .bind(expected.1)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;
