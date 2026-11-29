@@ -799,6 +799,10 @@ pub trait DatabaseAdapter:
     /// Save a setting (insert or overwrite)
     async fn set_setting(&self, name: &str, value: &str) -> Result<()>;
 
+    /// Save a setting only when it is not there yet. True when this call saved it (of several
+    /// concurrent calls, exactly one); false when a value was already saved
+    async fn insert_setting_if_absent(&self, name: &str, value: &str) -> Result<bool>;
+
     /// Remove a setting (the configuration file's value applies again)
     async fn delete_setting(&self, name: &str) -> Result<()>;
     /// List all external identity links
@@ -980,6 +984,27 @@ pub fn build_setting_upsert(placeholder: impl Fn(usize) -> String, mysql: bool) 
     };
     format!(
         "INSERT INTO {} (name, value, updated_at) VALUES ({}, {}, {}) {};",
+        SETTINGS_TABLE,
+        placeholder(1),
+        placeholder(2),
+        placeholder(3),
+        on_conflict
+    )
+}
+
+/// 無ければ設定を入れる INSERT 文（あれば何もしない）。バインド順は name, value, updated_at
+pub fn build_setting_insert_if_absent(
+    placeholder: impl Fn(usize) -> String,
+    mysql: bool,
+) -> String {
+    let (insert, on_conflict) = if mysql {
+        ("INSERT IGNORE INTO", "")
+    } else {
+        ("INSERT INTO", " ON CONFLICT (name) DO NOTHING")
+    };
+    format!(
+        "{} {} (name, value, updated_at) VALUES ({}, {}, {}){};",
+        insert,
         SETTINGS_TABLE,
         placeholder(1),
         placeholder(2),

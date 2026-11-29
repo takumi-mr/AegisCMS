@@ -43,9 +43,78 @@ fn custom_element_tag(name: &str) -> Option<String> {
     valid.then_some(tag)
 }
 
+/// 属性の値の文字参照を、URL のスキームを確かめるのに要る分だけ解釈する。lol_html が渡す属性の値は
+/// 文字参照を解釈する前のものだが、ブラウザは解釈してから URL として扱う（`&#106;avascript:` は
+/// `javascript:` として動く）ので、解釈してから確かめないとすり抜ける。数値の参照（10 進・16 進。`;` の
+/// 省略・先頭の 0 も）と、スキームを隠すのに使える名前付きの参照を解釈する。それ以外はそのまま残す
+fn decode_char_refs(val: &str) -> String {
+    const NAMED: &[(&str, char)] = &[
+        ("colon", ':'),
+        ("tab", '\t'),
+        ("newline", '\n'),
+        ("nbsp", '\u{a0}'),
+        ("amp", '&'),
+        ("sol", '/'),
+        ("lpar", '('),
+        ("rpar", ')'),
+        ("quot", '"'),
+        ("apos", '\''),
+        ("lt", '<'),
+        ("gt", '>'),
+    ];
+    let mut out = String::with_capacity(val.len());
+    let mut rest = val;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 1..];
+        let mut consumed = None;
+        if let Some(num) = after.strip_prefix('#') {
+            let (hex, digits) = match num.strip_prefix(['x', 'X']) {
+                Some(h) => (true, h),
+                None => (false, num),
+            };
+            let len = digits
+                .find(|c: char| {
+                    !(if hex {
+                        c.is_ascii_hexdigit()
+                    } else {
+                        c.is_ascii_digit()
+                    })
+                })
+                .unwrap_or(digits.len());
+            if len > 0 {
+                let code = u32::from_str_radix(&digits[..len], if hex { 16 } else { 10 }).ok();
+                let semi = usize::from(digits[len..].starts_with(';'));
+                out.push(code.and_then(char::from_u32).unwrap_or('\u{fffd}'));
+                consumed = Some(1 + usize::from(hex) + len + semi);
+            }
+        } else {
+            let name_len = after
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap_or(after.len());
+            let name = after[..name_len].to_ascii_lowercase();
+            if let Some((_, c)) = NAMED.iter().find(|(n, _)| *n == name) {
+                out.push(*c);
+                consumed = Some(name_len + usize::from(after[name_len..].starts_with(';')));
+            }
+        }
+        match consumed {
+            Some(n) => rest = &after[n..],
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Unsafe URI schemes blocked on URL-bearing attributes in sanitized HTML mode.
-fn is_unsafe_uri(val: &str) -> bool {
-    let normalized: String = val
+/// The value is checked after decoding character references, as browsers do
+pub(crate) fn is_unsafe_uri(val: &str) -> bool {
+    let decoded = decode_char_refs(val);
+    let normalized: String = decoded
         .chars()
         .filter(|c| !c.is_control() && !c.is_whitespace())
         .collect::<String>()
@@ -1298,5 +1367,36 @@ mod tests {
             // 中身は（エスケープされて）残る
             assert!(html.contains("alert(1)"), "{name}: {html}");
         }
+    }
+}
+
+#[cfg(test)]
+mod sanitizer_entity_tests {
+    use super::*;
+
+    /// 文字参照で隠した `javascript:` も、サニタイズで取り除く（ブラウザは解釈してから URL として扱う）
+    #[test]
+    fn test_entity_encoded_javascript_urls_are_removed() {
+        for raw in [
+            r#"<a href="&#106;avascript:alert(1)">x</a>"#,
+            r#"<a href="&#0000106avascript:alert(1)">x</a>"#,
+            r#"<a href="&#x6A;avascript:alert(1)">x</a>"#,
+            r#"<a href="&#X6a;avascript:alert(1)">x</a>"#,
+            r#"<a href="java&#x09;script:alert(1)">x</a>"#,
+            r#"<a href="java&Tab;script:alert(1)">x</a>"#,
+            r#"<a href="javascript&colon;alert(1)">x</a>"#,
+            r#"<img src="&#106;avascript:1">"#,
+            r#"<a href="&#100;ata:text/html,x">x</a>"#,
+        ] {
+            let out = sanitize_html_fragment(raw);
+            assert!(
+                !out.contains("href=") && !out.contains("src="),
+                "{raw} -> {out}"
+            );
+        }
+        // 普通の URL・文字参照を含む普通の URL はそのまま
+        let ok = sanitize_html_fragment(r#"<a href="/search?a=1&amp;b=2">x</a>"#);
+        assert!(ok.contains(r#"href="/search?a=1&amp;b=2""#), "{ok}");
+        assert_eq!(decode_char_refs("a&unknown;b&"), "a&unknown;b&");
     }
 }

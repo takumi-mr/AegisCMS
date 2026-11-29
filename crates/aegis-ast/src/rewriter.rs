@@ -313,7 +313,8 @@ mod tests {
 }
 
 /// プラグインが返した HTML の断片（`extra_head`・`prepend_content`・`append_content`）から、実行されるものを
-/// 取り除く: `<script>`（中身ごと）と、すべての要素の `on*` 属性（`onload`・`onclick` など）。
+/// 取り除く: `<script>`（中身ごと）、すべての要素の `on*` 属性（`onload`・`onclick` など）、危険なスキーム
+/// （`javascript:` など。文字参照を解釈してから確かめる）の URL 属性、`srcdoc` 属性、`<meta http-equiv="refresh">`。
 /// スクリプトは、構造化した注入（`PageRenderContext.scripts`）でだけ足せる（docs/csp.md の 4）。
 /// `<link>`・`<meta>`・`<style>` や、ふつうのマークアップは変えない。
 pub fn remove_scripts(html: &str) -> Result<String, RewriterError> {
@@ -323,12 +324,30 @@ pub fn remove_scripts(html: &str) -> Result<String, RewriterError> {
             el.remove();
             Ok(())
         }))
+        // 別の URL（`javascript:` を含む）へ移らせる meta は取り除く
+        .append_element_content_handler(element!("meta[http-equiv]", |el| {
+            if el
+                .get_attribute("http-equiv")
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("refresh"))
+            {
+                el.remove();
+            }
+            Ok(())
+        }))
         .append_element_content_handler(element!("*", |el| {
             let handlers: Vec<String> = el
                 .attributes()
                 .iter()
+                .filter(|a| {
+                    let name = a.name().to_ascii_lowercase();
+                    (name.len() > 2 && name.starts_with("on"))
+                        || name == "srcdoc"
+                        || (matches!(
+                            name.as_str(),
+                            "href" | "src" | "action" | "formaction" | "xlink:href"
+                        ) && crate::renderer::is_unsafe_uri(&a.value()))
+                })
                 .map(|a| a.name())
-                .filter(|name| name.len() > 2 && name.starts_with("on"))
                 .collect();
             for name in handlers {
                 el.remove_attribute(&name);
@@ -375,5 +394,24 @@ mod remove_scripts_tests {
     fn plain_text_and_empty_input_pass_through() {
         assert_eq!(remove_scripts("").unwrap(), "");
         assert_eq!(remove_scripts("<p>one</p>").unwrap(), "<p>one</p>");
+    }
+
+    /// 危険なスキームの URL・`srcdoc`・`meta refresh` も取り除く（文字参照で隠しても）
+    #[test]
+    fn script_urls_srcdoc_and_meta_refresh_are_removed() {
+        let html = r##"<a href="&#106;avascript:alert(1)">a</a><iframe src="https://w.example/" srcdoc="<script>x</script>"></iframe><meta http-equiv="Refresh" content="0;url=javascript:alert(1)"><meta name="theme-color" content="#fff"><a href="/ok">ok</a>"##;
+        let out = remove_scripts(html).unwrap();
+        assert!(!out.contains("avascript"), "{out}");
+        assert!(!out.contains("srcdoc"), "{out}");
+        assert!(!out.to_lowercase().contains("refresh"), "{out}");
+        assert!(
+            out.contains(r##"<meta name="theme-color" content="#fff">"##),
+            "{out}"
+        );
+        assert!(
+            out.contains(r#"<iframe src="https://w.example/">"#),
+            "{out}"
+        );
+        assert!(out.contains(r#"<a href="/ok">ok</a>"#), "{out}");
     }
 }

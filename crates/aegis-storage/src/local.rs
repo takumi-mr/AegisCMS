@@ -157,8 +157,8 @@ mod tests {
     use super::*;
 
     /// `..`、Windows のドライブレター絶対パス（`C:\...`）、NTFS の代替データストリーム（`:`）のいずれも
-    /// `upload_dir` の外へは書込みできないことを確認する（ローカル・ペネトレーションテストで発見した
-    /// F-04 の回帰テスト。[docs/security-assessment-report.md](../../../docs/security-assessment-report.md) 参照）。
+    /// `upload_dir` の外へは書込みできないことを確認する（ローカルのペネトレーションテストで見つかった、
+    /// Windows のパスでストレージの外に書き込めた問題の回帰テスト）。
     #[tokio::test]
     async fn test_resolve_path_rejects_traversal_and_absolute_keys() {
         let temp_dir =

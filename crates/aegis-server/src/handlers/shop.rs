@@ -67,6 +67,14 @@ fn site_url(state: &AppState, headers: &HeaderMap) -> String {
     if !configured.is_empty() {
         return configured.to_string();
     }
+    // 次に SEO のサイトの URL。リクエストの `Host` は送り手が決められるので（注文メールや決済の戻り先に
+    // 他のサイトの URL を入れられる）、どちらも設定されていないときだけ使う
+    if let Some(base) = state.seo().canonical_base_url {
+        let base = base.trim().trim_end_matches('/');
+        if !base.is_empty() {
+            return base.to_string();
+        }
+    }
     let header = |name: &str| {
         headers
             .get(name)
@@ -568,20 +576,29 @@ pub async fn get_public_product_variants(
     State(state): State<Arc<AppState>>,
     Path(id_or_slug): Path<String>,
 ) -> Result<Json<Vec<aegis_core::ProductVariant>>, ApiError> {
-    let product_id = if let Some(schema) = state
+    // 公開中の商品のバリエーションだけを返す（下書き・公開期限切れの商品は「無い」ものとして 404）
+    let not_found = || api_error(StatusCode::NOT_FOUND, "Product not found");
+    let schema = state
         .schemas
         .read()
         .await
         .get(&state.config.commerce.product_type)
-    {
-        if let Ok(Some(content)) = state.db.get_content(schema, &id_or_slug).await {
-            content.id
-        } else {
-            id_or_slug
-        }
-    } else {
-        id_or_slug
-    };
+        .cloned()
+        .ok_or_else(not_found)?;
+    let product = state
+        .db
+        .get_content(&schema, &id_or_slug)
+        .await
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .filter(|p| {
+            crate::handlers::content::is_currently_published(
+                &p.status,
+                p.unpublish_at.as_deref(),
+                jiff::Timestamp::now(),
+            )
+        })
+        .ok_or_else(not_found)?;
+    let product_id = product.id;
     let variants: Vec<aegis_core::ProductVariant> = state
         .db
         .list_product_variants(&product_id)

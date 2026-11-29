@@ -503,8 +503,8 @@ mod tests {
         }
     }
 
-    /// F-04 回帰テスト: `upload_file`/`delete_object` が共有する検証関数そのものを直接確認する
-    /// （docs/security-assessment-report.md 参照）。
+    /// ストレージキーのパストラバーサルの回帰テスト: `upload_file`/`delete_object` が共有する検証関数そのものを
+    /// 直接確認する（`..`・絶対パス・Windows のドライブレター・UNC パス・NTFS の代替データストリームを拒否する）。
     #[test]
     fn test_validate_storage_key_rejects_traversal_and_absolute_keys() {
         for key in [
@@ -780,8 +780,7 @@ mod tests {
             "  ",
             "../secret.txt",
             "a/../../b.png",
-            // F-04 回帰テスト: ドライブレター絶対パス・UNC パス・ADS も拒否する
-            // (docs/security-assessment-report.md 参照)
+            // ドライブレター絶対パス・UNC パス・ADS も拒否する（Windows で upload_dir の外に書かせない）
             r"C:\Windows\win.ini",
             "C:/Windows/win.ini",
             r"\\attacker-host\share\evil.txt",

@@ -9,26 +9,16 @@
 
 ## 直近の着手タスク
 
-セキュリティ監査（[docs/security_race_condition_audit.md](docs/security_race_condition_audit.md) 第 2 版）の対応を、優先度（P0 → P1 → P2）の順に進める。各項目の末尾の ID は監査レポートの指摘番号。
-
-### バッチ 7 [P2]: 管理者操作・ショップ・公開側の堅牢化 (`fix/admin-shop-public-hardening`)
-
-- [ ] 最後のアクティブ管理者保護の TOCTOU 対策（排他トランザクション化、Argon2 ハッシュの事前計算）（`crates/aegis-auth/src/users.rs`）[A-05]
-- [ ] MySQL 大小文字非区別照合でのユーザー名不一致によるセッション失効漏れ・`is_self` ガード回避修正（DB の正規 `username` を使用）（`crates/aegis-server/src/handlers/users.rs`）[B-08]
-- [ ] API トークン上限（20 件）同時超過レースおよび OAuth 初回起動時の署名鍵生成競合の修正（`crates/aegis-auth/src/api_tokens.rs`、`crates/aegis-server/src/oauth.rs`）[A-18]
-- [ ] ショップ・購入のその他不具合修正（別決済セッションによる記事購入重複と取消漏れ、カート行ロック順序ソートによるデッドロック防止、公開期限切れ商品の購入不可化、下書きバリアント非公開化、未設定時 Host ヘッダー依存の戻り URL 対策）（`crates/aegis-server/src/handlers/{shop,purchase}.rs`、`crates/aegis-commerce/src/lib.rs`、`crates/aegis-db/src/orders.rs`）[A-18、B-10 の 3・5]
-- [ ] 公開一覧（`summarize_records`）からの `access_password` ハッシュおよび `public: false` フィールド除外、`themed_response` エラー HTML のエスケープ（`crates/aegis-server/src/handlers/public.rs`）[B-10 の 1、B-11]
-- [ ] Analytics CSV フォーミュラインジェクション無害化（先頭 `=`, `+`, `-`, `@`, `\t`, `\r`）、`POST /api/v1/analytics/event` のレート制限・`pending` マップ上限は実際に動かして要否を確認のうえ追加（`crates/aegis-analytics/src/lib.rs`、`crates/aegis-server/src/analytics.rs`）[B-10 の 4]
-- [ ] `sanitize_html_fragment_with_frames` の HTML エンティティ回避を、`&#106;avascript:` などを入れたテストでまず確認し、成立すればエンティティデコード＋スキーム/要素許可リスト化。プラグイン出力向け `remove_scripts` の強化（`crates/aegis-ast/src/{renderer,rewriter}.rs`）[B-06 の 2]
+（なし）
 
 ---
 
 ## 技術メモ・申し送り事項
 
 - `admin/package.json` の `overrides`（`glob` → `minimatch ^11.0.5`）は、Dependabot の minimatch の警告（11.0.1 未満が対象）を避けるための一時的なもの。`@storybook/react-vite` が固定する `@joshwooding/vite-plugin-react-docgen-typescript@0.7` が `glob@13`（`minimatch ^10`）に依存するため。react-vite が新しい docgen プラグイン（`glob` に依存しない 0.9 系）に上がったら外す。`npm audit` に残る `glob` の警告（moderate）は、修正が react-vite のメジャーダウングレードになるため対応しない。
-- セキュリティ監査対応バッチ（バッチ 1〜7、詳細: [docs/security_race_condition_audit.md](docs/security_race_condition_audit.md)）のうち、`crates/aegis-db`（SQL・マイグレーション）や `crates/aegis-cache`（Redis）を変更するバッチ（3〜7）は、`AGENTS.md` 2a に従い `task docker:dbs:up` のうえで実機 PostgreSQL / MySQL / Redis に対して `task test:dbs` を実行して確認すること（マイグレーション追加時は 3 方言すべてで新規連番ファイルを作成し、リリース済みマイグレーションは編集しない）。
-- 監査レポート [docs/security_race_condition_audit.md](docs/security_race_condition_audit.md) は、全バッチの対応が終わったら削除する（ユーザーの指示）。削除の前に、各タスクが参照している修正方針・対応時の判断のうち、まだ必要なものを TODO.md か該当する `docs/*.md` に移すこと。
 
 ---
 
 ## 未着手タスク (Backlog)
+
+（なし）

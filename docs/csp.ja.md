@@ -92,7 +92,7 @@ pub enum ScriptSource {
 ```
 
 - `PageRenderContext` に `scripts: Vec<InjectedScript>` を足す（`on-render-page` が返す。位置は `<head>` だけ）。ABI のバージョンを上げる（`abi_version` 2）。外部のスクリプトの URL は、このサイトのパスも宣言なしで通す（`/assets/x.js`）。
-- **`extra_head` / `append_content` / `prepend_content` の中の `<script>` は、ホストが取り除く**（lol-html で解析して落とす。`on*` 属性も落とす）。`<link>`・`<meta>`・`<style>` などは今までどおり。
+- **`extra_head` / `append_content` / `prepend_content` の中の `<script>` は、ホストが取り除く**（lol-html で解析して落とす。`on*` 属性、危険なスキーム（`javascript:` など。文字参照を解釈してから確かめる）の URL 属性、`srcdoc` 属性、`<meta http-equiv="refresh">` も落とす）。`<link>`・`<meta>`・`<style>` などは今までどおり。
 - **ホストの検査**（`on-render-page` の結果に対して、タグを作る前）:
     - `External`: `https://` の URL で、ホストがマニフェストの `capabilities.csp.script_domains` にある。属性は、ホストが決めた `src`・`async`・`defer` だけ（`onload` などを書けない。URL は属性として正しくエスケープする）
     - `Inline`: マニフェストに **`capabilities.inline_scripts: true`** の宣言がある（最小権限。宣言がなければ捨てて、警告を残す）。大きさの上限（既定 64 KB）

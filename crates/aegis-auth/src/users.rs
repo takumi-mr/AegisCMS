@@ -242,6 +242,11 @@ fn is_active_admin(user: &UserRecord) -> bool {
     user.role == "admin" && !user.disabled
 }
 
+/// 管理者が減りうる変更（降格・無効化・削除）を 1 つずつにするロック。「ほかに有効な admin がいるか」を
+/// 確かめてから書くまでの間に、別の admin も同時に外されて、有効な admin が 0 人になるのを防ぐ。
+/// 1 つのサーバーの中で効く（複数台で同時に別々の admin を外す操作は防げない。docs/authentication.md）
+static ADMIN_CHANGE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// `user` が有効な admin でなくなる（降格・無効化・削除）とき、ほかに有効な admin が残るかを確かめる。
 /// API から全員を締め出せないようにする（CLI の `aegis-server user role` などは復旧用に確かめない）
 async fn ensure_other_admin(db: &dyn DatabaseAdapter, user: &UserRecord) -> Result<()> {
@@ -268,6 +273,26 @@ pub async fn update_user(
     username: &str,
     changes: UserChanges,
 ) -> Result<UserRecord> {
+    // Argon2 のハッシュ化（数百 ms）は、管理者の数を確かめる前に済ませる（確かめてから書くまでを短くする）
+    let password_hash = match &changes.password {
+        Some(password) => {
+            let password = password.clone();
+            Some(
+                tokio::task::spawn_blocking(move || hash_password(&password))
+                    .await
+                    .map_err(|e| {
+                        AegisError::Internal(format!("Password hashing task failed: {}", e))
+                    })??,
+            )
+        }
+        None => None,
+    };
+    // 管理者が減りうる変更（降格・無効化）は 1 つずつ行い、読むのもロックの中で行う
+    let _admin_guard = if changes.role.is_some() || changes.disabled == Some(true) {
+        Some(ADMIN_CHANGE_LOCK.lock().await)
+    } else {
+        None
+    };
     let current = find_user(db, username).await?;
     let mut user = current.clone();
     if let Some(email) = changes.email {
@@ -295,8 +320,8 @@ pub async fn update_user(
     if is_active_admin(&current) && !is_active_admin(&user) {
         ensure_other_admin(db, &current).await?;
     }
-    if let Some(password) = changes.password {
-        user.password_hash = hash_password(&password)?;
+    if let Some(password_hash) = password_hash {
+        user.password_hash = password_hash;
     }
     if user != current {
         user.updated_at = now();
@@ -322,6 +347,7 @@ pub async fn set_avatar(
 
 /// ユーザーと ID 連携を削除し、削除したユーザーを返す（最後の有効な admin は削除できない）
 pub async fn delete_user(db: &dyn DatabaseAdapter, username: &str) -> Result<UserRecord> {
+    let _admin_guard = ADMIN_CHANGE_LOCK.lock().await;
     let user = find_user(db, username).await?;
     ensure_other_admin(db, &user).await?;
     db.delete_user(&user).await?;
@@ -525,5 +551,48 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    /// 残り 2 人の admin を同時に降格しても、有効な admin が 0 人にはならない
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn test_concurrent_demotions_keep_one_admin() {
+        let db = std::sync::Arc::new(memory_db().await);
+        for name in ["root1", "root2"] {
+            create_user(db.as_ref(), new_user(name, "admin"))
+                .await
+                .unwrap();
+        }
+        let mut tasks = tokio::task::JoinSet::new();
+        for name in ["root1", "root2"] {
+            let db = db.clone();
+            tasks.spawn(async move {
+                update_user(
+                    db.as_ref(),
+                    name,
+                    UserChanges {
+                        role: Some("editor".to_string()),
+                        password: Some("a-new-password-1".to_string()),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .is_ok()
+            });
+        }
+        let mut demoted = 0;
+        while let Some(ok) = tasks.join_next().await {
+            if ok.unwrap() {
+                demoted += 1;
+            }
+        }
+        assert_eq!(demoted, 1);
+        let admins = db
+            .list_users()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|u| u.role == "admin" && !u.disabled)
+            .count();
+        assert_eq!(admins, 1);
     }
 }

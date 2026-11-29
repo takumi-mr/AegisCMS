@@ -146,6 +146,15 @@ pub async fn issue_api_token(db: &dyn DatabaseAdapter, new: NewApiToken) -> Resu
         last_used_at: None,
     };
     db.insert_api_token(&record).await?;
+    // 数えてから入れるまでの間に、同時の発行で上限を超えていたら、今入れたものを取り消す
+    // （どちらも超えたと見たときは両方とも取り消す。上限を超えて残すよりよい）
+    if db.list_api_tokens(&record.username).await?.len() > MAX_TOKENS_PER_USER {
+        db.delete_api_token(&record.username, &record.id).await?;
+        return Err(AegisError::Validation(format!(
+            "At most {} API tokens per user; revoke one first",
+            MAX_TOKENS_PER_USER
+        )));
+    }
     Ok(IssuedApiToken { record, token })
 }
 
