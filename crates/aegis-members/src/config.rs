@@ -515,7 +515,7 @@ interval = \"month\"
         taxed.validate().unwrap();
         let monthly = taxed.purchase.plans[0].clone();
         assert_eq!(taxed.purchase.plan_tax_code(&monthly), "txcd_10000000");
-        let mut saas = monthly.clone();
+        let mut saas = monthly;
         saas.tax_code = "txcd_10103000".to_string();
         assert_eq!(taxed.purchase.plan_tax_code(&saas), "txcd_10103000");
         for bad in ["10000000", "txcd_1000", "txcd_1000000x", "TXCD_10000000"] {
