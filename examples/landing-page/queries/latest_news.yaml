@@ -1,0 +1,7 @@
+# トップページ（LP）の「お知らせ」に出す、最新の記事 3 件（docs/queries.md）。
+# テーマの landing.html が queries.latest_news で読む
+name: latest_news
+from: article
+order_by:
+  - { field: published_at, dir: desc }
+limit: 3

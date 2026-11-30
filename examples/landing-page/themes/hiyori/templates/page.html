@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="site-page-hero">
+  <div class="site-wrap site-narrow">
+    <h1>{{ title }}</h1>
+  </div>
+</header>
+<article class="site-wrap site-narrow site-prose">
+  {{ content_html | safe }}
+  {% if comments %}{% include "comments.html" %}{% endif %}
+</article>
+{% endblock %}

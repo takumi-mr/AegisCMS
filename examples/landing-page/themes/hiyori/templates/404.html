@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="site-wrap site-narrow site-notfound">
+  <p class="site-notfound-code">404</p>
+  <h1>{{ t("theme.hiyori.notfound.title") }}</h1>
+  <p>{{ t("theme.hiyori.notfound.message") }}</p>
+  <a class="site-btn" href="{{ base_path }}/">{{ t("theme.hiyori.notfound.home") }}</a>
+</section>
+{% endblock %}

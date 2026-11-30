@@ -491,7 +491,7 @@ tasks:
       - cargo run -p aegis-server -- -c examples/landing-page/aegis.toml run
 
   demo:lp:seed:
-    desc: 起動中のサンプルの LP にトップページと固定ページを投入 (要 Node.js 18+。何度実行してもよい。-- --force で home.html の内容に置き換え)
+    desc: 起動中のサンプルの LP にトップページ・固定ページ・お知らせを投入 (要 Node.js 18+。何度実行してもよい。-- --force で home.html の内容に置き換え)
     cmds:
       - node examples/landing-page/seed.mjs {{.CLI_ARGS}}
 

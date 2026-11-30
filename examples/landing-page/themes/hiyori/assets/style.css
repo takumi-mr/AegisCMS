@@ -1,0 +1,1741 @@
+/*
+ * Hiyori LP — examples/landing-page のテーマ。
+ * site- はテーマの枠（ヘッダー・フッター・ほかのページ）、lp- は LP の本文（home.html）のクラス。
+ * 公開ページの CSP では style 属性が使えないので、見た目はすべてクラスで付ける。
+ */
+
+/* ---------------------------------------------------------------- トークン */
+:root {
+  --accent: #0f766e;
+  --accent-strong: #115e59;
+  --accent-bright: #14b8a6;
+  --accent-soft: #f0fdfa;
+  --accent-line: #99f6e4;
+  --warm: #fb923c;
+  --warm-soft: #fff7ed;
+  --ink: #0f172a;
+  --ink-2: #334155;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --bg: #ffffff;
+  --bg-alt: #f8fafc;
+  --radius: 18px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 2px 8px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
+  --shadow-accent: 0 10px 24px rgba(15, 118, 110, 0.28);
+  --header-h: 68px;
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "YuGothic", Meiryo, system-ui, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------------------------------------------------------------- 土台 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 12px);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.8;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "palt";
+}
+main {
+  flex: 1;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure,
+blockquote {
+  margin: 0;
+}
+ul,
+ol {
+  padding: 0;
+}
+img,
+svg {
+  max-width: 100%;
+}
+a {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 3px solid var(--accent-bright);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.site-wrap,
+.lp-wrap {
+  width: min(1120px, 100% - 2.5rem);
+  margin-inline: auto;
+}
+.site-narrow,
+.lp-narrow {
+  width: min(780px, 100% - 2.5rem);
+}
+
+/* ---------------------------------------------------------------- ボタン */
+.site-btn,
+.lp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.9rem 1.75rem;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  box-shadow: var(--shadow-accent);
+  transition:
+    transform 0.2s var(--ease),
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.site-btn:hover,
+.lp-btn:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(15, 118, 110, 0.32);
+}
+.lp-btn:not(.lp-btn-ghost)::after {
+  content: "→";
+  transition: transform 0.2s var(--ease);
+}
+.lp-btn:not(.lp-btn-ghost):hover::after {
+  transform: translateX(3px);
+}
+.site-btn-ghost,
+.lp-btn-ghost {
+  background: #fff;
+  color: var(--accent);
+  box-shadow: none;
+}
+.site-btn-ghost:hover,
+.lp-btn-ghost:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: none;
+}
+.site-btn-small {
+  padding: 0.5rem 1.15rem;
+  font-size: 0.9rem;
+  box-shadow: none;
+}
+.site-btn-block,
+.lp-btn-block {
+  width: 100%;
+}
+
+/* ---------------------------------------------------------------- ヘッダー */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  height: var(--header-h);
+  border-bottom: 1px solid var(--line);
+  transition:
+    border-color 0.3s,
+    box-shadow 0.3s;
+}
+/* 背景（すりガラス）は疑似要素に置く。ヘッダー自体に backdrop-filter を付けると、その中の
+   position: fixed のスマホのメニューが、画面ではなくヘッダーを基準に置かれてしまう */
+.site-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: saturate(1.6) blur(12px);
+  -webkit-backdrop-filter: saturate(1.6) blur(12px);
+  transition: opacity 0.3s;
+}
+/* LP では、ファーストビューの上は透明。スクロールすると site.js が is-scrolled を付ける */
+.site-landing .site-header {
+  margin-bottom: calc(var(--header-h) * -1);
+  border-bottom-color: transparent;
+}
+.site-landing .site-header::before {
+  opacity: 0;
+}
+.site-landing .site-header.is-scrolled {
+  border-bottom-color: var(--line);
+}
+.site-landing .site-header.is-scrolled::before {
+  opacity: 1;
+}
+.site-header.is-scrolled {
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+.site-header-inner {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.site-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+}
+.site-logo-mark {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.75rem;
+  font-size: 0.95rem;
+}
+.site-nav a:not(.site-btn) {
+  position: relative;
+  color: var(--ink-2);
+  text-decoration: none;
+  font-weight: 600;
+}
+.site-nav a:not(.site-btn)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s var(--ease);
+}
+.site-nav a:not(.site-btn):hover::after,
+.site-nav a.is-current::after,
+.site-nav a[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+.site-nav a:not(.site-btn):hover,
+.site-nav a.is-current,
+.site-nav a[aria-current="page"] {
+  color: var(--accent);
+}
+
+/* スマホのメニュー（チェックボックスで開閉。JavaScript なしで動く） */
+.site-nav-toggle {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.site-nav-button {
+  display: none;
+  position: relative;
+  z-index: 60;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.site-nav-button-open,
+.site-nav-button-close {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.site-nav-button-close {
+  display: none;
+}
+.site-nav-bars {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 5px;
+}
+.site-nav-bars span {
+  display: block;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink);
+  transition:
+    transform 0.3s var(--ease),
+    opacity 0.2s;
+}
+@media (max-width: 860px) {
+  .site-nav-button {
+    display: block;
+  }
+  .site-nav {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 55;
+    width: min(320px, 85vw);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+    padding: calc(var(--header-h) + 1rem) 1.5rem 2rem;
+    background: #fff;
+    box-shadow: -20px 0 40px rgba(15, 23, 42, 0.12);
+    transform: translateX(105%);
+    visibility: hidden;
+    transition:
+      transform 0.35s var(--ease),
+      visibility 0s 0.35s;
+  }
+  .site-nav a:not(.site-btn) {
+    padding: 0.85rem 0.25rem;
+    border-bottom: 1px solid var(--line);
+    font-size: 1.05rem;
+  }
+  .site-nav a:not(.site-btn)::after {
+    display: none;
+  }
+  .site-nav .site-btn {
+    margin-top: 1.25rem;
+    padding: 0.85rem 1rem;
+  }
+  .site-nav-toggle:checked ~ .site-header .site-nav {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.35s var(--ease);
+  }
+  .site-nav-toggle:checked ~ .site-header .site-nav-bars span:nth-child(1) {
+    transform: translateY(7px) rotate(45deg);
+  }
+  .site-nav-toggle:checked ~ .site-header .site-nav-bars span:nth-child(2) {
+    opacity: 0;
+  }
+  .site-nav-toggle:checked ~ .site-header .site-nav-bars span:nth-child(3) {
+    transform: translateY(-7px) rotate(-45deg);
+  }
+  .site-nav-toggle:checked ~ .site-header .site-nav-button-open {
+    display: none;
+  }
+  .site-nav-toggle:checked ~ .site-header .site-nav-button-close {
+    display: block;
+  }
+  /* 開いている間は、後ろを暗くする */
+  .site-nav-toggle:checked ~ main::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: rgba(15, 23, 42, 0.35);
+  }
+  .site-nav-toggle:focus-visible ~ .site-header .site-nav-button {
+    outline: 3px solid var(--accent-bright);
+  }
+}
+
+/* ---------------------------------------------------------------- フッター */
+.site-footer {
+  margin-top: auto;
+  background: var(--ink);
+  color: #cbd5e1;
+  padding-block: 3.5rem 2rem;
+  font-size: 0.92rem;
+}
+.site-footer a {
+  color: #cbd5e1;
+  text-decoration: none;
+}
+.site-footer a:hover {
+  color: #fff;
+}
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 2rem;
+}
+.site-logo-light,
+.site-footer .site-logo-light {
+  color: #fff;
+}
+.site-footer-brand p {
+  margin-top: 0.75rem;
+  color: #94a3b8;
+}
+.site-footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.site-footer-heading {
+  color: #fff;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+.site-footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+.site-footer-bottom p {
+  display: flex;
+  gap: 1rem;
+}
+@media (max-width: 720px) {
+  .site-footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .site-footer-brand {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ページの先頭へ */
+.site-to-top {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition:
+    opacity 0.3s,
+    transform 0.3s var(--ease);
+}
+.site-to-top svg {
+  width: 22px;
+  height: 22px;
+}
+.site-to-top.is-visible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+@media (max-width: 860px) {
+  .site-landing .site-to-top {
+    bottom: 5.5rem;
+  }
+}
+
+/* スマホで画面の下に固定する申し込みボタン（LP だけ） */
+.site-sticky-cta {
+  display: none;
+}
+@media (max-width: 860px) {
+  .site-sticky-cta {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-top: 1px solid var(--line);
+    transition: transform 0.3s var(--ease);
+  }
+  .site-sticky-cta.is-hidden {
+    transform: translateY(110%);
+  }
+  .site-landing .site-footer {
+    padding-bottom: 6rem;
+  }
+}
+
+/* ---------------------------------------------------------------- ほかのページ */
+.site-page-hero {
+  padding-block: 4rem 3rem;
+  margin-bottom: 3rem;
+  background:
+    radial-gradient(600px 200px at 85% 0%, rgba(20, 184, 166, 0.14), transparent 70%),
+    linear-gradient(180deg, var(--accent-soft), #fff);
+  border-bottom: 1px solid var(--line);
+}
+.site-page-hero h1 {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.35;
+  font-weight: 800;
+}
+.site-page-kicker {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.85rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.site-page-date,
+.site-page-lead {
+  display: block;
+  margin-top: 0.75rem;
+  color: var(--muted);
+}
+.site-prose {
+  padding-bottom: 5rem;
+  color: var(--ink-2);
+}
+.site-prose > * + * {
+  margin-top: 1.25rem;
+}
+.site-prose h2 {
+  margin-top: 2.5rem;
+  padding-left: 0.85rem;
+  border-left: 4px solid var(--accent);
+  font-size: 1.4rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.site-prose h3 {
+  margin-top: 2rem;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+.site-prose ul,
+.site-prose ol {
+  padding-left: 1.4rem;
+}
+.site-prose li + li {
+  margin-top: 0.35rem;
+}
+.site-prose a {
+  text-underline-offset: 3px;
+}
+.site-back {
+  margin-top: 3rem;
+}
+.site-back a {
+  font-weight: 700;
+  text-decoration: none;
+}
+.site-pagination {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block: 2rem 5rem;
+  color: var(--muted);
+}
+.site-news-list {
+  margin-bottom: 5rem;
+}
+.site-notfound {
+  padding-block: 6rem;
+  text-align: center;
+}
+.site-notfound-code {
+  font-size: clamp(4rem, 14vw, 7rem);
+  font-weight: 900;
+  line-height: 1;
+  background: linear-gradient(135deg, var(--accent-bright), var(--accent-strong));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.site-notfound h1 {
+  margin-top: 1rem;
+  font-size: 1.6rem;
+}
+.site-notfound p {
+  margin-block: 0.75rem 2rem;
+  color: var(--muted);
+}
+
+/* お問い合わせのページ */
+.site-contact-page {
+  padding-bottom: 5rem;
+}
+.site-sent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 3rem 1.5rem;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  text-align: center;
+}
+.site-sent svg {
+  width: 56px;
+  height: 56px;
+}
+.site-notice {
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+/* ---------------------------------------------------------------- お問い合わせフォーム（組み込みの部品） */
+.site-form-card .aegis-contact-form,
+.lp-contact + .aegis-contact .aegis-contact-form {
+  max-width: none;
+  margin: 0;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  gap: 1.25rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: var(--shadow-md);
+}
+.aegis-contact-description {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.aegis-contact-field label {
+  font-size: 0.92rem;
+}
+.aegis-contact-field :is(input:not([type="checkbox"]), textarea, select) {
+  background: var(--bg-alt) !important;
+  border: 1.5px solid var(--line) !important;
+  border-radius: 12px !important;
+  padding: 0.8rem 0.95rem !important;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    background 0.2s;
+}
+.aegis-contact-field :is(input, textarea, select):focus {
+  outline: none;
+  background: #fff !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.18);
+}
+.aegis-contact-checkbox input {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--accent);
+}
+.aegis-contact-submit {
+  align-self: stretch;
+  margin-top: 0.5rem;
+  padding: 1rem 2rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: 1.05rem;
+  cursor: pointer;
+  box-shadow: var(--shadow-accent);
+  transition:
+    background 0.2s,
+    transform 0.2s var(--ease);
+}
+.aegis-contact-submit:hover {
+  background: var(--accent-strong);
+  transform: translateY(-2px);
+}
+
+/* ================================================================= LP の本文 */
+
+/* セクション共通 */
+.lp-section {
+  position: relative;
+  padding-block: clamp(4rem, 9vw, 7rem);
+}
+.lp-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.lp-kicker::before,
+.lp-kicker::after {
+  content: "";
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.5;
+}
+.lp-title {
+  margin-top: 0.5rem;
+  text-align: center;
+  font-size: clamp(1.6rem, 3.6vw, 2.4rem);
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+}
+.lp-subtitle {
+  margin-top: 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+.lp-fineprint {
+  margin-top: 1.5rem;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+.lp-cards {
+  list-style: none;
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 3rem;
+}
+.lp-cards-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.lp-cards-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+.lp-card {
+  position: relative;
+  padding: 1.75rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 0.3s var(--ease),
+    box-shadow 0.3s;
+}
+.lp-card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-md);
+}
+.lp-card h3 {
+  font-size: 1.08rem;
+  line-height: 1.5;
+}
+.lp-card p {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+.lp-checks {
+  list-style: none;
+}
+.lp-checks li {
+  position: relative;
+  padding-left: 1.85rem;
+  margin-top: 0.6rem;
+  font-size: 0.95rem;
+}
+.lp-checks li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.3em;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 70% no-repeat,
+    var(--accent);
+}
+@media (max-width: 960px) {
+  .lp-cards-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .lp-cards-3,
+  .lp-cards-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------- ファーストビュー */
+.lp-hero {
+  position: relative;
+  overflow: hidden;
+  padding-top: var(--header-h);
+  background: linear-gradient(170deg, #ecfdf8 0%, #ffffff 50%, #fff8f1 100%);
+}
+.lp-hero-bg span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.55;
+  animation: lp-float 14s ease-in-out infinite alternate;
+}
+.lp-hero-bg span:first-child {
+  width: 420px;
+  height: 420px;
+  top: -120px;
+  right: -80px;
+  background: #99f6e4;
+}
+.lp-hero-bg span:last-child {
+  width: 360px;
+  height: 360px;
+  bottom: -160px;
+  left: -120px;
+  background: #fed7aa;
+  animation-delay: -7s;
+}
+.lp-hero-inner {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: 3rem;
+  padding-block: clamp(3rem, 8vw, 6rem) clamp(3.5rem, 8vw, 6rem);
+}
+.lp-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 1rem 0.3rem 0.35rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--accent-line);
+  box-shadow: var(--shadow-sm);
+  color: var(--accent-strong);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.lp-eyebrow span {
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--warm);
+  color: #fff;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+}
+.lp-hero h1 {
+  margin-top: 1.5rem;
+  font-size: clamp(2.2rem, 5.2vw, 3.6rem);
+  font-weight: 900;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+/* 語の途中で折り返さない（日本語は文字のあいだで折り返すため、まとまりごとに span で囲む） */
+.lp-hero h1 > span {
+  display: inline-block;
+}
+.lp-marker {
+  position: relative;
+  color: var(--accent);
+  z-index: 0;
+}
+.lp-marker::after {
+  content: "";
+  position: absolute;
+  left: -0.1em;
+  right: -0.1em;
+  bottom: 0.08em;
+  height: 0.32em;
+  z-index: -1;
+  border-radius: 4px;
+  background: #fde68a;
+  transform-origin: left;
+  animation: lp-marker 0.9s 0.5s var(--ease) both;
+}
+.lp-lead {
+  margin-top: 1.5rem;
+  max-width: 36em;
+  color: var(--ink-2);
+  font-size: 1.05rem;
+}
+.lp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  margin-top: 2.25rem;
+}
+.lp-hero-points {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.lp-hero-points li::before {
+  content: "✓ ";
+  color: var(--accent);
+  font-weight: 800;
+}
+.lp-hero-visual {
+  position: relative;
+}
+.lp-mock {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 30px 50px rgba(15, 23, 42, 0.14));
+  animation: lp-bob 6s ease-in-out infinite;
+}
+.lp-mock-slot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lp-pop 0.5s var(--ease) both;
+}
+.lp-mock-slot-1 {
+  animation-delay: 0.6s;
+}
+.lp-mock-slot-2 {
+  animation-delay: 0.9s;
+}
+.lp-mock-slot-3 {
+  animation-delay: 1.2s;
+}
+.lp-mock-slot-4 {
+  animation-delay: 1.5s;
+}
+.lp-mock-toast {
+  animation: lp-toast 0.7s 1.9s var(--ease) both;
+}
+@media (max-width: 900px) {
+  .lp-hero-inner {
+    grid-template-columns: 1fr;
+    gap: 2.5rem;
+  }
+  .lp-hero-visual {
+    max-width: 520px;
+    margin-inline: auto;
+  }
+}
+@media (max-width: 480px) {
+  .lp-actions .lp-btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---------------------------------------------------------------- 導入店舗（流れるロゴ） */
+.lp-logos {
+  padding: 2.5rem 1.25rem;
+  border-block: 1px solid var(--line);
+  background: #fff;
+  text-align: center;
+}
+.lp-logos-lead {
+  color: var(--ink-2);
+  font-size: 0.95rem;
+}
+.lp-logos-lead strong {
+  color: var(--accent);
+}
+.lp-marquee {
+  display: flex;
+  overflow: hidden;
+  margin-top: 1.5rem;
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+.lp-marquee-track {
+  list-style: none;
+  display: flex;
+  flex: none;
+  gap: 3rem;
+  padding-right: 3rem;
+  animation: lp-marquee 32s linear infinite;
+}
+.lp-marquee-track li {
+  flex: none;
+  color: #94a3b8;
+  font-weight: 800;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.lp-marquee:hover .lp-marquee-track {
+  animation-play-state: paused;
+}
+
+/* ---------------------------------------------------------------- 数字 */
+.lp-stats-band {
+  padding-block: 3.5rem;
+  background: var(--accent);
+  background-image:
+    radial-gradient(500px 200px at 10% 0%, rgba(94, 234, 212, 0.35), transparent 70%),
+    radial-gradient(500px 200px at 90% 100%, rgba(253, 186, 116, 0.25), transparent 70%);
+  color: #fff;
+}
+.lp-stats {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1.5rem;
+  text-align: center;
+}
+.lp-stats li {
+  display: flex;
+  flex-direction: column;
+}
+.lp-stat-num {
+  font-size: clamp(2.2rem, 5vw, 3.2rem);
+  font-weight: 900;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.lp-stat-num small {
+  margin-left: 0.15em;
+  font-size: 0.42em;
+  font-weight: 700;
+}
+.lp-stat-label {
+  color: #ccfbf1;
+  font-size: 0.9rem;
+}
+.lp-stats-band .lp-fineprint {
+  color: #99f6e4;
+}
+@media (max-width: 760px) {
+  .lp-stats {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 2rem;
+  }
+}
+
+/* ---------------------------------------------------------------- お悩み */
+.lp-problems {
+  background: var(--bg-alt);
+}
+.lp-problem {
+  padding-top: 2.25rem;
+  text-align: center;
+}
+.lp-problem-emoji {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 1rem;
+  border-radius: 50%;
+  background: var(--warm-soft);
+  font-size: 1.8rem;
+}
+.lp-arrow {
+  margin-top: 2.5rem;
+  text-align: center;
+  color: var(--accent);
+  font-size: 2rem;
+  font-weight: 900;
+  line-height: 1;
+  animation: lp-nudge 1.6s ease-in-out infinite;
+}
+.lp-solution {
+  margin: 1.25rem auto 0;
+  max-width: 40em;
+  padding: 1.5rem 2rem;
+  border-radius: var(--radius);
+  background: #fff;
+  border: 2px solid var(--accent);
+  text-align: center;
+  font-size: clamp(1.05rem, 2.4vw, 1.3rem);
+  font-weight: 700;
+}
+.lp-solution strong {
+  color: var(--accent);
+  background: linear-gradient(transparent 62%, #fde68a 62%);
+}
+
+/* ---------------------------------------------------------------- 機能 */
+.lp-feature-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: clamp(2rem, 6vw, 5rem);
+  margin-top: 4rem;
+}
+.lp-feature-row-reverse .lp-feature-text {
+  order: 2;
+}
+.lp-feature-num {
+  color: var(--accent-line);
+  font-size: 3.5rem;
+  font-weight: 900;
+  line-height: 1;
+  -webkit-text-stroke: 1.5px var(--accent);
+}
+.lp-feature-text h3 {
+  margin-top: 0.75rem;
+  font-size: clamp(1.35rem, 2.8vw, 1.75rem);
+  line-height: 1.45;
+}
+.lp-feature-text > p:not(.lp-feature-num) {
+  margin-top: 1rem;
+  color: var(--ink-2);
+}
+.lp-feature-text .lp-checks {
+  margin-top: 1.25rem;
+}
+.lp-feature-visual {
+  padding: 2rem;
+  border-radius: 28px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--warm-soft));
+}
+.lp-feature-visual svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.lp-features .lp-cards-4 {
+  margin-top: 4.5rem;
+}
+.lp-icon {
+  width: 48px;
+  height: 48px;
+  padding: 11px;
+  margin-bottom: 1rem;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 860px) {
+  .lp-feature-row {
+    grid-template-columns: 1fr;
+    margin-top: 3rem;
+  }
+  .lp-feature-row-reverse .lp-feature-text {
+    order: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- 比較表 */
+.lp-compare {
+  background: var(--bg-alt);
+}
+.lp-table-wrap {
+  margin-top: 2.5rem;
+  overflow-x: auto;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+.lp-table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 0.95rem;
+}
+.lp-table th,
+.lp-table td {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.lp-table thead th {
+  background: #f1f5f9;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.lp-table tbody th {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lp-table td {
+  color: var(--muted);
+}
+.lp-table .lp-table-us {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+.lp-table thead .lp-table-us {
+  background: var(--accent);
+  color: #fff;
+}
+.lp-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+@media (max-width: 560px) {
+  .lp-table {
+    min-width: 0;
+    font-size: 0.85rem;
+  }
+  .lp-table th,
+  .lp-table td {
+    padding: 0.8rem 0.6rem;
+  }
+}
+
+/* ---------------------------------------------------------------- ステップ */
+.lp-steplist {
+  list-style: none;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem;
+  margin-top: 3.5rem;
+}
+.lp-steplist::before {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  left: 16%;
+  right: 16%;
+  border-top: 2px dashed var(--accent-line);
+}
+.lp-steplist li {
+  position: relative;
+  text-align: center;
+}
+.lp-step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: 1.25rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 900;
+  font-size: 1.35rem;
+  box-shadow:
+    0 0 0 8px #fff,
+    var(--shadow-accent);
+}
+.lp-steplist h3 {
+  font-size: 1.1rem;
+}
+.lp-steplist p {
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+@media (max-width: 760px) {
+  .lp-steplist {
+    grid-template-columns: 1fr;
+    text-align: left;
+  }
+  .lp-steplist::before {
+    top: 1rem;
+    bottom: 1rem;
+    left: 1.75rem;
+    right: auto;
+    border-top: 0;
+    border-left: 2px dashed var(--accent-line);
+  }
+  .lp-steplist li {
+    padding-left: 5rem;
+    text-align: left;
+  }
+  .lp-step-num {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- お客さまの声 */
+.lp-voices {
+  background:
+    radial-gradient(700px 300px at 50% 0%, rgba(253, 186, 116, 0.18), transparent 70%),
+    #fff;
+}
+.lp-voice {
+  display: flex;
+  flex-direction: column;
+}
+.lp-voice .lp-stars {
+  margin: 0;
+  color: #f59e0b;
+  letter-spacing: 0.1em;
+}
+.lp-voice .lp-stars span {
+  color: #e2e8f0;
+}
+.lp-voice blockquote {
+  flex: 1;
+  margin-top: 0.75rem;
+}
+.lp-voice blockquote p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.98rem;
+}
+.lp-voice figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.lp-voice figcaption > span:last-child {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.5;
+  font-size: 0.92rem;
+}
+.lp-voice small {
+  color: var(--muted);
+}
+.lp-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+}
+.lp-avatar-1 {
+  background: linear-gradient(135deg, #14b8a6, #0f766e);
+}
+.lp-avatar-2 {
+  background: linear-gradient(135deg, #fdba74, #ea580c);
+}
+.lp-avatar-3 {
+  background: linear-gradient(135deg, #a5b4fc, #4f46e5);
+}
+
+/* ---------------------------------------------------------------- 料金 */
+.lp-pricing {
+  background: var(--bg-alt);
+}
+.lp-billing {
+  display: flex;
+  width: fit-content;
+  margin: 2rem auto 0;
+  padding: 0.3rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.lp-billing[hidden] {
+  display: none;
+}
+.lp-billing button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.35rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.lp-billing button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+.lp-billing button span {
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--warm-soft);
+  color: #c2410c;
+  font-size: 0.72rem;
+}
+.lp-plans {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: stretch;
+  gap: 1.5rem;
+  margin-top: 3rem;
+}
+.lp-plan {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 2.25rem 1.85rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  box-shadow: var(--shadow-sm);
+}
+.lp-plan-featured {
+  border: 2px solid var(--accent);
+  box-shadow: 0 24px 48px rgba(15, 118, 110, 0.18);
+  transform: translateY(-12px);
+}
+.lp-plan-featured.is-revealed,
+.lp-plan-featured:not([data-reveal]) {
+  transform: translateY(-12px);
+}
+.lp-badge {
+  position: absolute;
+  top: -0.95rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.2rem 1.1rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fb923c, #f97316);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(249, 115, 22, 0.3);
+}
+.lp-plan h3 {
+  font-size: 1.2rem;
+}
+.lp-plan-desc {
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.lp-price {
+  margin-top: 1.25rem;
+  font-size: 2.8rem;
+  font-weight: 900;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.lp-price small {
+  margin-left: 0.3rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.lp-price span {
+  display: inline-block;
+}
+.lp-price span.is-changing {
+  animation: lp-flip 0.35s var(--ease);
+}
+.lp-price-note {
+  min-height: 1.6em;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.lp-plan .lp-checks {
+  flex: 1;
+  margin-block: 1.5rem 2rem;
+}
+@media (max-width: 900px) {
+  .lp-plans {
+    grid-template-columns: 1fr;
+    max-width: 460px;
+    margin-inline: auto;
+    gap: 2rem;
+  }
+  .lp-plan-featured,
+  .lp-plan-featured.is-revealed {
+    transform: none;
+  }
+}
+
+/* ---------------------------------------------------------------- よくある質問 */
+.lp-faq-list {
+  margin-top: 2.5rem;
+}
+.lp-faq details {
+  margin-top: 0.85rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.lp-faq details[open] {
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow-md);
+}
+.lp-faq summary {
+  position: relative;
+  display: flex;
+  gap: 0.85rem;
+  padding: 1.2rem 3.5rem 1.2rem 1.4rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.lp-faq summary::-webkit-details-marker {
+  display: none;
+}
+.lp-faq summary::before {
+  content: "Q";
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.lp-faq summary::after {
+  content: "";
+  position: absolute;
+  right: 1.5rem;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -7px;
+  border-right: 2.5px solid var(--accent);
+  border-bottom: 2.5px solid var(--accent);
+  transform: rotate(45deg);
+  transition: transform 0.3s var(--ease);
+}
+.lp-faq details[open] summary::after {
+  transform: translateY(4px) rotate(-135deg);
+}
+.lp-faq details p {
+  padding: 0 1.4rem 1.35rem 4.05rem;
+  color: var(--ink-2);
+}
+.lp-faq details[open] p {
+  animation: lp-fade-down 0.35s var(--ease);
+}
+
+/* ---------------------------------------------------------------- 申し込み（セクションの直後に、お問い合わせフォームのブロックが来る） */
+.lp-contact {
+  padding-bottom: 2.5rem;
+  background:
+    radial-gradient(700px 300px at 15% 10%, rgba(94, 234, 212, 0.35), transparent 70%),
+    radial-gradient(600px 300px at 90% 90%, rgba(253, 186, 116, 0.3), transparent 70%),
+    var(--accent-soft);
+}
+.lp-contact-copy {
+  max-width: 640px;
+  margin-inline: auto;
+  text-align: center;
+}
+.lp-contact-copy > p:not(.lp-kicker) {
+  margin-top: 1rem;
+  color: var(--ink-2);
+}
+.lp-contact-copy .lp-checks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1.5rem;
+  margin-top: 1rem;
+}
+.lp-contact + .aegis-contact {
+  padding: 0 1.25rem clamp(4rem, 9vw, 6rem);
+  background:
+    radial-gradient(600px 300px at 90% 60%, rgba(253, 186, 116, 0.3), transparent 70%),
+    var(--accent-soft);
+}
+.lp-contact + .aegis-contact .aegis-contact-form {
+  max-width: 640px;
+  margin-inline: auto;
+}
+
+/* ---------------------------------------------------------------- お知らせ */
+.lp-news {
+  padding-block: 4.5rem;
+  background: #fff;
+}
+.lp-news-inner {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 2.5rem;
+}
+.lp-news-head .lp-kicker,
+.lp-news-head .lp-title {
+  justify-content: flex-start;
+  text-align: left;
+}
+.lp-news-head .lp-kicker::after {
+  display: none;
+}
+.lp-news-more {
+  display: inline-block;
+  margin-top: 1rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.lp-news-list {
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.lp-news-list a {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5rem;
+  padding: 1.2rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    padding 0.2s var(--ease);
+}
+.lp-news-list a:hover {
+  padding-left: 1rem;
+  background: var(--accent-soft);
+}
+.lp-news-list time {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.lp-news-list a > span {
+  display: flex;
+  flex-direction: column;
+}
+.lp-news-list small {
+  color: var(--muted);
+}
+.lp-news-empty {
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .lp-news-inner {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+  .lp-news-list a {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+}
+
+/* ---------------------------------------------------------------- スクロールで現れる（site.js が is-ready / is-revealed を付ける） */
+.is-ready [data-reveal] {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.7s var(--ease),
+    transform 0.7s var(--ease);
+  transition-delay: var(--reveal-delay, 0s);
+}
+.is-ready [data-reveal].is-revealed {
+  opacity: 1;
+  transform: none;
+}
+.is-ready .lp-plan-featured[data-reveal].is-revealed {
+  transform: translateY(-12px);
+}
+@media (max-width: 900px) {
+  .is-ready .lp-plan-featured[data-reveal].is-revealed {
+    transform: none;
+  }
+}
+.lp-reveal-d1 {
+  --reveal-delay: 0.1s;
+}
+.lp-reveal-d2 {
+  --reveal-delay: 0.2s;
+}
+.lp-reveal-d3 {
+  --reveal-delay: 0.3s;
+}
+
+/* ---------------------------------------------------------------- アニメーション */
+@keyframes lp-float {
+  to {
+    transform: translate(40px, 30px) scale(1.08);
+  }
+}
+@keyframes lp-bob {
+  50% {
+    transform: translateY(-10px);
+  }
+}
+@keyframes lp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes lp-toast {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@keyframes lp-marker {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes lp-marquee {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes lp-nudge {
+  50% {
+    transform: translateY(6px);
+  }
+}
+@keyframes lp-flip {
+  from {
+    opacity: 0;
+    transform: translateY(-0.4em);
+  }
+}
+@keyframes lp-fade-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* 動きを減らす設定のときは、アニメーションと滑らかなスクロールを止める */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .lp-marquee-track {
+    animation: none !important;
+  }
+  .lp-marquee {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .lp-marquee-track[aria-hidden="true"] {
+    display: none;
+  }
+  .lp-marquee-track {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem 2rem;
+    padding: 0;
+  }
+}

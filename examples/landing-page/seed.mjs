@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// サンプルの LP「ひより予約」のページを API で投入する。
-// トップページ（固定ページ home。レイアウトは「ブランク LP」）は home.html から作る。
+// サンプルの LP「ひより予約」のページとお知らせを API で投入する。
+// トップページ（固定ページ home。レイアウトは "landing" で、テーマ hiyori の landing.html）は home.html から作る。
 // 既にある slug はスキップするので、何度実行してもよい。--force で home を home.html の内容に戻す。
 // 依存パッケージは不要（Node.js 18 以上）。
 //
@@ -46,7 +46,7 @@ function homeBlocks(html) {
 }
 
 // ---------------------------------------------------------------------------
-// ほかの固定ページ（同梱の default テーマで表示する）
+// ほかの固定ページ（テーマの page.html で表示する）
 // ---------------------------------------------------------------------------
 
 const pages = [
@@ -82,6 +82,40 @@ const pages = [
 ## お問い合わせ
 
 個人情報の開示・訂正・削除のご依頼は、お問い合わせフォームからご連絡ください。`,
+  },
+];
+
+// お知らせ（記事）。LP の「お知らせ」に最新の 3 件が出る（queries/latest_news.yaml）。
+// 一覧は新しい順なので、先頭に出したいものを最後に作る
+const news = [
+  {
+    slug: 'maintenance-december',
+    title: '12 月のメンテナンスのお知らせ',
+    excerpt: 'サービスの安定のため、深夜に 30 分ほどのメンテナンスを行います。',
+    body: `サービスの安定のため、次の日時にメンテナンスを行います。この間は、予約ページと管理画面が使えません。
+
+- 日時: 12 月 10 日（水）2:00〜2:30
+- 対象: すべてのプラン
+
+メンテナンスの前後に入った予約は、そのまま残ります。`,
+  },
+  {
+    slug: 'analytics-csv',
+    title: '来店の分析を CSV で書き出せるようになりました',
+    excerpt: 'プロプランで、曜日・時間帯ごとの予約数を CSV で書き出せます。',
+    body: `プロプランの「来店の分析」で、曜日・時間帯ごとの予約数とリピート率を CSV ファイルで書き出せるようになりました。
+
+Excel や Google スプレッドシートで開いて、月ごとの比較などにお使いください。`,
+  },
+  {
+    slug: 'line-booking',
+    title: 'LINE からの予約に対応しました',
+    excerpt: 'お店の LINE 公式アカウントから、そのまま予約できるようになりました。',
+    body: `お店の LINE 公式アカウントのメニューから、そのまま予約できるようになりました。前日のリマインドも LINE で届きます。
+
+## 設定のしかた
+
+管理画面の「連携」から LINE 公式アカウントをつなぎ、リッチメニューに予約ページのリンクを置くだけです。`,
   },
 ];
 
@@ -125,15 +159,15 @@ async function api(method, path, body) {
   return { status: res.status, data };
 }
 
-async function find(slug) {
-  const { status, data } = await api('GET', `/api/v1/contents/page/${encodeURIComponent(slug)}`);
+async function find(type, slug) {
+  const { status, data } = await api('GET', `/api/v1/contents/${type}/${encodeURIComponent(slug)}`);
   return status === 200 ? data : null;
 }
 
 // 固定ページを作る。既にあれば、replace のときだけ内容を置き換える
 async function putPage({ slug, title, blocks, layout }, replace = false) {
   const body = { title, slug, status: 'published', blocks, fields: { layout: layout ?? null } };
-  const existing = await find(slug);
+  const existing = await find('page', slug);
   if (existing && !replace) {
     console.log(`  skip   page/${slug}（作成済み。置き換えるときは --force）`);
     return;
@@ -146,6 +180,19 @@ async function putPage({ slug, title, blocks, layout }, replace = false) {
     throw new Error(`page/${slug} を保存できませんでした (${status}): ${JSON.stringify(data)}`);
   }
   console.log(`  ${existing ? 'update' : 'create'} page/${slug}`);
+}
+
+async function createArticle({ slug, title, excerpt, body }) {
+  if (await find('article', slug)) {
+    console.log(`  skip   article/${slug}（作成済み）`);
+    return;
+  }
+  const payload = { title, slug, status: 'published', blocks: toBlocks(body), fields: { excerpt } };
+  const { status, data } = await api('POST', '/api/v1/contents/article', payload);
+  if (status !== 200 && status !== 201) {
+    throw new Error(`article/${slug} を作成できませんでした (${status}): ${JSON.stringify(data)}`);
+  }
+  console.log(`  create article/${slug}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -164,13 +211,20 @@ async function main() {
   token = (await login.json()).id;
   console.log(`${BASE} に ${USER} でログインしました`);
 
-  console.log('トップページ（ブランク LP）');
+  console.log('トップページ（レイアウト landing）');
   const html = await readFile(join(here, 'home.html'), 'utf8');
-  await putPage({ slug: 'home', title: 'ひより予約', blocks: homeBlocks(html), layout: 'blank' }, FORCE);
+  await putPage({ slug: 'home', title: 'ひより予約', blocks: homeBlocks(html), layout: 'landing' }, FORCE);
 
   console.log('固定ページ');
   for (const p of pages) {
     await putPage({ slug: p.slug, title: p.title, blocks: toBlocks(p.body) });
+  }
+
+  console.log('お知らせ');
+  for (const [i, n] of news.entries()) {
+    // 公開日時が同じ秒だと、新しい順に並べたときの順序が決まらないので、1 秒ずつあけて作る
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 1100));
+    await createArticle(n);
   }
 
   console.log(`\n完了: ${BASE}/ を開いてください（管理画面は ${BASE}/admin/）`);

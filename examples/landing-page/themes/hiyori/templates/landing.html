@@ -1,0 +1,43 @@
+{#
+  LP のレイアウト。固定ページの layout が "landing" のときに使う（docs/theme_authoring_guide.md の 3.1）。
+  本文（content_html）はセクションごとのカスタム HTML ブロックで、幅の制限なしにそのまま並べる。
+  本文の後に、最新のお知らせ（queries/latest_news.yaml）と、スマホで画面の下に固定する申し込みボタンを置く。
+#}
+{% extends "base.html" %}
+
+{% block title %}{% if slug == "home" or not title or title == site_title %}{{ site_title }} | {{ t("theme.hiyori.footer.tagline") }}{% else %}{{ title }} | {{ site_title }}{% endif %}{% endblock %}
+
+{% block body_class %}site-landing{% endblock %}
+
+{% block content %}
+{{ content_html | safe }}
+
+<section class="lp-section lp-news" id="news" aria-labelledby="lp-news-title">
+  <div class="lp-wrap lp-news-inner">
+    <div class="lp-news-head">
+      <p class="lp-kicker">News</p>
+      <h2 class="lp-title" id="lp-news-title">{{ t("theme.hiyori.news.title") }}</h2>
+      <a class="lp-news-more" href="{{ articles_url }}">{{ t("theme.hiyori.news.more") }} →</a>
+    </div>
+    {% if queries.latest_news %}
+    <ul class="lp-news-list">
+      {% for item in queries.latest_news %}
+      <li>
+        <a href="{{ articles_url }}/{{ item.slug }}">
+          {% if item.published_at %}<time datetime="{{ item.published_at }}">{{ item.published_at | date_short }}</time>{% endif %}
+          <span>{{ item.title }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="lp-news-empty">{{ t("theme.hiyori.news.empty") }}</p>
+    {% endif %}
+  </div>
+</section>
+
+{# スマホで、画面の下に固定する申し込みボタン。申し込みのセクションが見えている間は site.js が隠す #}
+<div class="site-sticky-cta" data-sticky-cta>
+  <a class="site-btn site-btn-block" href="{{ base_path }}/#contact">{{ t("theme.hiyori.cta.long") }}</a>
+</div>
+{% endblock %}
