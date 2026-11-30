@@ -44,9 +44,19 @@ tokio::task_local! {
     static COLLECTOR: Arc<Collector>;
 }
 
-/// CSP の `script-src` に書く、インラインのスクリプトのハッシュ（`'sha256-<base64>'` の中身。引用符なし）
+/// CSP の `script-src` に書く、インラインのスクリプトのハッシュ（`'sha256-<base64>'` の中身。引用符なし）。
+/// `style-src` の `<style>` のハッシュもこれで作る。
+///
+/// ブラウザは HTML を読むときに改行を LF にそろえ（CRLF と単独の CR を LF に。HTML の仕様の
+/// 「入力ストリームの前処理」）、そろえた後の本文のハッシュを比べる。CRLF のまま計算すると一致せず、
+/// 止められてしまう（Windows の Git が CRLF で取り出した設定ファイルの `custom_css`、ブラウザの
+/// フォームから保存した CSS など）。なので、ここでも同じようにそろえてから計算する
 pub fn script_hash(body: &str) -> String {
-    let digest = Sha256::digest(body.as_bytes());
+    let digest = if body.contains('\r') {
+        Sha256::digest(body.replace("\r\n", "\n").replace('\r', "\n").as_bytes())
+    } else {
+        Sha256::digest(body.as_bytes())
+    };
     format!(
         "sha256-{}",
         base64::engine::general_purpose::STANDARD.encode(digest)
@@ -596,6 +606,15 @@ mod tests {
             script_hash("alert(1)"),
             "sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI="
         );
+    }
+
+    /// ブラウザは CRLF・単独の CR を LF にそろえてから比べるので、ハッシュも LF の本文のものにする
+    #[test]
+    fn the_hash_matches_the_body_with_newlines_as_the_browser_reads_it() {
+        let lf = script_hash("a {\n  color: red;\n}\n");
+        assert_eq!(script_hash("a {\r\n  color: red;\r\n}\r\n"), lf);
+        assert_eq!(script_hash("a {\r  color: red;\r}\r"), lf);
+        assert_ne!(script_hash("a { color: red; }"), lf);
     }
 
     #[tokio::test]
