@@ -186,7 +186,7 @@ Both already include `base_path`, so do not put `{{ base_path }}` in front of th
 
 For the shop templates (`products.html` onward), even if the theme has none, the built-in templates are rendered inside the theme's `base.html` ([5. Shop pages](#5-shop-pages)). `blank.html` and the forum templates also have built-in versions, and placing a file with the same name in the theme replaces them.
 
-A static page's layout is chosen in Admin Studio's editor ("Theme default" / "Blank LP") and saved in the `layout` field of the `page` schema. The contents of a Blank LP can be written freely in a "Custom HTML" block (`core/html`). This block's HTML is output as is without escaping (only the `[security]` link and image attribute additions apply, and `<script>` remains too).
+A static page's layout is chosen in Admin Studio's editor ("Theme default" / "Blank LP") and saved in the `layout` field of the `page` schema. The contents of a Blank LP can be written freely in a "Custom HTML" block (`core/html`). This block's HTML is output as is without escaping (only the `[security]` link and image attribute additions apply, and `<script>` remains too). A working example of a landing page built this way (with `front_page = "page:home"`, the CSS in `[theme].custom_css` and a sign-up form) is [`examples/landing-page/`](../examples/landing-page).
 
 ### 3.2 Variables
 

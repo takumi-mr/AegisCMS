@@ -46,7 +46,7 @@ docker exec -it aegiscms aegis-server user add admin --role admin
 task dev
 ```
 
-- **サンプルサイトで試す**: EC の [`examples/coffee-shop/`](examples/coffee-shop)（`task demo:shop`）か、掲示板の [`examples/hiking-forum/`](examples/hiking-forum)（`task demo:forum`）。
+- **サンプルサイトで試す**: EC の [`examples/coffee-shop/`](examples/coffee-shop)（`task demo:shop`）か、掲示板の [`examples/hiking-forum/`](examples/hiking-forum)（`task demo:forum`）、ランディングページの [`examples/landing-page/`](examples/landing-page)（`task demo:lp`）。
 - **サーバーで HTTPS 公開する**: [`deploy/`](deploy)（AegisCMS + Caddy）。`sites.toml` にドメインを書いて `./deploy.sh up`。複数サイトにも対応しています。
 - **導入・更新・バックアップ・トラブル対応**: [導入](docs/install.ja.md)ほかの手順書は [ドキュメント一覧](docs/README.ja.md) から。
 - **開発する**: [docs/development.ja.md](docs/development.ja.md) を参照。PR の前に `task check` を実行してください。

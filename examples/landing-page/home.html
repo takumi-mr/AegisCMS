@@ -1,0 +1,295 @@
+<!--
+  トップページ（固定ページ home。レイアウトは「ブランク LP」）の本文。seed.mjs が、
+  「block」の区切りごとに「カスタム HTML」ブロック（core/html）にし、「contact-form」の位置に
+  お問い合わせフォームのブロック（core/contact-form）を置く。
+  公開ページの CSP では、本文の style 要素と style 属性は使えない。見た目は aegis.toml の
+  [theme].custom_css（lp- で始まるクラス）で付ける。script も通常のモードでは取り除かれる。
+-->
+
+<!-- block -->
+<header class="lp-header" id="top">
+  <div class="lp-wrap lp-header-inner">
+    <a class="lp-logo" href="#top">
+      <svg class="lp-logo-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="15" fill="#0f766e" />
+        <path d="M9 17.5l4.5 4.5L23 11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      ひより予約
+    </a>
+    <nav class="lp-nav" aria-label="ページ内のリンク">
+      <a href="#features">機能</a>
+      <a href="#pricing">料金</a>
+      <a href="#faq">よくある質問</a>
+      <a class="lp-btn lp-btn-small" href="#contact">無料で試す</a>
+    </nav>
+  </div>
+</header>
+
+<!-- block -->
+<section class="lp-hero">
+  <div class="lp-wrap lp-hero-inner">
+    <div class="lp-hero-copy">
+      <p class="lp-eyebrow">小さなお店のための予約管理</p>
+      <h1><span>電話予約の</span><span>「取りこぼし」を、</span><span>ゼロに。</span></h1>
+      <p class="lp-lead">
+        ひより予約は、美容室・整体院・教室などの小さなお店のためのオンライン予約サービスです。24 時間ネットで予約を受け付け、前日には自動でお知らせ。営業中に電話へ出られなくても、予約を逃しません。
+      </p>
+      <div class="lp-actions">
+        <a class="lp-btn" href="#contact">14 日間 無料で試す</a>
+        <a class="lp-btn lp-btn-ghost" href="#pricing">料金を見る</a>
+      </div>
+      <p class="lp-note">クレジットカードの登録は不要です。最短 5 分で予約ページを公開できます。</p>
+    </div>
+    <div class="lp-hero-visual" aria-hidden="true">
+      <svg viewBox="0 0 420 320" role="presentation">
+        <rect x="10" y="10" width="400" height="300" rx="18" fill="#ffffff" stroke="#d6e4e1" stroke-width="2" />
+        <rect x="10" y="10" width="400" height="48" rx="18" fill="#0f766e" />
+        <rect x="10" y="40" width="400" height="18" fill="#0f766e" />
+        <circle cx="38" cy="34" r="6" fill="#5eead4" />
+        <rect x="54" y="28" width="120" height="12" rx="6" fill="#99f6e4" />
+        <g fill="#64748b" font-size="13" font-family="sans-serif">
+          <text x="44" y="86">月</text><text x="100" y="86">火</text><text x="156" y="86">水</text>
+          <text x="212" y="86">木</text><text x="268" y="86">金</text><text x="324" y="86">土</text><text x="374" y="86">日</text>
+        </g>
+        <g fill="#f1f5f4">
+          <rect x="30" y="100" width="48" height="44" rx="8" /><rect x="86" y="100" width="48" height="44" rx="8" />
+          <rect x="142" y="100" width="48" height="44" rx="8" /><rect x="198" y="100" width="48" height="44" rx="8" />
+          <rect x="254" y="100" width="48" height="44" rx="8" /><rect x="310" y="100" width="48" height="44" rx="8" />
+          <rect x="366" y="100" width="28" height="44" rx="8" />
+          <rect x="30" y="152" width="48" height="44" rx="8" /><rect x="142" y="152" width="48" height="44" rx="8" />
+          <rect x="198" y="152" width="48" height="44" rx="8" /><rect x="310" y="152" width="48" height="44" rx="8" />
+          <rect x="366" y="152" width="28" height="44" rx="8" />
+        </g>
+        <rect x="86" y="152" width="48" height="44" rx="8" fill="#0f766e" />
+        <rect x="254" y="152" width="48" height="44" rx="8" fill="#fb923c" />
+        <rect x="30" y="214" width="364" height="76" rx="12" fill="#f0fdfa" stroke="#99f6e4" />
+        <circle cx="62" cy="252" r="16" fill="#0f766e" />
+        <path d="M54 252l6 6 10-12" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="90" y="236" width="150" height="12" rx="6" fill="#134e4a" />
+        <rect x="90" y="256" width="210" height="10" rx="5" fill="#94a3b8" />
+        <rect x="318" y="238" width="60" height="28" rx="14" fill="#fb923c" />
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-proof">
+  <div class="lp-wrap">
+    <p class="lp-proof-lead">美容室・整体院・料理教室など、<strong>1,200 店舗</strong>が使っています</p>
+    <ul class="lp-stats">
+      <li><span class="lp-stat-num">68<small>%</small></span><span class="lp-stat-label">予約の電話が減った</span></li>
+      <li><span class="lp-stat-num">42<small>%</small></span><span class="lp-stat-label">無断キャンセルが減った</span></li>
+      <li><span class="lp-stat-num">5<small>分</small></span><span class="lp-stat-label">予約ページの公開まで</span></li>
+    </ul>
+    <p class="lp-fineprint">※ 導入店舗へのアンケート（架空の数値です）</p>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-problems">
+  <div class="lp-wrap">
+    <h2 class="lp-title">こんなお悩み、ありませんか？</h2>
+    <ul class="lp-cards lp-cards-3">
+      <li class="lp-card">
+        <h3>施術中に電話が鳴る</h3>
+        <p>手が離せないうちに着信が残り、折り返したときにはもう他のお店に決まっていた。</p>
+      </li>
+      <li class="lp-card">
+        <h3>無断キャンセルで空き枠が出る</h3>
+        <p>前日の確認の電話まで手が回らず、当日になって連絡なしのキャンセル。</p>
+      </li>
+      <li class="lp-card">
+        <h3>予約表が紙とアプリに分かれている</h3>
+        <p>スタッフごとに書き込む場所が違い、ダブルブッキングが起きてしまう。</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-features" id="features">
+  <div class="lp-wrap">
+    <p class="lp-kicker">Features</p>
+    <h2 class="lp-title">予約まわりの手間を、まとめて引き受けます</h2>
+    <ul class="lp-cards lp-cards-3">
+      <li class="lp-card lp-feature">
+        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2" /><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        <h3>24 時間のネット予約</h3>
+        <p>空いている枠だけをお客さまに見せます。営業時間外や施術中でも予約が入ります。</p>
+      </li>
+      <li class="lp-card lp-feature">
+        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M10 20a2 2 0 004 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        <h3>前日の自動リマインド</h3>
+        <p>予約の前日にメールと LINE でお知らせ。日時の変更もお客さまご自身でできます。</p>
+      </li>
+      <li class="lp-card lp-feature">
+        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><path d="M16 4.5a3.5 3.5 0 010 7M18.5 14.8c1.6.9 2.6 2.6 3 5.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        <h3>スタッフごとの予約表</h3>
+        <p>担当者・設備ごとに枠を管理。同じ時間に二重で予約が入ることはありません。</p>
+      </li>
+      <li class="lp-card lp-feature">
+        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2" /><path d="M2.5 10h19" stroke="currentColor" stroke-width="2" /><path d="M6 15h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        <h3>事前決済・キャンセル料</h3>
+        <p>予約時にカードで前払い。キャンセル料の規定も設定でき、無断キャンセルを防ぎます。</p>
+      </li>
+      <li class="lp-card lp-feature">
+        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        <h3>来店の分析</h3>
+        <p>曜日・時間帯ごとの予約数、リピート率、メニュー別の売上がひと目でわかります。</p>
+      </li>
+      <li class="lp-card lp-feature">
+        <svg class="lp-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        <h3>お客さま情報を安全に</h3>
+        <p>通信と保存データはすべて暗号化。スタッフごとに見られる情報を絞れます。</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-steps">
+  <div class="lp-wrap">
+    <p class="lp-kicker">How it works</p>
+    <h2 class="lp-title">はじめるのは、3 ステップだけ</h2>
+    <ol class="lp-steplist">
+      <li>
+        <span class="lp-step-num">1</span>
+        <h3>アカウントを作る</h3>
+        <p>メールアドレスを登録するだけ。14 日間はすべての機能を無料で使えます。</p>
+      </li>
+      <li>
+        <span class="lp-step-num">2</span>
+        <h3>メニューと営業時間を入れる</h3>
+        <p>メニューの所要時間と料金、スタッフの出勤日を入れると、空き枠が自動で作られます。</p>
+      </li>
+      <li>
+        <span class="lp-step-num">3</span>
+        <h3>予約ページを公開する</h3>
+        <p>できあがった URL を、ホームページや SNS、Google マップのお店の情報に貼るだけです。</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-voices">
+  <div class="lp-wrap">
+    <p class="lp-kicker">Voices</p>
+    <h2 class="lp-title">お使いのお店の声</h2>
+    <div class="lp-cards lp-cards-2">
+      <figure class="lp-card lp-voice">
+        <blockquote>
+          <p>予約の 7 割がネットからになり、施術中に電話へ出られないストレスがなくなりました。前日のリマインドのおかげで、無断キャンセルもほとんどありません。</p>
+        </blockquote>
+        <figcaption><strong>ヘアサロン こもれび</strong><span>オーナー・スタイリスト（スタッフ 3 名）</span></figcaption>
+      </figure>
+      <figure class="lp-card lp-voice">
+        <blockquote>
+          <p>教室の日程を出すと、生徒さんが自分で空いている回を選んでくれます。月末の集計も分析の画面を見るだけになり、毎月半日かかっていた作業が消えました。</p>
+        </blockquote>
+        <figcaption><strong>料理教室 みずなら</strong><span>主宰（生徒数 約 80 名）</span></figcaption>
+      </figure>
+    </div>
+    <p class="lp-fineprint">※ 店舗名・お客さまの声は架空のものです。</p>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-pricing" id="pricing">
+  <div class="lp-wrap">
+    <p class="lp-kicker">Pricing</p>
+    <h2 class="lp-title">お店の規模に合わせた料金プラン</h2>
+    <p class="lp-subtitle">表示価格は税込みです。どのプランも初期費用は 0 円、いつでも変更・解約できます。</p>
+    <ul class="lp-plans">
+      <li class="lp-plan">
+        <h3>フリー</h3>
+        <p class="lp-price">0<small>円 / 月</small></p>
+        <p class="lp-plan-desc">まずは個人で試したい方に</p>
+        <ul class="lp-checks">
+          <li>予約の受付 月 30 件まで</li>
+          <li>スタッフ 1 名</li>
+          <li>メールのリマインド</li>
+        </ul>
+        <a class="lp-btn lp-btn-ghost lp-btn-block" href="#contact">無料ではじめる</a>
+      </li>
+      <li class="lp-plan lp-plan-featured">
+        <p class="lp-badge">いちばん人気</p>
+        <h3>スタンダード</h3>
+        <p class="lp-price">2,980<small>円 / 月</small></p>
+        <p class="lp-plan-desc">ひとりで営むお店から 5 名まで</p>
+        <ul class="lp-checks">
+          <li>予約の受付 無制限</li>
+          <li>スタッフ 5 名まで</li>
+          <li>メールと LINE のリマインド</li>
+          <li>事前決済・キャンセル料</li>
+        </ul>
+        <a class="lp-btn lp-btn-block" href="#contact">14 日間 無料で試す</a>
+      </li>
+      <li class="lp-plan">
+        <h3>プロ</h3>
+        <p class="lp-price">6,980<small>円 / 月</small></p>
+        <p class="lp-plan-desc">複数の店舗・スタッフで使うなら</p>
+        <ul class="lp-checks">
+          <li>スタンダードのすべての機能</li>
+          <li>スタッフ・店舗数 無制限</li>
+          <li>来店の分析・CSV 出力</li>
+          <li>電話でのサポート</li>
+        </ul>
+        <a class="lp-btn lp-btn-ghost lp-btn-block" href="#contact">相談する</a>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-faq" id="faq">
+  <div class="lp-wrap lp-narrow">
+    <p class="lp-kicker">FAQ</p>
+    <h2 class="lp-title">よくある質問</h2>
+    <details>
+      <summary>無料期間が終わると、自動で料金がかかりますか？</summary>
+      <p>かかりません。無料期間の終わりに、続けるプランをお選びいただくまではフリープランとして使えます。</p>
+    </details>
+    <details>
+      <summary>いま使っている予約表のデータを移せますか？</summary>
+      <p>CSV ファイル（Excel から書き出したものなど）から、お客さまの情報と今後の予約を取り込めます。</p>
+    </details>
+    <details>
+      <summary>お客さまは会員登録が必要ですか？</summary>
+      <p>必要ありません。お名前と電話番号またはメールアドレスだけで予約できます。LINE からの予約にも対応しています。</p>
+    </details>
+    <details>
+      <summary>パソコンがなくても使えますか？</summary>
+      <p>はい。予約表の確認から設定まで、スマートフォンとタブレットのブラウザでひととおり操作できます。</p>
+    </details>
+    <details>
+      <summary>解約するときに手数料はかかりますか？</summary>
+      <p>かかりません。管理画面からいつでも解約でき、その月の末日まで使えます。</p>
+    </details>
+  </div>
+</section>
+
+<!-- block -->
+<section class="lp-section lp-contact" id="contact">
+  <div class="lp-wrap lp-narrow">
+    <p class="lp-kicker">Contact</p>
+    <h2 class="lp-title">無料トライアル・資料請求</h2>
+    <p class="lp-subtitle">下のフォームからお申し込みください。1 営業日以内に、担当者からトライアルの案内をお送りします。</p>
+  </div>
+</section>
+
+<!-- contact-form -->
+
+<!-- block -->
+<footer class="lp-footer">
+  <div class="lp-wrap lp-footer-inner">
+    <p class="lp-logo lp-logo-footer">ひより予約</p>
+    <nav class="lp-footer-nav" aria-label="サイトの情報">
+      <a href="company">運営会社</a>
+      <a href="privacy">プライバシーポリシー</a>
+      <a href="contact">お問い合わせ</a>
+    </nav>
+    <p class="lp-copy">© ひより予約（AegisCMS のサンプルの LP です。サービス・会社は架空のものです）</p>
+  </div>
+</footer>
