@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.14.0](https://github.com/takumi-mr/AegisCMS/compare/v0.13.0...v0.14.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **auth:** staff email addresses must be unique. Migration 0008 fails (and the server does not start) if users share an email address; fix the duplicates before upgrading (docs/authentication.md).
+* **members:** POST /api/v1/members/verify requires "password".
+
+### Features
+
+* **admin:** show store updates of installed plugins and themes ([#444](https://github.com/takumi-mr/AegisCMS/issues/444)) ([efaf5bb](https://github.com/takumi-mr/AegisCMS/commit/efaf5bb27bec10d040e15108bbe5494ac4720d15))
+* **server:** check the store for updates of installed packages ([#442](https://github.com/takumi-mr/AegisCMS/issues/442)) ([ce9311e](https://github.com/takumi-mr/AegisCMS/commit/ce9311e0b6a34ad22ebc9818717d2639d74295f7))
+* **server:** rotate the store's catalog key with an announcement ([#447](https://github.com/takumi-mr/AegisCMS/issues/447)) ([f8005c9](https://github.com/takumi-mr/AegisCMS/commit/f8005c91d71da9d176a83fb547508184fc4703c1))
+* **server:** send a Stripe product tax code for member purchases ([#451](https://github.com/takumi-mr/AegisCMS/issues/451)) ([c389d70](https://github.com/takumi-mr/AegisCMS/commit/c389d70d8eb03120c9eba5da9ee6ee929e57ec3f))
+
+
+### Bug Fixes
+
+* **auth:** close the token, login limit, SSO and setup races ([#461](https://github.com/takumi-mr/AegisCMS/issues/461)) ([4cce933](https://github.com/takumi-mr/AegisCMS/commit/4cce933ec739e38f4e033a34579d5da7f6b15683))
+* **commerce:** close the refund, subscription and review races ([#460](https://github.com/takumi-mr/AegisCMS/issues/460)) ([f62c539](https://github.com/takumi-mr/AegisCMS/commit/f62c539d85c150c881c0342c397e94fed9841341))
+* **core:** hash inline styles and scripts with newlines as the browser reads them ([#466](https://github.com/takumi-mr/AegisCMS/issues/466)) ([f73af3f](https://github.com/takumi-mr/AegisCMS/commit/f73af3fed7a3cca627626de19dbc96f1714510d3))
+* **deps:** update curve25519-dalek to 5.1.0 for RUSTSEC-2026-0620 ([#468](https://github.com/takumi-mr/AegisCMS/issues/468)) ([e8b3d38](https://github.com/takumi-mr/AegisCMS/commit/e8b3d389f515e035f46a466e8db9a67d11a65044))
+* **members:** require the sign-up password to confirm an email address ([#458](https://github.com/takumi-mr/AegisCMS/issues/458)) ([28fc555](https://github.com/takumi-mr/AegisCMS/commit/28fc55507aeeaae70dbb013780fa8cb454ef3f93))
+* **members:** write only the changed member columns and close the account races ([#459](https://github.com/takumi-mr/AegisCMS/issues/459)) ([782cb6d](https://github.com/takumi-mr/AegisCMS/commit/782cb6da77aab397d2607b21390dd864efb8b8fa))
+* **server:** close the forum visibility leaks and the block-name tag injection ([#457](https://github.com/takumi-mr/AegisCMS/issues/457)) ([d8badd8](https://github.com/takumi-mr/AegisCMS/commit/d8badd82969861776a20010093b48e1990f3995e))
+* **server:** close the forum, newsletter, notification queue and package races ([#462](https://github.com/takumi-mr/AegisCMS/issues/462)) ([f48c786](https://github.com/takumi-mr/AegisCMS/commit/f48c786bc89bdb4324e0c77226821aae916a6734))
+* **server:** close the urgent 2FA and token revocation gaps from the security audit ([#456](https://github.com/takumi-mr/AegisCMS/issues/456)) ([5579731](https://github.com/takumi-mr/AegisCMS/commit/5579731d942eeb3442e212178b441b0b00c379ee))
+* **server:** harden admin changes, the shop and the public pages, and remove the audit reports ([#463](https://github.com/takumi-mr/AegisCMS/issues/463)) ([47cb6ec](https://github.com/takumi-mr/AegisCMS/commit/47cb6ecd05be7016cb1511cd60e0a06fb6a13f2e))
+* **server:** read a scheduled subscription cancel from cancel_at too ([#450](https://github.com/takumi-mr/AegisCMS/issues/450)) ([26eb198](https://github.com/takumi-mr/AegisCMS/commit/26eb198aa6fc4ca57d56e7471d44917dfac87575))
+
 ## [0.13.0](https://github.com/takumi-mr/AegisCMS/compare/v0.12.0...v0.13.0) (2026-11-28)
 
 
