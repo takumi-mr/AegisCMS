@@ -1,0 +1,5 @@
+# サンプルの LP を起動すると作られるデータベースとアップロードしたファイル
+site.db*
+uploads/
+plugins/
+themes/

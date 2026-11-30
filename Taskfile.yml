@@ -474,6 +474,28 @@ tasks:
       - node examples/hiking-forum/seed.mjs {{.CLI_ARGS}}
 
   # ============================================================================
+  # 📄 サンプルの LP（examples/landing-page）
+  # ============================================================================
+  demo:lp:user:
+    desc: サンプルの LP の管理者 owner を作成 (パスワード sample-password。作成済みなら何もしない)
+    env:
+      AEGIS_USER_PASSWORD: sample-password
+    cmds:
+      - cmd: cargo run -p aegis-server -- -c examples/landing-page/aegis.toml user add owner --role admin --display-name 運営担当
+        ignore_error: true
+
+  demo:lp:
+    desc: サンプルの LP「ひより予約」を起動 (http://127.0.0.1:8080。初回は別のターミナルで task demo:lp:seed)
+    deps: [demo:lp:user]
+    cmds:
+      - cargo run -p aegis-server -- -c examples/landing-page/aegis.toml run
+
+  demo:lp:seed:
+    desc: 起動中のサンプルの LP にトップページと固定ページを投入 (要 Node.js 18+。何度実行してもよい。-- --force で home.html の内容に置き換え)
+    cmds:
+      - node examples/landing-page/seed.mjs {{.CLI_ARGS}}
+
+  # ============================================================================
   # 🐳 Docker タスク
   # ============================================================================
   docker:pull:

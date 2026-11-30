@@ -46,7 +46,7 @@ docker exec -it aegiscms aegis-server user add admin --role admin
 task dev
 ```
 
-- **Try a sample site**: the e-commerce shop [`examples/coffee-shop/`](examples/coffee-shop) (`task demo:shop`) or the forum [`examples/hiking-forum/`](examples/hiking-forum) (`task demo:forum`).
+- **Try a sample site**: the e-commerce shop [`examples/coffee-shop/`](examples/coffee-shop) (`task demo:shop`), the forum [`examples/hiking-forum/`](examples/hiking-forum) (`task demo:forum`), or the landing page [`examples/landing-page/`](examples/landing-page) (`task demo:lp`).
 - **Publish over HTTPS on a server**: use [`deploy/`](deploy) (AegisCMS + Caddy). Write your domains in `sites.toml` and run `./deploy.sh up`. Multiple sites are supported.
 - **Install, update, back up, troubleshoot**: see [Installing](docs/install.md) and the other guides in the [documentation index](docs/README.md).
 - **Develop**: see [docs/development.md](docs/development.md). Run `task check` before opening a PR.
