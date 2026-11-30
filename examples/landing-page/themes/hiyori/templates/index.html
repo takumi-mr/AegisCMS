@@ -1,0 +1,40 @@
+{# お知らせ（記事）の一覧。トップページは LP なので、記事の一覧のページ（articles_url）でだけ使う #}
+{% extends "base.html" %}
+
+{% block title %}{{ t("theme.hiyori.news.title") }} | {{ site_title }}{% endblock %}
+
+{% block content %}
+<header class="site-page-hero">
+  <div class="site-wrap site-narrow">
+    <p class="site-page-kicker">News</p>
+    <h1>{{ t("theme.hiyori.news.title") }}</h1>
+    <p class="site-page-lead">{{ t("theme.hiyori.index.lead") }}</p>
+  </div>
+</header>
+<section class="site-wrap site-narrow">
+  {% if items %}
+  <ul class="lp-news-list site-news-list">
+    {% for item in items %}
+    <li>
+      <a href="{{ item.fields.url }}">
+        {% if item.published_at %}<time datetime="{{ item.published_at }}">{{ item.published_at | date_short }}</time>{% endif %}
+        <span>
+          <strong>{{ item.title }}</strong>
+          {% if item.excerpt %}<small>{{ item.excerpt | truncate(80) }}</small>{% endif %}
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="lp-news-empty">{{ t("theme.hiyori.news.empty") }}</p>
+  {% endif %}
+  {% if pagination and pagination.total_pages > 1 %}
+  <nav class="site-pagination" aria-label="{{ t("pagination.label") }}">
+    {% if pagination.prev_url %}<a href="{{ pagination.prev_url }}" rel="prev">← {{ t("pagination.newer_stories") }}</a>{% else %}<span></span>{% endif %}
+    <span>{{ t("pagination.page", page=pagination.page, total=pagination.total_pages) }}</span>
+    {% if pagination.next_url %}<a href="{{ pagination.next_url }}" rel="next">{{ t("pagination.older_stories") }} →</a>{% else %}<span></span>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

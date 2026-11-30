@@ -1,0 +1,11 @@
+{
+  "id": "hiyori",
+  "name": "Hiyori LP",
+  "version": "1.0.0",
+  "description": "A light landing page theme for a service site: a sticky header with a mobile drawer, a page layout for full-width sections (layout = \"landing\"), scroll animations, a pricing toggle and a news list. The sample theme of examples/landing-page.",
+  "author": { "name": "AegisCMS" },
+  "license": "MIT OR Apache-2.0",
+  "preview_image": "preview.svg",
+  "tags": ["light", "landing-page", "teal", "sample"],
+  "min_aegis_version": "0.13.0"
+}

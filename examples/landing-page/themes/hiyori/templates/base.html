@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="{{ locale }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}{% if title %}{{ title }} | {% endif %}{{ site_title }}{% endblock %}</title>
+  <meta name="description" content="{{ site_description }}">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="stylesheet" href="{{ base_path }}/theme/assets/style.css">
+  {% if extra_css %}
+  {% filter inline_style %}{{ extra_css | safe }}{% endfilter %}
+  {% endif %}
+  {{ extra_head | safe }}
+  <script src="{{ base_path }}/theme/assets/site.js" defer></script>
+</head>
+<body class="{% block body_class %}site-sub{% endblock %}">
+  {# スマホのメニューの開閉は、このチェックボックスの状態で持つ（JavaScript なしで動く） #}
+  <input type="checkbox" id="site-nav-toggle" class="site-nav-toggle" aria-hidden="true" tabindex="-1">
+  {% include "header.html" %}
+  <main id="main">
+    {% block content %}{% endblock %}
+  </main>
+  {% include "footer.html" %}
+  <a class="site-to-top" href="#top" aria-label="{{ t("theme.hiyori.back_to_top") }}" data-to-top>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+  </a>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="site-page-hero">
+  <div class="site-wrap site-narrow">
+    <p class="site-page-kicker">{{ t("theme.hiyori.news.title") }}</p>
+    <h1>{{ title }}</h1>
+    {% if published_at %}<time class="site-page-date" datetime="{{ published_at }}">{{ published_at | date_short }}</time>{% endif %}
+  </div>
+</header>
+<article class="site-wrap site-narrow site-prose">
+  {{ content_html | safe }}
+  {% if comments %}{% include "comments.html" %}{% endif %}
+  <p class="site-back"><a href="{{ articles_url }}">← {{ t("theme.hiyori.article.back") }}</a></p>
+</article>
+{% endblock %}

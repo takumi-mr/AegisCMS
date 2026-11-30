@@ -1,0 +1,21 @@
+{# サイトのヘッダー。ページ内のリンク（#features など）は、LP の本文（固定ページ home）のセクションの id に合わせている #}
+<header class="site-header" id="top" data-site-header>
+  <div class="site-wrap site-header-inner">
+    <a class="site-logo" href="{{ base_path }}/">
+      {% include "logo.svg.html" %}
+      <span>{{ site_title }}</span>
+    </a>
+    <label class="site-nav-button" for="site-nav-toggle">
+      <span class="site-nav-button-open">{{ t("theme.hiyori.nav.open") }}</span>
+      <span class="site-nav-button-close">{{ t("theme.hiyori.nav.close") }}</span>
+      <span class="site-nav-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+    </label>
+    <nav class="site-nav" aria-label="{{ t("theme.hiyori.nav.label") }}" data-site-nav>
+      <a href="{{ base_path }}/#features">{{ t("theme.hiyori.nav.features") }}</a>
+      <a href="{{ base_path }}/#pricing">{{ t("theme.hiyori.nav.pricing") }}</a>
+      <a href="{{ base_path }}/#faq">{{ t("theme.hiyori.nav.faq") }}</a>
+      <a href="{{ articles_url }}"{% if content_type == "index" or content_type == "article" %} aria-current="page"{% endif %}>{{ t("theme.hiyori.nav.news") }}</a>
+      <a class="site-btn site-btn-small" href="{{ base_path }}/#contact">{{ t("theme.hiyori.cta") }}</a>
+    </nav>
+  </div>
+</header>
