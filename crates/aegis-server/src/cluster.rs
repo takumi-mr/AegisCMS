@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use aegis_cache::{BusMessage, BusSubscription};
+use aegis_cache::{BusMessage, BusSubscription, CacheBackendKind};
 use aegis_db::DatabaseAdapter;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,9 @@ pub const TOPIC_NOTIFICATION_TEMPLATES: &str = "notifications.templates";
 pub const TOPIC_REDIRECTS: &str = "redirects";
 /// お知らせバナーが変わった。受け取ったら DB から読み直す
 pub const TOPIC_NOTICES: &str = "notices";
+pub const TOPIC_SYSTEM_SETTINGS: &str = "system.settings";
+
+const SYSTEM_SETTINGS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
 /// ほかのサーバー（と自分）に知らせる。届かなくても操作は失敗にしない（ほかのサーバーは再接続・再起動で揃う）
 pub async fn announce(state: &AppState, topic: &str, payload: &str) {
@@ -40,8 +43,29 @@ pub async fn announce(state: &AppState, topic: &str, payload: &str) {
 /// 知らせを受け取って反映し続ける。`subscription` は起動の早いうちに作っておく（読み込みとの間の取りこぼしを防ぐ）
 pub fn spawn_listener(state: Arc<AppState>, mut subscription: BusSubscription) {
     tokio::spawn(async move {
-        while let Some(message) = subscription.recv().await {
-            handle(&state, message).await;
+        let receive_events = async {
+            while let Some(message) = subscription.recv().await {
+                handle(&state, message).await;
+            }
+        };
+        if state.config.cache.backend != CacheBackendKind::Redis {
+            receive_events.await;
+            return;
+        }
+        let reconcile_settings = async {
+            let mut ticks = tokio::time::interval_at(
+                tokio::time::Instant::now() + SYSTEM_SETTINGS_REFRESH_INTERVAL,
+                SYSTEM_SETTINGS_REFRESH_INTERVAL,
+            );
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticks.tick().await;
+                crate::system::refresh(&state).await;
+            }
+        };
+        tokio::select! {
+            () = receive_events => {}
+            _ = reconcile_settings => {}
         }
     });
 }
@@ -50,6 +74,7 @@ pub async fn handle(state: &AppState, message: BusMessage) {
     match message {
         BusMessage::Event { topic, payload } => match topic.as_str() {
             TOPIC_PLUGINS => sync_plugins(state).await,
+            TOPIC_SYSTEM_SETTINGS => crate::system::refresh(state).await,
             TOPIC_PLUGIN_SETTINGS => {
                 if aegis_core::is_valid_plugin_name(&payload) {
                     crate::handlers::plugin::refresh_plugin_settings(state, &payload).await;
@@ -72,6 +97,7 @@ pub async fn handle(state: &AppState, message: BusMessage) {
             _ => tracing::debug!("Ignoring event bus topic '{}'", topic),
         },
         BusMessage::Resync => {
+            crate::system::refresh(state).await;
             sync_plugins(state).await;
             crate::handlers::notifications::reload_templates(state).await;
             let mut names: Vec<String> = state
@@ -210,6 +236,21 @@ mod tests {
     use aegis_runtime::PluginSupervisor;
 
     const INTERVAL: Duration = Duration::from_millis(100);
+
+    #[tokio::test]
+    async fn resync_loads_system_settings_from_the_database() {
+        let state = crate::test_support::test_state(PluginSupervisor::new()).await;
+        assert!(!state.system().maintenance_mode);
+        state
+            .db
+            .set_setting(crate::system::MAINTENANCE_MODE_SETTING, "true")
+            .await
+            .unwrap();
+
+        handle(&state, BusMessage::Resync).await;
+
+        assert!(state.system().maintenance_mode);
+    }
 
     #[tokio::test]
     async fn test_second_memory_cache_server_is_refused() {
