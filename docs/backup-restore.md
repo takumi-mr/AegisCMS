@@ -58,13 +58,36 @@ docker run --rm -v aegis-data:/app/data -v "$PWD:/backup" \
 
 Then start the server as usual.
 
+### The check before writing
+
+Before it writes any record or file, `restore` compares the whole backup with the destination:
+
+- records and files that are already there (without `--overwrite`)
+- unique values that another record uses (slugs, published slugs, unique fields, email addresses, order numbers, and so on; `--overwrite` does not resolve these)
+- records the content tables cannot take (a missing required value, a text longer than the column, a column type that does not fit the field in the schema)
+
+If it finds any, it stops with `Restore stopped before writing any records or files` and lists the problems (the first 20, and how many more there are). Fix the cause and run it again. The only change made before this check is adding the tables and columns that the current schemas need.
+
 ### Restoring into a site that has already started
 
-A server that has been started once already holds some settings, so a plain restore stops with an error like `already exists (use overwrite option to replace)`. This is a safety check against destroying data by mistake. If you really want to replace what is there, add `--overwrite`:
+A server that has been started once already holds some settings, so a plain restore reports problems like `already exists (use overwrite option to replace)` and stops. This is a safety check against destroying data by mistake. If you really want to replace what is there, add `--overwrite`:
+
+Before you overwrite, stop the server and back up what is there now:
 
 ```bash
+./aegis-server dump --output before-restore.zip
 ./aegis-server restore --input backup.zip --overwrite
 ```
+
+`--overwrite` replaces what has the same ID or key. It does not delete what the backup does not have. Orders, forum reports, and sent newsletter issues that are already there are left as they are.
+
+### When a restore fails partway
+
+A restore is not a single transaction. If the database or storage fails while it is writing (a lost connection, a full disk), what was written so far stays, and the error `Restore failed partway while restoring ...` says where it stopped and why. Do not run the site in that state. Remove the cause, then recover in one of these ways:
+
+- **The destination was empty**: recreate it (data folder, volume, database) and restore again.
+- **Finish the restore**: restore the same backup again with `--overwrite`. Content that had already been written gets the same versions added to its history a second time.
+- **Go back to the state before**: restoring a native database backup (a copy of the SQLite file, `pg_dump`, `mysqldump`) is the reliable way, if you have one. Restoring `before-restore.zip` with `--overwrite` brings back what was overwritten, but what the failed restore newly added stays.
 
 ### When the schema changed
 

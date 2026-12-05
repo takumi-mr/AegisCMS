@@ -17,6 +17,10 @@ use crate::manifest::{
     is_safe_relative_path, sha256_hex, BackupManifest, FORMAT_VERSION, MANIFEST_FILE_NAME,
 };
 
+mod preflight;
+
+use preflight::{check_database, check_storage, Problems};
+
 /// Options controlling how a backup archive is restored.
 #[derive(Debug, Clone)]
 pub struct RestoreOptions {
@@ -94,8 +98,13 @@ pub async fn restore_from_file(
 
 /// Restore a backup archive from any seekable reader.
 ///
-/// All manifest entries and SHA-256 digests are verified before any database or storage mutation
-/// takes place.
+/// Before any record or file is written, the archive's SHA-256 digests are verified and the whole
+/// archive is checked against the destination (collisions, unique values and the constraints of the
+/// content tables); a problem found there stops the restore with nothing written. Only the additive
+/// schema migration runs before the check.
+///
+/// The restore is not one transaction: if the database or storage fails while writing, what was
+/// written before stays, and the error says where it stopped and how to recover.
 pub async fn restore_from_reader<R: Read + Seek>(
     db: &Arc<dyn DatabaseAdapter>,
     storage: &Arc<dyn StorageBackend>,
@@ -114,17 +123,60 @@ pub async fn restore_from_reader<R: Read + Seek>(
         ..Default::default()
     };
 
-    if options.include_database && manifest.database.included {
+    let restore_database = options.include_database && manifest.database.included;
+    let restore_storage = options.include_storage && manifest.storage.included;
+
+    let mut problems = Problems::default();
+    if restore_database {
         db.run_migrations(schemas).await?;
-        restore_database_section(&mut archive, &manifest, db, schemas, options, &mut summary)
-            .await?;
+        check_database(&mut archive, &manifest, db, schemas, options, &mut problems).await?;
+    }
+    if restore_storage {
+        check_storage(&manifest, storage, options, &mut problems).await?;
+    }
+    problems.into_result()?;
+
+    let mut current = String::new();
+    let mut applied = Ok(());
+    if restore_database {
+        applied = restore_database_section(
+            &mut archive,
+            &manifest,
+            db,
+            schemas,
+            options,
+            &mut summary,
+            &mut current,
+        )
+        .await;
+    }
+    if applied.is_ok() && restore_storage {
+        applied = restore_storage_section(
+            &mut archive,
+            &manifest,
+            storage,
+            options,
+            &mut summary,
+            &mut current,
+        )
+        .await;
     }
 
-    if options.include_storage && manifest.storage.included {
-        restore_storage_section(&mut archive, &manifest, storage, options, &mut summary).await?;
+    match applied {
+        Ok(()) => Ok(summary),
+        Err(cause) => Err(partial_restore_error(&current, &summary, cause)),
     }
+}
 
-    Ok(summary)
+fn partial_restore_error(current: &str, summary: &RestoreSummary, cause: AegisError) -> AegisError {
+    AegisError::Internal(format!(
+        "Restore failed partway while restoring {current} ({} record(s) and {} storage file(s) \
+         were already written): {cause}\n\
+         The destination now holds only part of the backup, so do not run the site on it as it is. \
+         Fix the cause, then either delete a destination that was empty before and restore again, \
+         or run the same restore again with the overwrite option",
+        summary.records_restored, summary.storage_files_restored
+    ))
 }
 
 fn read_and_validate_manifest<R: Read + Seek>(
@@ -200,9 +252,11 @@ async fn restore_database_section<R: Read + Seek>(
     schemas: &HashMap<String, SchemaDefinition>,
     options: &RestoreOptions,
     summary: &mut RestoreSummary,
+    current: &mut String,
 ) -> Result<()> {
     let has_path = |p: &str| manifest.database.tables.iter().any(|t| t.path == p);
 
+    *current = "settings".to_string();
     // 1. Settings (_aegis_settings)
     if has_path("database/settings.json") {
         let settings: BTreeMap<String, String> =
@@ -225,6 +279,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "users".to_string();
     // 2. Users (_aegis_users)
     if has_path("database/users.json") {
         let users: Vec<UserRecord> = read_json_entry(archive, "database/users.json")?;
@@ -245,6 +300,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "identity links".to_string();
     // 3. Identity links (_aegis_user_identities)
     if has_path("database/identities.json") {
         let links: Vec<UserIdentityRecord> = read_json_entry(archive, "database/identities.json")?;
@@ -267,6 +323,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "members".to_string();
     // 4. Members (_aegis_members)。古いバックアップでは `database/customers.json`（顧客アカウント）
     let members_path = if has_path("database/members.json") {
         Some("database/members.json")
@@ -294,6 +351,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "purchases".to_string();
     // 4b. Purchases (_aegis_purchases)。古いバックアップには無い
     if has_path("database/purchases.json") {
         let purchases: Vec<aegis_db::PurchaseRecord> =
@@ -315,6 +373,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "subscriptions".to_string();
     // 4c. Subscriptions (_aegis_subscriptions)。古いバックアップには無い
     if has_path("database/subscriptions.json") {
         let subscriptions: Vec<aegis_db::SubscriptionRecord> =
@@ -359,6 +418,7 @@ async fn restore_database_section<R: Read + Seek>(
             .warnings
             .extend(dropped.into_warnings(&schema.content_type));
         for bundle in &bundles {
+            *current = format!("content '{}/{}'", schema.content_type, bundle.record.id);
             if db.get_content(schema, &bundle.record.id).await?.is_some() {
                 if options.overwrite {
                     db.delete_content(schema, &bundle.record.id).await?;
@@ -417,6 +477,7 @@ async fn restore_database_section<R: Read + Seek>(
         ));
     }
 
+    *current = "product variants".to_string();
     // 6. Product variants (_aegis_product_variants)
     if has_path("database/variants.json") {
         let variants: Vec<ProductVariantRecord> =
@@ -434,6 +495,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "orders".to_string();
     // 7. Orders (_aegis_orders)
     if has_path("database/orders.json") {
         let orders: Vec<OrderRecord> = read_json_entry(archive, "database/orders.json")?;
@@ -455,6 +517,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "comments".to_string();
     // 8. Comments (_aegis_comments)
     if has_path("database/comments.json") {
         let comments: Vec<CommentRecord> = read_json_entry(archive, "database/comments.json")?;
@@ -476,6 +539,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "tags".to_string();
     // 8b. Tags (_aegis_tags) and the tags on content (_aegis_content_tags)
     if has_path("database/tags.json") {
         let tags: Vec<TagRecord> = read_json_entry(archive, "database/tags.json")?;
@@ -514,6 +578,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "reviews".to_string();
     // 9. Reviews (_aegis_reviews)
     if has_path("database/reviews.json") {
         let reviews: Vec<ReviewRecord> = read_json_entry(archive, "database/reviews.json")?;
@@ -534,29 +599,10 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "forum categories".to_string();
     // 10. Forum categories, threads + posts, reports
     if has_path("database/forum_categories.json") {
-        // 古いバックアップでは、公開範囲は `is_private`（真偽値）だった。非公開だったカテゴリは
-        // 公開にしてしまわないよう、スタッフだけが読み書きできる `staff` にする
-        let raw: Vec<serde_json::Value> =
-            read_json_entry(archive, "database/forum_categories.json")?;
-        let mut categories: Vec<ForumCategoryRecord> = Vec::with_capacity(raw.len());
-        for mut value in raw {
-            if let Some(object) = value.as_object_mut() {
-                let legacy_private = object.remove("is_private").and_then(|v| v.as_bool());
-                if !object.contains_key("visibility") {
-                    let visibility = if legacy_private == Some(true) {
-                        "staff"
-                    } else {
-                        "public"
-                    };
-                    object.insert("visibility".to_string(), visibility.into());
-                }
-            }
-            categories.push(serde_json::from_value(value).map_err(|e| {
-                AegisError::Validation(format!("Invalid forum category in the backup: {}", e))
-            })?);
-        }
+        let categories = read_forum_categories(archive)?;
         for cat in &categories {
             if db.get_category(&cat.id).await?.is_some() {
                 if options.overwrite {
@@ -574,21 +620,9 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "forum threads".to_string();
     if has_path("database/forum_threads.json") {
-        let mut thread_bundles: Vec<ForumThreadBundle> =
-            read_json_entry(archive, "database/forum_threads.json")?;
-        // 古いバックアップには投稿者の種類が無い。ログインして投稿した人（`author_id` がある）は、
-        // そのころはスタッフ（CMS のアカウント）だけだった
-        for bundle in &mut thread_bundles {
-            if bundle.thread.author_kind.is_none() && bundle.thread.author_id.is_some() {
-                bundle.thread.author_kind = Some("staff".to_string());
-            }
-            for post in &mut bundle.posts {
-                if post.author_kind.is_none() && post.author_id.is_some() {
-                    post.author_kind = Some("staff".to_string());
-                }
-            }
-        }
+        let thread_bundles = read_forum_threads(archive)?;
         for bundle in &thread_bundles {
             if db.get_thread(&bundle.thread.id).await?.is_some() {
                 if options.overwrite {
@@ -637,6 +671,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "forum reports".to_string();
     if has_path("database/forum_reports.json") {
         let reports: Vec<ForumReportRecord> =
             read_json_entry(archive, "database/forum_reports.json")?;
@@ -656,6 +691,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "contact messages".to_string();
     // 11. Contact messages (_aegis_contact_messages)
     if has_path("database/contact_messages.json") {
         let messages: Vec<ContactMessageRecord> =
@@ -678,6 +714,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "newsletter subscribers".to_string();
     // 12. Newsletter subscribers (_aegis_newsletter_subscribers). An address or a token that belongs to
     // another subscriber makes the insert fail, so a restore never hands one person's link to another
     if has_path("database/newsletter_subscribers.json") {
@@ -705,6 +742,7 @@ async fn restore_database_section<R: Read + Seek>(
         summary.tables_restored += 1;
     }
 
+    *current = "newsletter issues".to_string();
     // 13. Sent newsletter issues (_aegis_newsletter_issues): an immutable history, so one that is
     // already there is left alone
     if has_path("database/newsletter_issues.json") {
@@ -726,14 +764,62 @@ async fn restore_database_section<R: Read + Seek>(
     Ok(())
 }
 
+fn read_forum_categories<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<Vec<ForumCategoryRecord>> {
+    // 古いバックアップでは、公開範囲は `is_private`（真偽値）だった。非公開だったカテゴリは
+    // 公開にしてしまわないよう、スタッフだけが読み書きできる `staff` にする
+    let raw: Vec<serde_json::Value> = read_json_entry(archive, "database/forum_categories.json")?;
+    let mut categories = Vec::with_capacity(raw.len());
+    for mut value in raw {
+        if let Some(object) = value.as_object_mut() {
+            let legacy_private = object.remove("is_private").and_then(|v| v.as_bool());
+            if !object.contains_key("visibility") {
+                let visibility = if legacy_private == Some(true) {
+                    "staff"
+                } else {
+                    "public"
+                };
+                object.insert("visibility".to_string(), visibility.into());
+            }
+        }
+        categories.push(serde_json::from_value(value).map_err(|e| {
+            AegisError::Validation(format!("Invalid forum category in the backup: {}", e))
+        })?);
+    }
+    Ok(categories)
+}
+
+fn read_forum_threads<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<Vec<ForumThreadBundle>> {
+    let mut bundles: Vec<ForumThreadBundle> =
+        read_json_entry(archive, "database/forum_threads.json")?;
+    // 古いバックアップには投稿者の種類が無い。ログインして投稿した人（`author_id` がある）は、
+    // そのころはスタッフ（CMS のアカウント）だけだった
+    for bundle in &mut bundles {
+        if bundle.thread.author_kind.is_none() && bundle.thread.author_id.is_some() {
+            bundle.thread.author_kind = Some("staff".to_string());
+        }
+        for post in &mut bundle.posts {
+            if post.author_kind.is_none() && post.author_id.is_some() {
+                post.author_kind = Some("staff".to_string());
+            }
+        }
+    }
+    Ok(bundles)
+}
+
 async fn restore_storage_section<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     manifest: &BackupManifest,
     storage: &Arc<dyn StorageBackend>,
     options: &RestoreOptions,
     summary: &mut RestoreSummary,
+    current: &mut String,
 ) -> Result<()> {
     for file in &manifest.storage.files {
+        *current = format!("storage object '{}'", file.key);
         if !options.overwrite && storage.exists(&file.key).await? {
             return Err(AegisError::Validation(format!(
                 "Storage object '{}' already exists (use overwrite option to replace)",

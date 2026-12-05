@@ -1091,6 +1091,214 @@ mod tests {
         );
     }
 
+    async fn local_storage() -> (tempfile::TempDir, Arc<dyn StorageBackend>) {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Arc::new(LocalStorageBackend::new(dir.path(), "/uploads".to_string()));
+        (dir, storage)
+    }
+
+    fn article(id: &str, slug: &str, fields: serde_json::Value) -> ContentRecord {
+        ContentRecord {
+            id: id.to_string(),
+            content_type: "article".to_string(),
+            title: id.to_string(),
+            slug: slug.to_string(),
+            status: "draft".to_string(),
+            blocks_json: "[]".to_string(),
+            author_id: None,
+            published_at: None,
+            unpublish_at: None,
+            created_at: "2026-10-29T01:00:00Z".to_string(),
+            updated_at: "2026-10-29T01:00:00Z".to_string(),
+            custom_fields: serde_json::from_value(fields).unwrap(),
+        }
+    }
+
+    async fn dump(
+        db: &Arc<dyn DatabaseAdapter>,
+        storage: &Arc<dyn StorageBackend>,
+        schemas: &HashMap<String, SchemaDefinition>,
+    ) -> Vec<u8> {
+        let mut buf = Vec::new();
+        dump_to_writer(
+            db,
+            storage,
+            schemas,
+            &DumpOptions::default(),
+            Cursor::new(&mut buf),
+        )
+        .await
+        .unwrap();
+        buf
+    }
+
+    /// 衝突は、何も書く前にまとめて報告する（上書きを指定しても解けない一意の値の衝突も）
+    #[tokio::test]
+    async fn test_restore_reports_every_collision_before_writing() {
+        let schemas = test_schemas();
+        let (_src_dir, src_storage) = local_storage().await;
+        let src = setup_db(&schemas).await;
+        src.set_setting("site.title", "From backup").await.unwrap();
+        src.insert_content(&schemas["article"], &article("a-1", "first", json!({})))
+            .await
+            .unwrap();
+        src.insert_content(&schemas["article"], &article("a-2", "taken", json!({})))
+            .await
+            .unwrap();
+        src_storage.put("a.png", b"NEW", "image/png").await.unwrap();
+        let archive = dump(&src, &src_storage, &schemas).await;
+
+        let (_dst_dir, dst_storage) = local_storage().await;
+        let dst = setup_db(&schemas).await;
+        dst.insert_content(&schemas["article"], &article("other", "taken", json!({})))
+            .await
+            .unwrap();
+        dst_storage.put("a.png", b"OLD", "image/png").await.unwrap();
+
+        for (overwrite, expected) in [
+            (
+                false,
+                vec!["slug 'taken' is already used", "Storage object 'a.png'"],
+            ),
+            (true, vec!["slug 'taken' is already used"]),
+        ] {
+            let error = restore_from_reader(
+                &dst,
+                &dst_storage,
+                &schemas,
+                &RestoreOptions {
+                    overwrite,
+                    ..Default::default()
+                },
+                Cursor::new(&archive),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(error, aegis_core::AegisError::Validation(_)));
+            let message = error.to_string();
+            assert!(message.contains("before writing any records"), "{message}");
+            for part in expected {
+                assert!(message.contains(part), "{part}: {message}");
+            }
+            assert!(dst.list_settings().await.unwrap().is_empty());
+            assert_eq!(
+                dst.list_contents(&schemas["article"]).await.unwrap().len(),
+                1
+            );
+            assert_eq!(dst_storage.get("a.png").await.unwrap(), b"OLD");
+        }
+    }
+
+    /// 復元先の表が受け付けないレコード（必須の値が無い、一意の値が重なる）は、書く前に見つける
+    #[tokio::test]
+    async fn test_restore_checks_records_against_the_destination_tables() {
+        let schema = |fields: serde_json::Value| -> HashMap<String, SchemaDefinition> {
+            let article: SchemaDefinition = serde_json::from_value(json!({
+                "content_type": "article", "label": "Article", "fields": fields
+            }))
+            .unwrap();
+            HashMap::from([("article".to_string(), article)])
+        };
+        let old = schema(json!([{ "name": "code", "type": "string" }]));
+        let (_src_dir, storage) = local_storage().await;
+        let src = setup_db(&old).await;
+        for (id, fields) in [
+            ("a-1", json!({ "code": "same" })),
+            ("a-2", json!({ "code": "same" })),
+            ("a-3", json!({})),
+        ] {
+            src.insert_content(&old["article"], &article(id, id, fields))
+                .await
+                .unwrap();
+        }
+        src.set_setting("site.title", "From backup").await.unwrap();
+        let archive = dump(&src, &storage, &old).await;
+
+        let new = schema(json!([
+            { "name": "code", "type": "string", "required": true, "unique": true }
+        ]));
+        let dst = setup_db(&new).await;
+        let error = restore_from_reader(
+            &dst,
+            &storage,
+            &new,
+            &RestoreOptions::default(),
+            Cursor::new(&archive),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("2 problem(s)"), "{error}");
+        assert!(error.contains("code 'same' is already used"), "{error}");
+        assert!(
+            error.contains("'article/a-3': required field 'code' has no value"),
+            "{error}"
+        );
+        assert!(dst.list_settings().await.unwrap().is_empty());
+
+        // 同じバックアップでも、表の制約が緩い（元のスキーマで作った）復元先には入る
+        let lenient = setup_db(&old).await;
+        restore_from_reader(
+            &lenient,
+            &storage,
+            &new,
+            &RestoreOptions::default(),
+            Cursor::new(&archive),
+        )
+        .await
+        .unwrap();
+    }
+
+    /// 書いている途中の失敗は、どこで止まったかと復旧の手順を伝える。原因を除けば、
+    /// 上書きでやり直すと復元できる
+    #[tokio::test]
+    async fn test_partial_restore_says_how_to_recover() {
+        let schemas = test_schemas();
+        let (_src_dir, src_storage) = local_storage().await;
+        let src = setup_db(&schemas).await;
+        src.set_setting("site.title", "From backup").await.unwrap();
+        src_storage
+            .put("dir/a.png", b"NEW", "image/png")
+            .await
+            .unwrap();
+        let archive = dump(&src, &src_storage, &schemas).await;
+
+        let (dst_dir, dst_storage) = local_storage().await;
+        let dst = setup_db(&schemas).await;
+        // 親になるはずの場所にファイルがあると、ストレージへの書き込みが失敗する
+        std::fs::write(dst_dir.path().join("dir"), b"in the way").unwrap();
+        let error = restore_from_reader(
+            &dst,
+            &dst_storage,
+            &schemas,
+            &RestoreOptions::default(),
+            Cursor::new(&archive),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("failed partway while restoring storage object 'dir/a.png'"),
+            "{error}"
+        );
+        assert!(error.contains("overwrite option"), "{error}");
+
+        std::fs::remove_file(dst_dir.path().join("dir")).unwrap();
+        restore_from_reader(
+            &dst,
+            &dst_storage,
+            &schemas,
+            &RestoreOptions {
+                overwrite: true,
+                ..Default::default()
+            },
+            Cursor::new(&archive),
+        )
+        .await
+        .unwrap();
+        assert_eq!(dst_storage.get("dir/a.png").await.unwrap(), b"NEW");
+    }
+
     #[test]
     fn test_value_fits_the_field_type() {
         use aegis_schema::FieldType::*;

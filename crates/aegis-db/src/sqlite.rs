@@ -860,6 +860,44 @@ impl DatabaseAdapter for SqliteAdapter {
         Ok(true)
     }
 
+    async fn content_columns(&self, schema: &SchemaDefinition) -> Result<Vec<crate::ColumnInfo>> {
+        let db_err = |e: sqlx::Error| AegisError::Database(e.to_string());
+        let table = schema.table_name();
+        let unique: HashSet<String> = sqlx::query_scalar::<_, String>(
+            "SELECT MIN(i.name) FROM pragma_index_list(?1) l JOIN pragma_index_info(l.name) i \
+             WHERE l.\"unique\" = 1 AND l.origin <> 'pk' GROUP BY l.name HAVING COUNT(*) = 1",
+        )
+        .bind(&table)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?
+        .into_iter()
+        .collect();
+        let rows = sqlx::query(&format!("PRAGMA table_info({});", table))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(db_err)?;
+        rows.into_iter()
+            .map(|row| {
+                let name: String = row.try_get("name").map_err(db_err)?;
+                Ok(crate::ColumnInfo {
+                    data_type: row
+                        .try_get::<String, _>("type")
+                        .map_err(db_err)?
+                        .to_ascii_lowercase(),
+                    nullable: row.try_get::<i64, _>("notnull").map_err(db_err)? == 0,
+                    has_default: row
+                        .try_get::<Option<String>, _>("dflt_value")
+                        .map_err(db_err)?
+                        .is_some(),
+                    unique: unique.contains(&name),
+                    max_chars: None,
+                    name,
+                })
+            })
+            .collect()
+    }
+
     async fn delete_content(&self, schema: &SchemaDefinition, id: &str) -> Result<bool> {
         let db_err = |e: sqlx::Error| AegisError::Database(e.to_string());
         let mut tx = self.pool.begin().await.map_err(db_err)?;
