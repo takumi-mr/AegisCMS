@@ -27,22 +27,20 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
-    "@storybook/addon-vitest": "10.6.6",
-    "@storybook/react-vite": "10.6.6",
+    "@storybook/addon-vitest": "11.0.2",
+    "@storybook/react-vite": "11.0.2",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^6.2.1",
     "@vitest/browser": "5.1.0",
     "@vitest/browser-playwright": "5.1.0",
     "oxlint": "^1.91.0",
     "prettier": "3.9.10",
-    "storybook": "10.6.6",
-    "typescript": "^7.0.2",
+    "storybook": "11.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.3.6",
     "vitest": "5.1.0"
-  },
-  "overrides": {
-    "glob": "^14.0.6"
   }
 }
