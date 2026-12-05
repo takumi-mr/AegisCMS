@@ -40,6 +40,7 @@ AegisCMS の設計、設定、機能仕様、拡張開発（テーマ・プラ�
 | [監査ログリファレンス (`audit.md`)](audit.ja.md)                                   | 操作監査ログの出力先（DB/ログ/Prometheus）、イベント種別一覧、保持期間、Admin Studio での閲覧                                | 運用者・監査者     |
 | [ペネトレーションテスト手順 (`penetration-testing.md`)](penetration-testing.ja.md) | Docker Compose を用いた安全なローカル検証環境の構築と脆弱性スキャン手順                                                      | セキュリティ担当   |
 | [WordPress との比較ベンチマーク (`benchmark.md`)](benchmark.ja.md)                 | Docker で AegisCMS と WordPress を同じ条件で動かした比較結果（キャッシュあり・なし）と再現手順                               | 運用担当・評価者   |
+| [マルチサイト同時ホスト計測](benchmark-multitenant.ja.md)                          | 1 台で最大 100 ブログを同時運用した計測結果、WordPress Multisite との比較、再現手順                                          | 運用担当・評価者   |
 
 ### 3. 🎨 テーマ開発 & フロントエンド
 
