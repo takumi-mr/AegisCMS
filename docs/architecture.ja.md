@@ -244,6 +244,8 @@ Admin Studio の「設定 › システム」で変更した運用設定は、`_
 
 ## 5. キャッシュとセッション
 
+イベントバスの再同期ではリダイレクトとお知らせを読み直し、宣言的クエリをすべて再計算する。リダイレクトやお知らせを読み込めない間は、最後に適用した値を維持する。
+
 - `CacheBackend`（`get` / `set` / `delete` / `exists` / `increment`）。`memory`（既定。追加のミドルウェア無しで動く）と `redis`（`ConnectionManager` で自動再接続、`[cache.redis].timeout_ms`）。
 - `MemoryCacheBackend` は読まれないまま期限切れになったキーが溜まらないよう、書き込み時にエントリ数が閾値（掃除後の 2 倍、最小 1024）を超えたら期限切れを一括削除する。
 - セッションは `SessionData` を JSON にしてキャッシュに置く（DB には保存しない）。トークンは `ses_{UUIDv4}`、`Authorization: Bearer` または `X-Session-Id` から取り出す。Redis にすればサーバープロセスはステートレスに水平スケールできる。
