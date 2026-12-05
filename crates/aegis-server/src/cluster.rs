@@ -80,15 +80,9 @@ pub async fn handle(state: &AppState, message: BusMessage) {
                     crate::handlers::plugin::refresh_plugin_settings(state, &payload).await;
                 }
             }
-            TOPIC_NOTICES => {
-                *state.notices.write().await =
-                    crate::notices::NoticeList::load(state.db.as_ref()).await;
-            }
+            TOPIC_NOTICES => reload_notices(state).await,
             crate::queries::TOPIC_QUERIES => crate::queries::handle_event(state, &payload).await,
-            TOPIC_REDIRECTS => {
-                *state.redirects.write().await =
-                    crate::redirects::RedirectTable::load(state.db.as_ref()).await;
-            }
+            TOPIC_REDIRECTS => reload_redirects(state).await,
             TOPIC_NOTIFICATION_TEMPLATES => {
                 crate::handlers::notifications::reload_templates(state).await
             }
@@ -98,6 +92,9 @@ pub async fn handle(state: &AppState, message: BusMessage) {
         },
         BusMessage::Resync => {
             crate::system::refresh(state).await;
+            reload_notices(state).await;
+            reload_redirects(state).await;
+            state.queries.refresh(state, None).await;
             sync_plugins(state).await;
             crate::handlers::notifications::reload_templates(state).await;
             let mut names: Vec<String> = state
@@ -119,6 +116,22 @@ pub async fn handle(state: &AppState, message: BusMessage) {
             #[cfg(feature = "search")]
             crate::search::rebuild(state).await;
         }
+    }
+}
+
+async fn reload_notices(state: &AppState) {
+    let mut current = state.notices.write().await;
+    match crate::notices::NoticeList::try_load(state.db.as_ref()).await {
+        Ok(saved) => *current = saved,
+        Err(error) => tracing::warn!("Could not reload notices: {error}"),
+    }
+}
+
+async fn reload_redirects(state: &AppState) {
+    let mut current = state.redirects.write().await;
+    match crate::redirects::RedirectTable::try_load(state.db.as_ref()).await {
+        Ok(saved) => *current = saved,
+        Err(error) => tracing::warn!("Could not reload redirects: {error}"),
     }
 }
 
@@ -236,6 +249,28 @@ mod tests {
     use aegis_runtime::PluginSupervisor;
 
     const INTERVAL: Duration = Duration::from_millis(100);
+
+    #[tokio::test]
+    async fn resync_reloads_notices_and_redirects_from_the_database() {
+        let state = crate::test_support::test_state(PluginSupervisor::new()).await;
+        let now = Timestamp::now().to_string();
+        let mut notices = crate::notices::NoticeList::default();
+        let input = serde_json::from_value(serde_json::json!({"message": "New notice"})).unwrap();
+        notices.add(&input, "notice".to_string(), &now).unwrap();
+        notices.save(state.db.as_ref()).await.unwrap();
+        let mut redirects = crate::redirects::RedirectTable::default();
+        let input =
+            serde_json::from_value(serde_json::json!({"from": "/old", "to": "/new"})).unwrap();
+        redirects
+            .add(&input, &[], "redirect".to_string(), &now)
+            .unwrap();
+        redirects.save(state.db.as_ref()).await.unwrap();
+
+        handle(&state, BusMessage::Resync).await;
+
+        assert_eq!(state.notices.read().await.items()[0].message, "New notice");
+        assert_eq!(state.redirects.read().await.rules()[0].to, "/new");
+    }
 
     #[tokio::test]
     async fn resync_loads_system_settings_from_the_database() {

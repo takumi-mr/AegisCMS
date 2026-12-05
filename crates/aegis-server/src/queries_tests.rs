@@ -221,6 +221,11 @@ async fn queries_follow_publication_and_render_in_the_theme() {
     assert_eq!(queries[1]["name"], "latest_sale");
     assert_eq!(queries[1]["mode"], "list");
     assert_eq!(queries[1]["rows"].as_array().unwrap().len(), 2);
+
+    // Simulate a publication change while the bus listener is disconnected.
+    assert!(state.db.delete_content(&schema, "a1").await.unwrap());
+    crate::cluster::handle(&state, aegis_cache::BusMessage::Resync).await;
+    assert_eq!(render(&state).await, "B=1/500;|Product b1;");
 }
 
 #[tokio::test]

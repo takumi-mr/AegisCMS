@@ -244,6 +244,8 @@ For usage, see [theme_and_publishing_guide.md](theme_and_publishing_guide.md#rev
 
 ## 5. Cache and Sessions
 
+Event bus resynchronization reloads redirects and notices and recomputes all declarative query results. An unreadable redirect or notice snapshot leaves the last applied version in place.
+
 - `CacheBackend` (`get` / `set` / `delete` / `exists` / `increment`). `memory` (default; works without additional middleware) and `redis` (auto-reconnect with `ConnectionManager`, `[cache.redis].timeout_ms`).
 - `MemoryCacheBackend` deletes expired entries in bulk on write when the entry count exceeds a threshold (twice the count after cleanup, minimum 1024), so that keys that expired without being read do not accumulate.
 - Sessions put `SessionData` as JSON in the cache (not saved in the DB). The token is `ses_{UUIDv4}`, taken from `Authorization: Bearer` or `X-Session-Id`. With Redis, the server process is stateless and can scale horizontally.

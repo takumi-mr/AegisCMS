@@ -326,21 +326,22 @@ pub struct RedirectTable {
 impl RedirectTable {
     /// DB から読む。読めない・壊れているときは警告して空にする（サイトは止めない）
     pub async fn load(db: &dyn DatabaseAdapter) -> Self {
-        match db.list_settings().await {
-            Ok(settings) => match settings.get(SETTING_KEY) {
-                Some(json) => match serde_json::from_str::<Vec<RedirectRule>>(json) {
-                    Ok(rules) => Self { rules },
-                    Err(e) => {
-                        tracing::warn!("Could not read the saved redirects, ignoring them: {}", e);
-                        Self::default()
-                    }
-                },
-                None => Self::default(),
-            },
+        match Self::try_load(db).await {
+            Ok(saved) => saved,
             Err(e) => {
                 tracing::warn!("Could not load the redirects: {}", e);
                 Self::default()
             }
+        }
+    }
+
+    pub(crate) async fn try_load(db: &dyn DatabaseAdapter) -> Result<Self> {
+        let settings = db.list_settings().await?;
+        match settings.get(SETTING_KEY) {
+            Some(json) => Ok(Self {
+                rules: serde_json::from_str(json)?,
+            }),
+            None => Ok(Self::default()),
         }
     }
 
