@@ -1191,6 +1191,31 @@ impl DatabaseAdapter for MySqlAdapter {
         Ok(())
     }
 
+    async fn apply_settings(&self, changes: &[(&str, Option<String>)]) -> Result<()> {
+        let db_error = |e: sqlx::Error| AegisError::Database(e.to_string());
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let upsert = build_setting_upsert(|_| "?".to_string(), true);
+        let delete = build_setting_delete(|_| "?".to_string());
+        let now = jiff::Timestamp::now().to_rfc3339_secs();
+        for (name, value) in changes {
+            match value {
+                Some(value) => sqlx::query(&upsert)
+                    .bind(*name)
+                    .bind(value)
+                    .bind(&now)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?,
+                None => sqlx::query(&delete)
+                    .bind(*name)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?,
+            };
+        }
+        tx.commit().await.map_err(db_error)
+    }
+
     async fn delete_setting(&self, name: &str) -> Result<()> {
         sqlx::query(&build_setting_delete(|_| "?".to_string()))
             .bind(name)

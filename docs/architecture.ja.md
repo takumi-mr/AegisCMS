@@ -49,6 +49,8 @@ AegisCMS の実装上の設計判断と、コードを変更するときに守�
 
 ### 2.2 `DatabaseAdapter`
 
+Admin Studio の「設定 › システム」で変更した運用設定は、`_aegis_settings` に一括でコミットしてから、更新を受けたノードに反映する。Redis 構成のほかのノードにはイベントバスで通知し、DB から設定一式を読み直す。購読の再接続・取りこぼし時と、通知の送信自体が失敗した場合に備えた 5 秒周期の照合でも読み直す。DB を読めない間は最後に適用した設定を維持する。
+
 - **SQLite は WAL モード**（`synchronous = NORMAL`）で開く。既定の rollback journal では書き込みが読み込みを止め、コミットごとに fsync するため、監査ログ（`database` 出力先はリクエスト中に同期で INSERT する）を書くリクエストが並ぶと詰まった（認証なしの 401 が並行 50 で約 490 req/s → WAL で約 3,900 req/s、p99 610ms → 44ms）。NORMAL は電源断で直前のコミットを失うことがあるが、DB が壊れることはない。
 - SQLite / PostgreSQL / MySQL の違い（プレースホルダ `?1` / `$1` / `?`、カラム情報の取得 `PRAGMA table_info` / `information_schema.columns`、接続プール）は `aegis_db::DatabaseAdapter` の実装に閉じ込める。ハンドラはアダプタ経由でのみ DB を扱う。
 - **libSQL (Turso) には対応しない**: SQL は SQLite 互換だが、sqlx に libSQL のドライバがなく、公式の `libsql` クレートは独自 API のため、アダプタを別 API で書き直すことになる。得られる価値も小さい。複数ノードで動かすなら PostgreSQL / MySQL で足りる。Turso が効くのはアプリがステートレスなサーバーレス / エッジ構成だが、AegisCMS は検索インデックス（Tantivy）・アップロードファイル・インメモリのキャッシュなど DB 以外のローカルのステートを持つため、DB だけ外に出しても構成は変わらない。単体運用は SQLite、スケールは PostgreSQL / MySQL という分担とする。

@@ -230,6 +230,8 @@ task bench:forum -- --levels 50,200 -d 3 --slo-p99 200
 
 ## 7. データベース実機検証 (PostgreSQL / MySQL)
 
+`task test:dbs` に含まれる複数台 E2E は、Docker Redis と一時 SQLite ファイルを共有する 2 つの AegisCMS プロセスを起動します。片方の管理 API でメンテナンスモードを変更し、両方の HTTP 応答への反映と、通知が届かない場合の定期照合を検証します。
+
 SQLite（`sqlite::memory:`）以外の実機 RDBMS 環境（PostgreSQL 16 / MySQL 8.0）での注文・在庫トランザクションやスキーママイグレーションの動作確認を行うため、専用の Docker Compose 構成（[`docker-compose.test-dbs.yml`](../docker-compose.test-dbs.yml)）とテストスイートを提供しています。
 
 ```bash

@@ -799,6 +799,9 @@ pub trait DatabaseAdapter:
     /// Save a setting (insert or overwrite)
     async fn set_setting(&self, name: &str, value: &str) -> Result<()>;
 
+    /// Apply a group of setting changes atomically. None removes an override.
+    async fn apply_settings(&self, changes: &[(&str, Option<String>)]) -> Result<()>;
+
     /// Save a setting only when it is not there yet. True when this call saved it (of several
     /// concurrent calls, exactly one); false when a value was already saved
     async fn insert_setting_if_absent(&self, name: &str, value: &str) -> Result<bool>;

@@ -21,12 +21,58 @@ async fn run_settings_test<A: DatabaseAdapter>(adapter: &A) {
     adapter.set_setting("test.key", "third").await.unwrap();
     let settings = adapter.list_settings().await.unwrap();
     assert_eq!(settings.get("test.key").map(String::as_str), Some("third"));
+    adapter
+        .apply_settings(&[
+            ("test.key", None),
+            ("test.batch", Some("committed".to_string())),
+        ])
+        .await
+        .unwrap();
+    let settings = adapter.list_settings().await.unwrap();
+    assert!(!settings.contains_key("test.key"));
+    assert_eq!(
+        settings.get("test.batch").map(String::as_str),
+        Some("committed")
+    );
 }
 
 #[tokio::test]
 async fn test_sqlite_insert_setting_if_absent() {
     let adapter = SqliteAdapter::connect("sqlite::memory:", 1).await.unwrap();
     run_settings_test(&adapter).await;
+}
+
+#[tokio::test]
+async fn settings_batch_rolls_back_earlier_writes_on_error() {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let adapter = SqliteAdapter::new(pool.clone());
+    adapter.init().await.unwrap();
+    adapter.set_setting("test.key", "original").await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER reject_test_setting BEFORE INSERT ON _aegis_settings
+         WHEN NEW.name = 'test.reject'
+         BEGIN SELECT RAISE(ABORT, 'Rejected test setting'); END;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(adapter
+        .apply_settings(&[
+            ("test.key", None),
+            ("test.reject", Some("value".to_string()))
+        ])
+        .await
+        .is_err());
+    let settings = adapter.list_settings().await.unwrap();
+    assert_eq!(
+        settings.get("test.key").map(String::as_str),
+        Some("original")
+    );
 }
 
 fn is_port_reachable(host_port: &str) -> bool {

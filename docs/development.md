@@ -241,6 +241,8 @@ task bench:forum -- --levels 50,200 -d 3 --slo-p99 200
 
 ## 7. Real-Database Verification (PostgreSQL / MySQL)
 
+The cluster E2E test in `task test:dbs` starts two AegisCMS processes that share Docker Redis and a temporary SQLite database. It changes maintenance mode through one node's admin API and checks both HTTP endpoints. It also verifies that both nodes pick up changes when a notification is missed.
+
 To check the behavior of order and inventory transactions and schema migrations on real RDBMS environments other than SQLite (`sqlite::memory:`) (PostgreSQL 16 / MySQL 8.0), a dedicated Docker Compose setup ([`docker-compose.test-dbs.yml`](../docker-compose.test-dbs.yml)) and test suite are provided.
 
 ```bash

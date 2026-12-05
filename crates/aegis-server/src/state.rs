@@ -67,6 +67,7 @@ pub struct AppState {
     /// お知らせバナー（DB の `_aegis_settings`。期間内で有効なものを公開ページに差し込む）
     pub notices: Arc<tokio::sync::RwLock<crate::notices::NoticeList>>,
     pub system: Arc<std::sync::RwLock<SystemOverrides>>,
+    pub(crate) system_update_lock: Arc<tokio::sync::Mutex<()>>,
     /// 外部 IdP ログイン（`[auth.oidc]`）。無効なら `None`
     pub oidc: Option<SsoLogin>,
     /// 外部 IdP ログイン（`[auth.saml]`）。無効なら `None`
@@ -204,6 +205,7 @@ impl AppState {
                 crate::notices::NoticeList::default(),
             )),
             system: Arc::new(std::sync::RwLock::new(SystemOverrides::default())),
+            system_update_lock: Arc::new(tokio::sync::Mutex::new(())),
             oidc: None,
             saml: None,
             commerce: None,

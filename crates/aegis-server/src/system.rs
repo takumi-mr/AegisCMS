@@ -108,6 +108,21 @@ impl SystemOverrides {
     }
 }
 
+/// Keep the current overrides when the shared database is temporarily unavailable.
+pub(crate) async fn refresh(state: &AppState) {
+    let _guard = state.system_update_lock.lock().await;
+    match state.db.list_settings().await {
+        Ok(settings) => {
+            *state
+                .system
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                SystemOverrides::from_settings(&settings);
+        }
+        Err(error) => tracing::warn!("Could not refresh system settings: {error}"),
+    }
+}
+
 /// 実際にシステム上で有効な設定値
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemSettings {
@@ -284,6 +299,7 @@ pub async fn update_system_settings(
 
     validate_system_overrides(&next).map_err(bad_request)?;
 
+    let guard = state.system_update_lock.lock().await;
     let previous = state
         .system
         .read()
@@ -294,8 +310,8 @@ pub async fn update_system_settings(
         role: session.role,
     });
 
-    let saved = async {
-        // 各キーを DB に保存または削除
+    let saved = {
+        // Publish one committed snapshot for all of the related overrides.
         let pairs: [(&str, Option<String>); 9] = [
             (
                 MAINTENANCE_MODE_SETTING,
@@ -335,15 +351,8 @@ pub async fn update_system_settings(
             ),
         ];
 
-        for (key, val) in pairs {
-            match val {
-                Some(v) => state.db.set_setting(key, &v).await?,
-                None => state.db.delete_setting(key).await?,
-            }
-        }
-        Ok::<(), aegis_core::AegisError>(())
-    }
-    .await;
+        state.db.apply_settings(&pairs).await
+    };
 
     match saved {
         Ok(()) => {
@@ -351,6 +360,8 @@ pub async fn update_system_settings(
                 .system
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
+            drop(guard);
+            crate::cluster::announce(&state, crate::cluster::TOPIC_SYSTEM_SETTINGS, "").await;
 
             state
                 .audit
@@ -375,6 +386,7 @@ pub async fn update_system_settings(
             }))
         }
         Err(e) => {
+            drop(guard);
             state
                 .audit
                 .record(
