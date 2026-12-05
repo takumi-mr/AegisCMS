@@ -43,8 +43,6 @@
     "vitest": "5.1.0"
   },
   "overrides": {
-    "glob": {
-      "minimatch": "^11.0.5"
-    }
+    "glob": "^14.0.6"
   }
 }

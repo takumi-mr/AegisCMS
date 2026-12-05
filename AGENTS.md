@@ -101,6 +101,10 @@ task docker:dbs:down
 - MySQL の索引の長さは、`crates/aegis-db/tests/mysql_index_size.rs` が CI でも検査します（`VARCHAR(255)` の列を 4 列並べるような索引は、`col(64)` のように先頭の文字数を絞る）。ただし実機での確認の代わりにはなりません。
 - カバレッジを実機 DB つきで測るときは、コンテナを起動したうえで `task coverage` を実行します。
 
+### 2b. `admin/package-lock.json` を Windows で更新するとき
+
+Windows で lock を再生成すると、Linux の `npm ci` が必要とする最上位の `@emnapi/core`・`@emnapi/runtime` が移動します（Windows の `npm ci` は通るため、手元では気づけません）。コミット前に差分を確かめ、意図した依存以外のエントリは元に戻してから、`npm --prefix admin ci` が通ることを確認します。
+
 ---
 
 ## 3. ブランチ運用規約 (Branch Strategy)
