@@ -22,4 +22,3 @@
 ## 未着手タスク (Backlog)
 
 - TypeScript 7.1 の安定版が出たら、`admin/package.json` の併置（`typescript` は TypeScript 6 の互換パッケージ、`@typescript/native` は `tsc` に使う 7）を `typescript` 1 つに戻す。併置は Storybook の docgen が TypeScript 7.0 の API を使えないため。戻すときは `build-storybook` に TypeScript の警告が出ず、Controls に props が出ることを確認し、ライセンス一覧を作り直す（`task licenses:generate`）。
-- バックアップの復元を適用する前に衝突とスキーマ適合性を確認し、途中失敗時の復旧手順を整える。

@@ -561,6 +561,11 @@ A simple benchmark (4 vCPU, oha from the same machine, 50 concurrent, 50 article
     - **When restoring a backup taken with an old schema into a new schema, replace `schemas_dir` with the new schema before restoring** (restore reads the current `schemas_dir`, not the schema contained in the backup).
 - **Safe collision control (`--overwrite`)**:
     - By default (`overwrite = false`), if IDs/keys of existing users, content, settings, etc. collide, it stops with a validation error to prevent destroying existing data by mistake. Only when `--overwrite` is specified does it replace existing records and restore.
+- **The check before writing** (`crates/aegis-backup/src/restore/preflight.rs`):
+    - It reads every entry and checks ID and key collisions, unique values, and storage keys before writing starts. Unique values are followed in writing order, each replaced record releasing its values and claiming new ones, so a value an earlier record frees is available to a later one.
+    - The constraints of content tables are read from **the actual columns of the destination** (`DatabaseAdapter::content_columns`), not from the schema. A column added with `ALTER TABLE ADD COLUMN` has no NOT NULL or UNIQUE, so guessing from the schema would refuse restores that would succeed.
+    - When you add a restore section (a new table), add its check to `preflight.rs` together with the write in `restore.rs`.
+    - The whole restore is not one transaction (writes go through separate adapter methods, and storage is outside the database). A failure the check cannot foresee returns where it stopped and how to recover ([backup-restore.md](backup-restore.md)). Length limits of system tables, and collisions caused by the case-insensitive collation of MySQL, are not checked.
 
 ## 18. Theme Dev Server (`aegis-server theme dev`)
 

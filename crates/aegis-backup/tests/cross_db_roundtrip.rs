@@ -321,6 +321,89 @@ async fn hop(
         "{label}"
     );
     verify(to, schemas, label).await;
+
+    // 同じ内容の上に上書きで戻しても、書く前の検査で誤って衝突にならない
+    restore_from_reader(
+        to,
+        &to_storage,
+        schemas,
+        &RestoreOptions {
+            overwrite: true,
+            ..Default::default()
+        },
+        Cursor::new(&zip),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{label}: restore with overwrite failed: {e}"));
+    verify(to, schemas, label).await;
+}
+
+/// SQLite には入るが、復元先の列（`VARCHAR(255)`）や一意の値と合わないレコードは、
+/// 復元先の実際の表を読んで、書く前に見つける
+async fn rejects_before_writing(
+    to: &Arc<dyn DatabaseAdapter>,
+    schemas: &HashMap<String, SchemaDefinition>,
+    label: &str,
+) {
+    let from = sqlite().await;
+    prepare(&from, schemas).await;
+    from.set_setting("only.in.this.backup", "x").await.unwrap();
+    from.insert_content(
+        &schemas["article"],
+        &ContentRecord {
+            id: "art-long".to_string(),
+            content_type: "article".to_string(),
+            title: "あ".repeat(256),
+            // 復元先の `art-1` が使っている slug
+            slug: "hello".to_string(),
+            status: "draft".to_string(),
+            blocks_json: "[]".to_string(),
+            author_id: None,
+            published_at: None,
+            unpublish_at: None,
+            created_at: TS.to_string(),
+            updated_at: TS.to_string(),
+            custom_fields: HashMap::new(),
+        },
+    )
+    .await
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let empty = storage(&dir);
+    let mut zip = Vec::new();
+    dump_to_writer(
+        &from,
+        &empty,
+        schemas,
+        &DumpOptions::default(),
+        Cursor::new(&mut zip),
+    )
+    .await
+    .unwrap();
+
+    let error = restore_from_reader(
+        to,
+        &empty,
+        schemas,
+        &RestoreOptions::default(),
+        Cursor::new(&zip),
+    )
+    .await
+    .expect_err(label)
+    .to_string();
+    assert!(
+        error.contains("before writing any records")
+            && error.contains("longer than the 255 characters")
+            && error.contains("slug 'hello' is already used"),
+        "{label}: {error}"
+    );
+    assert!(
+        !to.list_settings()
+            .await
+            .unwrap()
+            .contains_key("only.in.this.backup"),
+        "{label}"
+    );
 }
 
 /// SQLite → PostgreSQL → MySQL → SQLite と、バックアップを渡していく
@@ -348,6 +431,7 @@ async fn test_backup_restores_across_database_kinds() {
                 &format!("{current_label} -> {label}"),
             )
             .await;
+            rejects_before_writing(&db, &schemas, label).await;
             current = db;
             current_label = label;
         }

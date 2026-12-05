@@ -870,6 +870,53 @@ impl DatabaseAdapter for MySqlAdapter {
         Ok(true)
     }
 
+    async fn content_columns(&self, schema: &SchemaDefinition) -> Result<Vec<crate::ColumnInfo>> {
+        let db_err = |e: sqlx::Error| AegisError::Database(e.to_string());
+        let table = schema.table_name();
+        // information_schema の文字列は版によってバイナリ型で返るので、CHAR に直して読む
+        let unique: std::collections::HashSet<String> = sqlx::query_scalar::<_, String>(
+            "SELECT CAST(MIN(COLUMN_NAME) AS CHAR) FROM information_schema.STATISTICS \
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND NON_UNIQUE = 0 \
+             AND INDEX_NAME <> 'PRIMARY' GROUP BY INDEX_NAME HAVING COUNT(*) = 1",
+        )
+        .bind(&table)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?
+        .into_iter()
+        .collect();
+        let rows = sqlx::query(
+            "SELECT CAST(COLUMN_NAME AS CHAR) AS name, CAST(DATA_TYPE AS CHAR) AS data_type, \
+             CAST(IS_NULLABLE AS CHAR) AS is_nullable, \
+             CAST(COLUMN_DEFAULT IS NOT NULL AS SIGNED) AS has_default, \
+             CAST(CHARACTER_MAXIMUM_LENGTH AS SIGNED) AS max_chars \
+             FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+        )
+        .bind(&table)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        rows.into_iter()
+            .map(|row| {
+                let name: String = row.try_get("name").map_err(db_err)?;
+                Ok(crate::ColumnInfo {
+                    data_type: row
+                        .try_get::<String, _>("data_type")
+                        .map_err(db_err)?
+                        .to_ascii_lowercase(),
+                    nullable: row.try_get::<String, _>("is_nullable").map_err(db_err)? == "YES",
+                    has_default: row.try_get::<i64, _>("has_default").map_err(db_err)? != 0,
+                    unique: unique.contains(&name),
+                    max_chars: row
+                        .try_get::<Option<i64>, _>("max_chars")
+                        .map_err(db_err)?
+                        .and_then(|n| u64::try_from(n).ok()),
+                    name,
+                })
+            })
+            .collect()
+    }
+
     async fn delete_content(&self, schema: &SchemaDefinition, id: &str) -> Result<bool> {
         let db_err = |e: sqlx::Error| AegisError::Database(e.to_string());
         let mut tx = self.pool.begin().await.map_err(db_err)?;

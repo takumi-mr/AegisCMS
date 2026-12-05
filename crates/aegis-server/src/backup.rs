@@ -139,14 +139,18 @@ pub async fn run_restore(config: &AegisConfig, args: RestoreArgs) -> anyhow::Res
     let query_service =
         crate::queries::QueryService::load(&config.queries, &config.paths.queries_dir, &schemas)?;
 
-    let summary = restore_from_file(&db, &storage, &schemas, &options, &args.input).await?;
+    let restored = restore_from_file(&db, &storage, &schemas, &options, &args.input).await;
     // 公開側の列（副表）は公開の記録から導ける派生データなので、復元したデータに合わせて作り直す
-    if !args.no_database {
-        let rebuilt =
-            crate::queries::prepare_columns_of(&query_service, db.as_ref(), &schemas, true).await?;
-        if rebuilt > 0 {
-            println!("Rebuilt the published columns of declarative queries ({rebuilt} tables)");
-        }
+    // 途中で失敗した場合も、書き込まれた分に合わせて作り直す。復元の失敗は、作り直しの失敗より先に返す
+    let rebuilt = if args.no_database {
+        Ok(0)
+    } else {
+        crate::queries::prepare_columns_of(&query_service, db.as_ref(), &schemas, true).await
+    };
+    let summary = restored?;
+    let rebuilt = rebuilt?;
+    if rebuilt > 0 {
+        println!("Rebuilt the published columns of declarative queries ({rebuilt} tables)");
     }
     println!(
         "Restored from {} ({} tables / {} records, {} storage files / {} bytes)",

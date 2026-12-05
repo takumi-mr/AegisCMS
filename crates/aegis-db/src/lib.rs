@@ -176,6 +176,21 @@ pub enum ContentPublicationChange {
     Unpublish,
 }
 
+/// A column of a content table as it actually is in the database (not as the schema describes it:
+/// an existing table keeps its old constraints)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnInfo {
+    pub name: String,
+    /// The column type as the database reports it, lowercased
+    pub data_type: String,
+    pub nullable: bool,
+    pub has_default: bool,
+    /// Covered by a single-column unique index (the primary key is not counted)
+    pub unique: bool,
+    /// Longest text in characters, when the database enforces one
+    pub max_chars: Option<u64>,
+}
+
 pub fn record_from_content_version(version: &ContentVersionRecord) -> Result<ContentRecord> {
     serde_json::from_str(&version.snapshot_json)
         .map_err(|e| AegisError::Database(format!("Invalid content version snapshot: {}", e)))
@@ -712,6 +727,9 @@ pub trait DatabaseAdapter:
         unpublish_at: &str,
         updated_at: &str,
     ) -> Result<bool>;
+
+    /// The columns of the content table of `schema`, read from the database
+    async fn content_columns(&self, schema: &SchemaDefinition) -> Result<Vec<ColumnInfo>>;
 
     /// Delete a content record by id. Returns false when no record has that id
     async fn delete_content(&self, schema: &SchemaDefinition, id: &str) -> Result<bool>;
