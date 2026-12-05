@@ -6,6 +6,8 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 use crate::setup::{is_initialized, InitOptions};
 use crate::state::AppState;
@@ -18,6 +20,8 @@ pub struct SetupStatusResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct SetupRequest {
+    #[serde(default)]
+    pub setup_token: String,
     #[serde(default = "default_site_title")]
     pub site_title: String,
     pub admin_username: String,
@@ -61,6 +65,15 @@ pub async fn setup_status(State(state): State<Arc<AppState>>) -> impl IntoRespon
 const SETUP_CLAIM_KEY: &str = "setup:claim";
 const SETUP_CLAIM_TTL_SECS: u64 = 3600;
 
+fn web_setup_token(state: &AppState) -> Option<&str> {
+    state
+        .config
+        .server
+        .setup_token
+        .as_deref()
+        .filter(|token| token.trim().len() >= 32)
+}
+
 /// `POST /api/v1/setup`
 /// Initialize AegisCMS with the first administrator account and initial data.
 /// Returns 403 Forbidden if user accounts already exist.
@@ -89,6 +102,27 @@ pub async fn setup_init(
             );
         }
         Ok(false) => {}
+    }
+
+    let Some(token) = web_setup_token(&state) else {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "code": "WEB_SETUP_DISABLED",
+                "error": "Web setup is disabled. Run aegis-server init or configure a setup token.",
+            })),
+        );
+    };
+    let expected: [u8; 32] = Sha256::digest(token).into();
+    let supplied: [u8; 32] = Sha256::digest(&payload.setup_token).into();
+    if !bool::from(expected.ct_eq(&supplied)) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "code": "INVALID_SETUP_TOKEN",
+                "error": "A valid setup token is required.",
+            })),
+        );
     }
 
     // 2. Validate input
@@ -185,6 +219,14 @@ pub async fn setup_page(State(state): State<Arc<AppState>>) -> Response {
     if let Ok(true) = is_initialized(state.db.as_ref()).await {
         let admin_path = state.config.server.admin_path();
         return axum::response::Redirect::to(&format!("{}/", admin_path)).into_response();
+    }
+
+    if web_setup_token(&state).is_none() {
+        return (
+            StatusCode::FORBIDDEN,
+            "Web setup is disabled. Run aegis-server init or configure a setup token.",
+        )
+            .into_response();
     }
 
     let html = r#"<!DOCTYPE html>
@@ -320,6 +362,9 @@ pub async fn setup_page(State(state): State<Arc<AppState>>) -> Response {
         <input type="text" id="site_title" value="AegisCMS" required>
       </div>
       <div class="field">
+        <label for="setup_token">Setup token</label>
+        <input type="password" id="setup_token" autocomplete="off" required>
+
         <label for="admin_username">Admin Username</label>
         <input type="text" id="admin_username" value="admin" required>
       </div>
@@ -357,6 +402,41 @@ mod tests {
     use std::collections::HashMap;
     use tower::ServiceExt;
 
+    const TEST_SETUP_TOKEN: &str = "test-setup-token-at-least-32-bytes";
+
+    #[tokio::test]
+    async fn web_setup_requires_a_configured_token() {
+        for (token, code) in [
+            (None, "WEB_SETUP_DISABLED"),
+            (Some(TEST_SETUP_TOKEN), "INVALID_SETUP_TOKEN"),
+        ] {
+            let mut config = AegisConfig::default();
+            config.server.setup_token = token.map(str::to_owned);
+            let state = crate::test_support::test_state_with_config(
+                config,
+                aegis_runtime::PluginSupervisor::new(),
+            )
+            .await;
+            let request = Request::post("/api/v1/setup")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"admin_username": "admin", "admin_password": "test-password"})
+                        .to_string(),
+                ))
+                .unwrap();
+            let response = crate::app::router(&state.config, state.clone())
+                .oneshot(request)
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["code"], code);
+        }
+    }
+
     #[tokio::test]
     async fn test_setup_endpoints_and_guard() {
         let temp_dir = tempfile::tempdir().unwrap();
@@ -376,6 +456,7 @@ fields:
 
         let db_file = temp_dir.path().join("test_setup_api.db");
         let mut config = AegisConfig::default();
+        config.server.setup_token = Some(TEST_SETUP_TOKEN.to_owned());
         config.database.url = format!("sqlite://{}?mode=rwc", db_file.to_str().unwrap());
         config.paths.schemas_dir = schemas_dir;
 
@@ -436,6 +517,7 @@ fields:
         // 3. Validation error: password too short
         let invalid_req = serde_json::json!({
             "site_title": "Test Site",
+            "setup_token": TEST_SETUP_TOKEN,
             "admin_username": "admin",
             "admin_password": "short"
         });
@@ -452,6 +534,7 @@ fields:
         // 4. Successful setup
         let setup_payload = serde_json::json!({
             "site_title": "My Web Setup Site",
+            "setup_token": TEST_SETUP_TOKEN,
             "admin_username": "webadmin",
             "admin_password": "strong_password_123",
             "admin_email": "admin@example.com",
@@ -512,6 +595,7 @@ fields:
         let temp_dir = tempfile::tempdir().unwrap();
         let db_file = temp_dir.path().join("concurrent_setup.db");
         let mut config = AegisConfig::default();
+        config.server.setup_token = Some(TEST_SETUP_TOKEN.to_owned());
         config.database.url = format!("sqlite://{}?mode=rwc", db_file.to_str().unwrap());
         config.paths.schemas_dir = temp_dir.path().join("schemas");
         tokio::fs::create_dir_all(&config.paths.schemas_dir)
@@ -537,6 +621,7 @@ fields:
             tasks.spawn(async move {
                 let body = serde_json::json!({
                     "site_title": "Site",
+                    "setup_token": TEST_SETUP_TOKEN,
                     "admin_username": format!("admin{n}"),
                     "admin_password": "admin-password-1",
                     "create_sample_data": false

@@ -78,7 +78,7 @@ Open `http://localhost:8080/`. Admin Studio is built into the executable, and is
 
 A new site has no accounts. There are two ways to create the first administrator.
 
-**In the browser (easiest).** Open `/admin/`. A new site shows **Initial Setup**: enter a site title, a username and a password, and you are signed in ([Admin Studio](admin-studio.md#1-first-sign-in)). Until this is done, the first person who opens `/admin/` becomes the administrator, so do it before the site is reachable from the internet.
+**In the browser.** Web setup is disabled by default. To enable it, set `setup_token = "env:AEGIS_SETUP_TOKEN"` under `[server]` and provide a random secret of at least 32 bytes in that environment variable. Restart the server, open `/admin/` over HTTPS, and enter the same token in the setup form. Remove the setting after setup. [Admin Studio](admin-studio.md#1-first-sign-in)
 
 **On the server.** Create the administrator on the machine that runs AegisCMS, so nobody else can get there first:
 

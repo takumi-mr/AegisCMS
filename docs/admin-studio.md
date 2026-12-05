@@ -14,10 +14,11 @@ This page covers signing in, what each part of the screen is for, and what each 
 
 ### A new site: initial setup
 
-The first time you open `/admin/` on a new site, there are no accounts yet, so Admin Studio shows **Initial Setup** instead of the sign-in form. Fill in:
+When a new site has no accounts, Admin Studio shows **Initial Setup**. To use this form, first enable web setup with a secret token. [Installation](install.md#4-create-an-administrator)
 
 | Field                     | Notes                                                          |
 | ------------------------- | -------------------------------------------------------------- |
+| **Setup token**           | The secret configured in `[server].setup_token`.               |
 | **Site Title**            | The name of your site. You can change it later in Settings.    |
 | **Admin Username**        | The first administrator.                                       |
 | **Admin Password**        | At least 8 characters.                                         |
@@ -25,9 +26,6 @@ The first time you open `/admin/` on a new site, there are no accounts yet, so A
 | **Create sample content** | Adds a welcome article and page. Turn it off for a clean site. |
 
 Click **Complete Installation** and you are signed in.
-
-> [!WARNING]
-> Until this is done, **the first person to open `/admin/` becomes the administrator**. Complete the setup before you publish the site on the internet, or create the administrator on the server instead with `aegis-server user add` ([Installing](install.md#4-create-an-administrator)).
 
 ### Signing in
 

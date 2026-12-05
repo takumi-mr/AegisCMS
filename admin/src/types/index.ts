@@ -1445,6 +1445,7 @@ export interface SetupStatusResponse {
 }
 
 export interface SetupPayload {
+  setup_token: string;
   site_title: string;
   admin_username: string;
   admin_password: string;

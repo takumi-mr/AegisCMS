@@ -25,10 +25,9 @@ pub fn create_storage_backend(
                 config.local.upload_dir,
                 public_url_prefix
             );
-            Ok(Arc::new(LocalStorageBackend::new(
-                &config.local.upload_dir,
-                public_url_prefix,
-            )))
+            let storage = LocalStorageBackend::new(&config.local.upload_dir, public_url_prefix);
+            storage.prepare_private_contact_dir()?;
+            Ok(Arc::new(storage))
         }
         StorageBackendKind::S3 => {
             tracing::info!(

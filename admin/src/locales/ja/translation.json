@@ -621,6 +621,7 @@
       "title": "初期セットアップ",
       "subtitle": "サイトの基本設定と管理者アカウントの作成を行います。",
       "siteTitle": "サイト名",
+      "token": "セットアップトークン",
       "adminUsername": "管理者ユーザー名",
       "adminPassword": "管理者パスワード (8文字以上)",
       "adminEmail": "管理者メールアドレス (任意)",

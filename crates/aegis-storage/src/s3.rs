@@ -251,9 +251,14 @@ impl S3StorageBackend {
     }
 }
 
-#[async_trait]
-impl StorageBackend for S3StorageBackend {
-    async fn put(&self, key: &str, data: &[u8], content_type: &str) -> Result<StorageMeta> {
+impl S3StorageBackend {
+    async fn write_object(
+        &self,
+        key: &str,
+        data: &[u8],
+        content_type: &str,
+        create_only: bool,
+    ) -> Result<Option<StorageMeta>> {
         let (url, host) = self.build_endpoint_url(key);
         let payload_hash = hex::encode(Sha256::digest(data));
 
@@ -262,7 +267,14 @@ impl StorageBackend for S3StorageBackend {
             .map_err(|e| AegisError::Database(format!("Invalid S3 URL: {}", e)))?;
         let path = parsed_url.path();
 
-        let headers = self.sign_request("PUT", path, "", &host, &payload_hash, Some(content_type));
+        let mut headers =
+            self.sign_request("PUT", path, "", &host, &payload_hash, Some(content_type));
+        if create_only {
+            headers.insert(
+                reqwest::header::IF_NONE_MATCH,
+                HeaderValue::from_static("*"),
+            );
+        }
 
         let res = self
             .client
@@ -273,6 +285,14 @@ impl StorageBackend for S3StorageBackend {
             .await
             .map_err(|e| AegisError::Database(format!("S3 PUT failed: {}", e)))?;
 
+        if create_only
+            && matches!(
+                res.status(),
+                reqwest::StatusCode::PRECONDITION_FAILED | reqwest::StatusCode::CONFLICT
+            )
+        {
+            return Ok(None);
+        }
         if !res.status().is_success() {
             let status = res.status();
             let err_text = res.text().await.unwrap_or_default();
@@ -283,12 +303,30 @@ impl StorageBackend for S3StorageBackend {
         }
 
         let public_url = self.public_url(key);
-        Ok(StorageMeta {
+        Ok(Some(StorageMeta {
             key: key.to_string(),
             url: public_url,
             size: data.len(),
             content_type: content_type.to_string(),
-        })
+        }))
+    }
+}
+
+#[async_trait]
+impl StorageBackend for S3StorageBackend {
+    async fn put(&self, key: &str, data: &[u8], content_type: &str) -> Result<StorageMeta> {
+        self.write_object(key, data, content_type, false)
+            .await?
+            .ok_or_else(|| AegisError::Internal("Unconditional storage write failed".to_string()))
+    }
+
+    async fn put_if_absent(
+        &self,
+        key: &str,
+        data: &[u8],
+        content_type: &str,
+    ) -> Result<Option<StorageMeta>> {
+        self.write_object(key, data, content_type, true).await
     }
 
     async fn get(&self, key: &str) -> Result<Vec<u8>> {

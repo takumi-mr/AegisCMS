@@ -478,91 +478,91 @@
     },
     {
       "name": "cranelift-assembler-x64",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": null,
       "description": "A Cranelift-specific x64 assembler"
     },
     {
       "name": "cranelift-assembler-x64-meta",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": null,
       "description": "Generate a Cranelift-specific assembler for x64 instructions"
     },
     {
       "name": "cranelift-bforest",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "A forest of B+-trees"
     },
     {
       "name": "cranelift-bitset",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Various bitset stuff for use inside Cranelift"
     },
     {
       "name": "cranelift-codegen",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Low-level code generator library"
     },
     {
       "name": "cranelift-codegen-meta",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Metaprogram for cranelift-codegen code generator library"
     },
     {
       "name": "cranelift-codegen-shared",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "For code shared between cranelift-codegen-meta and cranelift-codegen"
     },
     {
       "name": "cranelift-control",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "White-box fuzz testing framework"
     },
     {
       "name": "cranelift-entity",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Data structures using entity references as mapping keys"
     },
     {
       "name": "cranelift-frontend",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Cranelift IR builder helper"
     },
     {
       "name": "cranelift-isle",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime/tree/main/cranelift/isle",
       "description": "ISLE: Instruction Selection and Lowering Expressions. A domain-specific language for instruction selection in Cranelift."
     },
     {
       "name": "cranelift-native",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Support for targeting the host with Cranelift"
     },
     {
       "name": "cranelift-srcgen",
-      "version": "0.137.3",
+      "version": "0.137.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Helper functions for generating Rust and ISLE files"
@@ -2039,7 +2039,7 @@
     },
     {
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "license": "Apache-2.0 OR MIT",
       "repository": "https://github.com/taiki-e/pin-project-lite",
       "description": "A lightweight version of pin-project written with declarative macros.\n"
@@ -2151,14 +2151,14 @@
     },
     {
       "name": "pulley-interpreter",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime/tree/main/pulley",
       "description": "The Pulley interpreter, its bytecode definition, encoder, decoder, and etc..."
     },
     {
       "name": "pulley-macros",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime/tree/main/pulley/macros",
       "description": "Internal pulley macros"
@@ -3418,91 +3418,91 @@
     },
     {
       "name": "wasmtime",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "High-level API to expose the Wasmtime runtime"
     },
     {
       "name": "wasmtime-environ",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "Standalone environment support for WebAssembly code in Cranelift"
     },
     {
       "name": "wasmtime-internal-cache",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Support for automatic module caching with Wasmtime"
     },
     {
       "name": "wasmtime-internal-component-macro",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Macros for deriving component interface types from Rust types"
     },
     {
       "name": "wasmtime-internal-component-util",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Utility types and functions to support the component model in Wasmtime"
     },
     {
       "name": "wasmtime-internal-core",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": null,
       "description": "INTERNAL: Wasmtime's core utilities and helpers with minimal dependencies"
     },
     {
       "name": "wasmtime-internal-cranelift",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Integration between Cranelift and Wasmtime"
     },
     {
       "name": "wasmtime-internal-fiber",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Fiber support for Wasmtime"
     },
     {
       "name": "wasmtime-internal-jit-debug",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: JIT debug interfaces support for Wasmtime"
     },
     {
       "name": "wasmtime-internal-jit-icache-coherence",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Utilities for JIT icache maintenance"
     },
     {
       "name": "wasmtime-internal-unwinder",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Wasmtime's unwind format and unwinder"
     },
     {
       "name": "wasmtime-internal-versioned-export-macros",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: Macros for defining versioned exports in Wasmtime"
     },
     {
       "name": "wasmtime-internal-wit-bindgen",
-      "version": "50.0.3",
+      "version": "50.0.4",
       "license": "Apache-2.0 WITH LLVM-exception",
       "repository": "https://github.com/bytecodealliance/wasmtime",
       "description": "INTERNAL: `*.wit` support for the `wasmtime` crate's macros"

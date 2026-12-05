@@ -13,6 +13,7 @@
 
     const payload = {
       site_title: document.getElementById('site_title').value.trim(),
+      setup_token: document.getElementById('setup_token').value,
       admin_username: document.getElementById('admin_username').value.trim(),
       admin_password: document.getElementById('admin_password').value,
       admin_email: document.getElementById('admin_email').value.trim() || null,

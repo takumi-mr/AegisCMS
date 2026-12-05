@@ -755,22 +755,52 @@ async fn import_media(
             .map(|t| t.split(';').next().unwrap_or("").trim().to_string())
             .filter(|t| !t.is_empty() && t != "text/html")
             .unwrap_or_else(|| guess_content_type(&file_name).to_string());
-        match client.upload(&key, &file_name, &content_type, data).await {
-            Ok((StatusCode::CREATED | StatusCode::OK, meta)) => {
-                if let Some(new_url) = meta.get("url").and_then(Value::as_str) {
-                    by_id.insert(item.id, new_url.to_string());
-                    // 本文には http と https の両方で書かれていることがある
-                    map.push((url.to_string(), new_url.to_string()));
-                    if let Some(rest) = url.strip_prefix("https://") {
-                        map.push((format!("http://{rest}"), new_url.to_string()));
-                    } else if let Some(rest) = url.strip_prefix("http://") {
-                        map.push((format!("https://{rest}"), new_url.to_string()));
+        let (status, meta) = match client.upload(&key, &file_name, &content_type, &data).await {
+            Ok(result) => result,
+            Err(e) => {
+                report.failed("media", url, &e);
+                continue;
+            }
+        };
+        let Some(new_url) = meta["url"].as_str().filter(|url| !url.is_empty()) else {
+            report.failed("media", url, &error_of(status, &meta));
+            continue;
+        };
+        match status {
+            StatusCode::CREATED | StatusCode::OK => report.created("media"),
+            StatusCode::CONFLICT if meta["code"] == "storage_key_conflict" => {
+                match client.asset_matches(new_url, &data).await {
+                    Ok(true) => report.existing("media"),
+                    Ok(false) => {
+                        report.failed(
+                            "media",
+                            url,
+                            "The destination key contains a different file",
+                        );
+                        continue;
                     }
-                    report.created("media");
+                    Err(e) => {
+                        report.failed(
+                            "media",
+                            url,
+                            &format!("Could not verify the existing file: {e}"),
+                        );
+                        continue;
+                    }
                 }
             }
-            Ok((status, body)) => report.failed("media", url, &error_of(status, &body)),
-            Err(e) => report.failed("media", url, &e),
+            _ => {
+                report.failed("media", url, &error_of(status, &meta));
+                continue;
+            }
+        }
+        by_id.insert(item.id, new_url.to_string());
+        // 本文には http と https の両方で書かれていることがある
+        map.push((url.to_string(), new_url.to_string()));
+        if let Some(rest) = url.strip_prefix("https://") {
+            map.push((format!("http://{rest}"), new_url.to_string()));
+        } else if let Some(rest) = url.strip_prefix("http://") {
+            map.push((format!("https://{rest}"), new_url.to_string()));
         }
     }
     (by_id, map)

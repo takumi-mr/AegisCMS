@@ -70,10 +70,10 @@ impl Client {
         key: &str,
         file_name: &str,
         content_type: &str,
-        data: Vec<u8>,
+        data: &[u8],
     ) -> Result<(StatusCode, Value), String> {
         let boundary = format!("aegis-{}", uuid::Uuid::new_v4().simple());
-        let body = multipart_body(&boundary, key, file_name, content_type, &data);
+        let body = multipart_body(&boundary, key, file_name, content_type, data);
         let response = self
             .http
             .post(format!("{}/api/v1/storage/upload", self.base))
@@ -107,6 +107,28 @@ impl Client {
             .map(str::to_string);
         let bytes = response.bytes().await.map_err(|e| e.to_string())?;
         Ok((bytes.to_vec(), content_type))
+    }
+
+    /// Compare an existing public asset without buffering another copy or sending the session token.
+    pub async fn asset_matches(&self, url: &str, mut expected: &[u8]) -> Result<bool, String> {
+        let url = reqwest::Url::parse(&self.base)
+            .and_then(|base| base.join(url))
+            .map_err(|e| e.to_string())?;
+        let mut response = self
+            .http
+            .get(url)
+            .header(reqwest::header::CACHE_CONTROL, "no-cache")
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|e| e.to_string())?;
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+            let Some(rest) = expected.strip_prefix(chunk.as_ref()) else {
+                return Ok(false);
+            };
+            expected = rest;
+        }
+        Ok(expected.is_empty())
     }
 }
 

@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Multipart, Path, Query, State},
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
     http::StatusCode,
     response::IntoResponse,
     Json,
@@ -18,6 +18,17 @@ const DEFAULT_LIST_LIMIT: usize = 50;
 const MAX_LIST_LIMIT: usize = 500;
 /// 一覧のために走査するオブジェクト数の上限（超えた分は `truncated: true` で通知）
 const MAX_LIST_SCAN: usize = 10_000;
+const MAX_STORAGE_KEY_BYTES: usize = 4096;
+
+pub(crate) fn is_contact_storage_key(key: &str) -> bool {
+    first_storage_component(key).is_some_and(|part| part.eq_ignore_ascii_case("contact"))
+}
+
+fn first_storage_component(key: &str) -> Option<&str> {
+    key.split(['/', '\\'])
+        .map(|part| part.trim_end_matches(['.', ' ']))
+        .find(|part| !part.is_empty())
+}
 
 /// アップロード・削除で受け取るストレージキーが安全かを検証する。
 /// `..`、絶対パス（Windows のドライブレター `C:\...`・UNC パス `\\host\share\...` を含む）、NTFS の
@@ -84,7 +95,8 @@ fn select_objects(
     include_avatars: bool,
 ) -> (Vec<StorageObject>, usize) {
     objects.retain(|o| {
-        (include_avatars || !o.key.starts_with("avatars/"))
+        !is_contact_storage_key(&o.key)
+            && (include_avatars || !o.key.starts_with("avatars/"))
             && content_type.is_none_or(|ct| o.content_type.starts_with(ct))
             && query.is_none_or(|q| o.key.to_lowercase().contains(q))
     });
@@ -157,46 +169,67 @@ pub async fn upload_file(
     State(state): State<Arc<AppState>>,
     _session: ContributorSession,
     audit: AuditContext,
-    mut multipart: Multipart,
+    mut request: Request,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    let max_mb = state.system().max_upload_mb;
+    let max_bytes = usize::try_from(max_mb.saturating_mul(1024 * 1024)).unwrap_or(usize::MAX);
+    DefaultBodyLimit::max(max_bytes.saturating_add(64 * 1024)).apply(&mut request);
+    let too_large = || {
+        (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({"error": format!("File is too large (limit: {max_mb} MB)")})),
+        )
+    };
+    let mut multipart = Multipart::from_request(request, &state)
+        .await
+        .map_err(|e| (e.status(), Json(json!({"error": e.body_text()}))))?;
+    let multipart_error = |e: axum::extract::multipart::MultipartError| {
+        if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            too_large()
+        } else {
+            (e.status(), Json(json!({"error": "Invalid multipart body"})))
+        }
+    };
     let mut file_data: Option<Vec<u8>> = None;
     let mut file_name: Option<String> = None;
-    let mut content_type: Option<String> = None;
     let mut custom_key: Option<String> = None;
 
-    while let Ok(Some(field)) = multipart.next_field().await {
-        let name = field.name().unwrap_or_default().to_string();
-        if name == "file" {
-            file_name = field.file_name().map(|s| s.to_string());
-            content_type = field.content_type().map(|s| s.to_string());
-            let bytes = field.bytes().await.map_err(|e| {
-                // 上限超過は 413 として返す（axum の MultipartError が適切なステータスを持つ）
-                let status = e.status();
-                let max_mb = state.system().max_upload_mb;
-                let message = if status == StatusCode::PAYLOAD_TOO_LARGE {
-                    format!("File is too large (limit: {} MB)", max_mb)
-                } else {
-                    format!("Failed to read multipart file: {}", e)
-                };
-                (status, Json(json!({ "error": message })))
-            })?;
-            let max_mb = state.system().max_upload_mb;
-            let max_bytes = (max_mb as usize).saturating_mul(1024 * 1024);
-            if bytes.len() > max_bytes {
+    while let Some(mut field) = multipart.next_field().await.map_err(multipart_error)? {
+        if field.name() == Some("file") {
+            if file_data.is_some() {
                 return Err((
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    Json(json!({
-                        "error": format!("File is too large (limit: {} MB)", max_mb)
-                    })),
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": "Only one file can be uploaded"})),
                 ));
             }
-            file_data = Some(bytes.to_vec());
-        } else if name == "key" || name == "path" {
-            if let Ok(text) = field.text().await {
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    custom_key = Some(trimmed.to_string());
+            file_name = field.file_name().map(|s| s.to_string());
+            let mut bytes = Vec::new();
+            while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
+                if chunk.len() > max_bytes - bytes.len() {
+                    return Err(too_large());
                 }
+                bytes.extend_from_slice(&chunk);
+            }
+            file_data = Some(bytes);
+        } else if matches!(field.name(), Some("key" | "path")) {
+            let invalid_key = || {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"error": "Invalid storage key"})),
+                )
+            };
+            let mut bytes = Vec::new();
+            while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
+                if chunk.len() > MAX_STORAGE_KEY_BYTES - bytes.len() {
+                    return Err(invalid_key());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            let key = std::str::from_utf8(&bytes)
+                .map_err(|_| invalid_key())?
+                .trim();
+            if !key.is_empty() {
+                custom_key = Some(key.to_string());
             }
         }
     }
@@ -217,6 +250,15 @@ pub async fn upload_file(
 
     let storage_key = if let Some(key) = custom_key {
         validate_storage_key(&key)?;
+        if is_contact_storage_key(&key)
+            || first_storage_component(&key)
+                .is_some_and(|part| part.eq_ignore_ascii_case("avatars"))
+        {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(json!({"error": "Storage key is reserved"})),
+            ));
+        }
         key
     } else {
         let date_folder = now.strftime("%Y/%m").to_string();
@@ -234,7 +276,14 @@ pub async fn upload_file(
         ));
     }
 
-    let ct = content_type.unwrap_or_else(|| "application/octet-stream".to_string());
+    let ct = aegis_core::guess_content_type(&storage_key);
+    let ct = if state.config.storage.backend == aegis_storage::StorageBackendKind::S3
+        && ct == "image/svg+xml"
+    {
+        "application/octet-stream"
+    } else {
+        ct
+    };
 
     let upload_event = |outcome: AuditOutcome, extra: serde_json::Value| {
         let mut details = json!({
@@ -251,8 +300,18 @@ pub async fn upload_file(
             .with_details(details)
     };
 
-    let meta = match state.storage.put(&storage_key, &data, &ct).await {
-        Ok(meta) => meta,
+    let meta = match state.storage.put_if_absent(&storage_key, &data, ct).await {
+        Ok(Some(meta)) => meta,
+        Ok(None) => {
+            return Err((
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "A file already exists at this key",
+                    "code": "storage_key_conflict",
+                    "url": state.storage.public_url(&storage_key),
+                })),
+            ));
+        }
         Err(e) => {
             state
                 .audit
@@ -369,6 +428,12 @@ pub async fn delete_object(
 ) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
     let key = key.trim().trim_start_matches('/').to_string();
     validate_storage_key(&key)?;
+    if is_contact_storage_key(&key) {
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "File not found"})),
+        ));
+    }
     let storage_error = |e: aegis_core::AegisError| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -631,10 +696,10 @@ mod tests {
         state: &Arc<AppState>,
         filename: &str,
         key: Option<&str>,
+        data: &str,
     ) -> Result<StatusCode, (StatusCode, serde_json::Value)> {
-        use axum::extract::FromRequest;
         let mut body = format!(
-            "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: text/html\r\n\r\n<script>alert(1)</script>\r\n"
+            "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: text/html\r\n\r\n{data}\r\n"
         );
         if let Some(key) = key {
             body.push_str(&format!(
@@ -645,9 +710,6 @@ mod tests {
         let request = axum::http::Request::builder()
             .header("content-type", "multipart/form-data; boundary=B")
             .body(axum::body::Body::from(body))
-            .unwrap();
-        let multipart = axum::extract::Multipart::from_request(request, &())
-            .await
             .unwrap();
         let session = RequireRole(aegis_auth::SessionData {
             id: "ses_test".to_string(),
@@ -661,7 +723,7 @@ mod tests {
             State(state.clone()),
             session,
             AuditContext::default(),
-            multipart,
+            request,
         )
         .await
         .map(|r| r.into_response().status())
@@ -680,16 +742,35 @@ mod tests {
             ("evil.html.", None),
             ("photo.png", Some("pages/evil.html")),
         ] {
-            let err = upload(&state, filename, key).await.unwrap_err();
+            let err = upload(&state, filename, key, "test").await.unwrap_err();
             assert_eq!(err.0, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{filename}");
             assert_eq!(err.1["code"], "active_content_not_allowed");
         }
         // 画像などは今までどおり保存できる
         assert_eq!(
-            upload(&state, "photo.png", None).await.unwrap(),
+            upload(&state, "photo.png", None, "test").await.unwrap(),
             StatusCode::CREATED
         );
     }
+
+    #[tokio::test]
+    async fn upload_enforces_the_configured_file_limit() {
+        let mut config = crate::config::AegisConfig::default();
+        config.storage.max_upload_mb = 1;
+        let state = crate::test_support::test_state_with_config(
+            config,
+            aegis_runtime::PluginSupervisor::new(),
+        )
+        .await;
+        let key = format!("test/{}.txt", Uuid::new_v4());
+        let data = "a".repeat(1024 * 1024 + 1);
+        let error = upload(&state, "large.txt", Some(&key), &data)
+            .await
+            .unwrap_err();
+        assert_eq!(error.0, StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(!state.storage.exists(&key).await.unwrap());
+    }
+
     async fn save_article(state: &Arc<AppState>, slug: &str, blocks_json: String) {
         let schema = state.schemas.read().await["article"].clone();
         let now = jiff::Timestamp::now().to_rfc3339_auto();
