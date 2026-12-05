@@ -17,6 +17,8 @@
 
 - `admin/package.json` の `overrides`（`glob` → `minimatch ^11.0.5`）は、Dependabot の minimatch の警告（11.0.1 未満が対象）を避けるための一時的なもの。`@storybook/react-vite` が固定する `@joshwooding/vite-plugin-react-docgen-typescript@0.7` が `glob@13`（`minimatch ^10`）に依存するため。react-vite が新しい docgen プラグイン（`glob` に依存しない 0.9 系）に上がったら外す。`npm audit` に残る `glob` の警告（moderate）は、修正が react-vite のメジャーダウングレードになるため対応しない。
 
+- S3/CDN を使う既存環境の本番切り替え時に、既存オブジェクトの Content-Type とキャッシュ、および問い合わせ添付の `contact/` を公開ポリシーから除外していることを確認する。 [メディア API](docs/media.ja.md) · [問い合わせ](docs/contact.ja.md)
+
 ---
 
 ## 未着手タスク (Backlog)

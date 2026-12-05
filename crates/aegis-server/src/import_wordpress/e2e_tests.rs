@@ -34,6 +34,7 @@ struct Site {
     url: String,
     http: Http,
     admin: String,
+    _data: tempfile::TempDir,
 }
 
 #[allow(clippy::field_reassign_with_default)]
@@ -45,11 +46,16 @@ async fn site() -> Site {
         .filter(|s| matches!(s.content_type.as_str(), "article" | "page" | "category"))
         .collect();
 
+    let data = tempfile::tempdir().unwrap();
     let mut config = AegisConfig::default();
+    config.storage.local.upload_dir = data.path().join("uploads");
     config.comments.enabled = true;
     config.comments.moderation.require_approval = false;
     config.tags.enabled = true;
-    let state = crate::test_support::test_app_state(config, PluginSupervisor::new(), schemas).await;
+    let storage = aegis_storage::create_storage_backend(&config.storage, "/uploads").unwrap();
+    let mut state =
+        crate::test_support::test_app_state(config, PluginSupervisor::new(), schemas).await;
+    state.storage = storage;
     let tags = aegis_tags::TagService::new(state.db.clone(), state.config.tags.clone());
     let comments =
         CommentService::new(state.config.comments.clone(), state.comment_deps()).unwrap();
@@ -88,6 +94,7 @@ async fn site() -> Site {
         url,
         http: Http::builder().redirect(Policy::none()).build().unwrap(),
         admin,
+        _data: data,
     }
 }
 
@@ -235,6 +242,7 @@ async fn test_import_runs_through_every_phase_and_is_safe_to_repeat() {
         .expect("the import succeeds");
     // 失敗があれば `run` が Err を返す。報告の表に、作ったものが並ぶ
     let text = std::fs::read_to_string(&report).unwrap();
+    assert!(text.contains("| media | 1 | 0 | 0 | 0 |"), "{text}");
     assert!(text.contains("| article | 1 | 0 | 0 | 0 |"), "{text}");
     assert!(text.contains("| comment | 2 | 0 | 0 | 0 |"), "{text}");
 
@@ -309,6 +317,7 @@ async fn test_import_runs_through_every_phase_and_is_safe_to_repeat() {
         .expect("the second run succeeds");
     // 2 回目は、すべて「すでにある」と数える
     let text = std::fs::read_to_string(&second).unwrap();
+    assert!(text.contains("| media | 0 | 1 | 0 | 0 |"), "{text}");
     assert!(text.contains("| article | 0 | 1 | 0 | 0 |"), "{text}");
     assert!(text.contains("| category | 0 | 1 | 0 | 0 |"), "{text}");
     let (_, list) = site.get("/api/v1/contents/article").await;

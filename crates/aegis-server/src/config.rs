@@ -211,6 +211,9 @@ impl AegisConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
+    /// Optional secret enabling browser-based first administrator setup.
+    #[serde(skip_serializing)]
+    pub setup_token: Option<String>,
     /// リバースプロキシのサブパス配下で公開する場合のパス（例: `/cms`）。空ならルートで公開。
     /// 読み出しは `normalized_base_path` を使う
     pub base_path: String,
@@ -231,6 +234,7 @@ impl Default for ServerConfig {
         Self {
             host: "127.0.0.1".to_string(),
             port: 8080,
+            setup_token: None,
             base_path: String::new(),
             admin_path: DEFAULT_ADMIN_PATH.to_string(),
             namespace: DEFAULT_NAMESPACE.to_string(),

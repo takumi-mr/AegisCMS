@@ -15,6 +15,7 @@ export const SetupForm: React.FC<SetupFormProps> = ({ onSetupComplete, onBack })
   const { t } = useTranslation();
   const [siteTitle, setSiteTitle] = useState('AegisCMS');
   const [adminUsername, setAdminUsername] = useState('admin');
+  const [setupToken, setSetupToken] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [createSampleData, setCreateSampleData] = useState(true);
@@ -37,6 +38,7 @@ export const SetupForm: React.FC<SetupFormProps> = ({ onSetupComplete, onBack })
     setError(null);
     try {
       await aegisApi.runSetup({
+        setup_token: setupToken,
         site_title: siteTitle.trim() || 'AegisCMS',
         admin_username: adminUsername.trim(),
         admin_password: adminPassword,
@@ -74,6 +76,18 @@ export const SetupForm: React.FC<SetupFormProps> = ({ onSetupComplete, onBack })
       </div>
 
       {error && <div className={styles.error}>{error}</div>}
+
+      <div className={styles.field}>
+        <label htmlFor="setup-token">{t('login.setup.token', 'Setup token')}</label>
+        <input
+          id="setup-token"
+          type="password"
+          autoComplete="off"
+          value={setupToken}
+          onChange={(e) => setSetupToken(e.target.value)}
+          required
+        />
+      </div>
 
       <div className={styles.field}>
         <label htmlFor="setup-site-title">{t('login.setup.siteTitle', 'Site Title')}</label>

@@ -65,6 +65,18 @@ pub trait StorageBackend: Send + Sync {
     /// Save an object/blob into storage with given key, data, and mime type
     async fn put(&self, key: &str, data: &[u8], content_type: &str) -> Result<StorageMeta>;
 
+    /// Atomically create an object. Return None when the key already exists.
+    async fn put_if_absent(
+        &self,
+        _key: &str,
+        _data: &[u8],
+        _content_type: &str,
+    ) -> Result<Option<StorageMeta>> {
+        Err(crate::error::AegisError::Config(
+            "This storage backend does not support conditional creation".to_string(),
+        ))
+    }
+
     /// Fetch an object's raw bytes
     async fn get(&self, key: &str) -> Result<Vec<u8>>;
 

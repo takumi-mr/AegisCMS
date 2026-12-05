@@ -245,8 +245,7 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
         .route(
             "/api/v1/storage/upload",
             // axum の既定 (2MB) ではなく設定値をアップロードの上限にする
-            post(handlers::upload_file)
-                .layer(DefaultBodyLimit::max(std::cmp::max(config.storage.max_upload_bytes(), 1024 * 1024 * 1024))),
+            post(handlers::upload_file),
         )
         .route("/api/v1/storage/objects", get(handlers::list_objects))
         .route(
@@ -809,13 +808,9 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
         let _ = std::fs::create_dir_all(&config.storage.local.upload_dir);
         let prefix = config.storage.local.public_url_prefix.clone();
         // 問い合わせの添付ファイル（`contact/`）は公開しない。Admin Studio の API からだけ取り出せる
-        let private_prefix = format!("{}/contact/", prefix.trim_end_matches('/')).to_lowercase();
         let uploads = Router::new()
             .fallback_service(ServeDir::new(&config.storage.local.upload_dir))
-            .layer(axum::middleware::from_fn_with_state(
-                private_prefix,
-                hide_private_uploads,
-            ));
+            .layer(axum::middleware::from_fn(hide_private_uploads));
         app = app.nest_service(&prefix, uploads);
     }
 
@@ -919,19 +914,12 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
 
 /// `/uploads/contact/...`（問い合わせの添付ファイル）を 404 にする
 async fn hide_private_uploads(
-    axum::extract::State(private_prefix): axum::extract::State<String>,
     request: Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    let path = request
-        .extensions()
-        .get::<axum::extract::OriginalUri>()
-        .map(|uri| uri.0.path())
-        .unwrap_or_else(|| request.uri().path());
-    // `%63ontact` や `Contact`（大文字・小文字を区別しないファイルシステム）でも抜けないように、
-    // パーセントエンコードを戻して小文字にしてから確かめる。ベースパス配下でも合うよう部分一致にする
-    let decoded = percent_decode(path).to_lowercase();
-    if decoded.contains(&private_prefix) {
+    // The nested router has already removed the uploads prefix. Check the decoded
+    // storage path by component before passing it to the static file service.
+    if handlers::storage::is_contact_storage_key(&percent_decode(request.uri().path())) {
         return axum::http::StatusCode::NOT_FOUND.into_response();
     }
     next.run(request).await

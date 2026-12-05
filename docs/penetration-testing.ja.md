@@ -81,7 +81,7 @@ docker compose -f docker-compose.pentest.yml up -d --wait target
 docker compose -f docker-compose.pentest.yml up -d ingress
 
 # 2. 初期セットアップを行い管理者セッションを取得
-Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/setup" -Method Post -ContentType "application/json" -Body '{"admin_username":"admin","admin_password":"AdminPassword123!"}'
+docker compose -f docker-compose.pentest.yml exec -T target aegis-server init --admin-user admin --admin-password 'AdminPassword123!' --non-interactive
 $login = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/auth/session" -Method Post -ContentType "application/json" -Body '{"username":"admin","password":"AdminPassword123!"}'
 
 # 3. 認証済みスキャンを実行

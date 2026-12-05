@@ -29,6 +29,8 @@ aegis-server import wordpress export.xml --url http://127.0.0.1:8080 --username 
 
 The same file can be imported again: items that already exist (same slug) are skipped, so you can fix a problem and run the command once more. Items that failed are listed in the report and the command exits with an error.
 
+Media files at an existing storage key are reused when their bytes match. If the contents differ or the existing file cannot be verified, the import reports the conflict and preserves the stored file.
+
 | Option            | What it does                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------- |
 | `--url`           | The server to import into (`AEGIS_URL`, default `http://127.0.0.1:8080`)                    |

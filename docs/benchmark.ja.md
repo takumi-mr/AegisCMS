@@ -60,8 +60,8 @@ MSYS_NO_PATHCONV=1 docker compose run --rm wpcli wp rewrite structure '/%postnam
 #   （--post_content は標準入力から本文を読む。何も渡さないと本文が空になる）
 
 # AegisCMS: セットアップと記事 2,000 件
-curl -s -XPOST localhost:18311/api/v1/setup -H 'content-type: application/json' \
-  -d '{"admin_username":"admin","admin_password":"AdminPassword123!"}'
+docker compose exec -T aegis aegis-server init --admin-user admin \
+  --admin-password 'AdminPassword123!' --non-interactive
 AEGIS_BENCH_PASSWORD='AdminPassword123!' node ../../scripts/seed-benchmark.mjs \
   --url http://127.0.0.1:18311 --user admin -n 2000
 

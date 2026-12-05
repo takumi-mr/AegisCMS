@@ -626,6 +626,7 @@
       "title": "Initial Setup",
       "subtitle": "Configure your site and create the first administrator.",
       "siteTitle": "Site Title",
+      "token": "Setup token",
       "adminUsername": "Admin Username",
       "adminPassword": "Admin Password (min. 8 chars)",
       "adminEmail": "Admin Email (optional)",

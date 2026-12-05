@@ -582,6 +582,16 @@ async fn test_attachment_upload_download_and_search() {
 
     // 保存先は公開されない（大文字・パーセントエンコードでも）
     let key = file["file"]["key"].as_str().unwrap();
+    let media = site
+        .api(
+            "GET",
+            "/api/v1/storage/objects?prefix=contact",
+            None,
+            &site.viewer,
+        )
+        .await
+        .json();
+    assert_eq!(media["objects"], json!([]));
     for path in [
         format!("/uploads/{}", key),
         format!("/uploads/{}", key.replace("contact/", "Contact/")),
