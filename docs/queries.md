@@ -113,7 +113,30 @@ Public pages read the snapshot of the publication pointer, so if the working ver
 - **`task migrate`**: after the schema migration, the side tables are prepared (nothing happens if the definition is the same). If a query definition has an error, it fails without changing anything.
 - **`task restore`**: when restoring the DB (unless `--no-database`), the query definitions are validated **before** the restore (if there is an error, it stops without changing anything), and **after** the restore the side tables are **all recreated**. The side tables are derived data that can be derived from the publication records and are not included in backups. A restore only overwrites the same keys, so content that was originally in the restore destination remains, and the side tables match the publication records after the restore (including the ones that remained).
 
-### 4.2 Settings
+### 4.2 Updates That Change the Definition (Multiple Servers)
+
+An update that changes the side table definition (`signature`) must **stop all servers first; do not roll it out one server at a time**. The side table is recreated at startup, and each server writes publications with its own definition, so running old and new servers together causes the following.
+
+- A column was removed or renamed: publishing fails on servers with the old definition.
+- A column, or a new `from` kind, was added: content published on a server with the old definition stays `NULL` in the side table or is missing from it (this does not repair itself).
+- A server with the old definition restarts: the side table is recreated with the old definition.
+
+This applies to an update that changes any of the following (a change to queries, schemas, or settings, or an upgrade to a version that changes the side table format).
+
+- The set of columns the queries use (adding, removing, or changing queries changes the union per kind)
+- The type or `index` of those columns
+- `[queries].timezone`
+
+Procedure:
+
+1. **Stop all servers** (on Kubernetes and the like, use a strategy that replaces all instances at once, not a rolling one).
+2. Give every server the same binary, `queries/`, `schemas/`, and settings.
+3. Run `task migrate` if needed (it prepares the side tables ahead of startup). **`task migrate` also recreates side tables, so do not run it while old servers are running.**
+4. Start all servers.
+
+Follow the same procedure to roll back. Updates that do not change the side table definition are not subject to it. A single-server setup only needs the usual stop and start.
+
+### 4.3 Settings
 
 `[queries]` ([configuration.md 2.26](configuration.md#226-queries--declarative-queries)).
 
@@ -125,7 +148,7 @@ Public pages read the snapshot of the publication pointer, so if the working ver
 | `max_in_items`    | 100     | Maximum length of an `in` list                                                                                                                |
 | `timezone`        | `UTC`   | The time zone used for date `bucket`s and datetime conditions (IANA name; an error is a startup error; changing it recreates the side tables) |
 
-### 4.3 Indexes
+### 4.4 Indexes
 
 Indexes are **not created automatically** from query declarations. Write the indexes you need in the declaration in `schemas/*.yaml`. Slowness from forgetting to write them is stopped by the execution timeout.
 
@@ -143,7 +166,7 @@ Indexes are **not created automatically** from query declarations. Write the ind
 - Results are held not in `[cache]` but as **a set of "query name → result" in the server's memory**. They depend on neither the viewer nor the page, so there is no DB access per page display.
 - All queries are computed at startup before serving. On content creation, update, publish, unpublish, delete, restore, and scheduled publish (all changes that go through `cdn::purge_content`), only the queries that read that kind are recomputed and swapped in. A query reads its `from` kind and the target kinds of the relation fields whose target `title` / `slug` appear in the result (the `group_by` fields of an aggregate, every relation field of a list; see 2.1 and 2.2). The change notice reaches all servers over the event bus (the same backend as `[cache]`), so even with multiple servers each one updates its own set (with the in-memory backend, only one server).
 - A query whose computation fails keeps its previous result and logs a warning. An old computation that finishes late does not overwrite a newer result. They are protected by the timeout (`timeout_ms`) and the concurrency limit (`max_concurrency`).
-- After the side table definition changes (adding a query, changing a column, changing the time zone), it is recreated by a restart.
+- After the side table definition changes (adding a query, changing a column, changing the time zone), it is recreated by a restart. With multiple servers, follow the procedure in [4.2](#42-updates-that-change-the-definition-multiple-servers).
 
 ## 7. Examples
 
