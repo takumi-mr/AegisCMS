@@ -170,9 +170,7 @@ impl QueryService {
 
     /// 起動時: 公開側の列を用意し（定義が変わった副表は作り直す）、全クエリを計算する
     pub async fn prepare(&self, state: &AppState) -> Result<()> {
-        if self.definitions.is_empty() {
-            return Ok(());
-        }
+        // クエリが 0 件でも呼ぶ: 使わなくなった副表の控えを消す
         let schemas = state.schemas.read().await.clone();
         state
             .db
@@ -301,9 +299,7 @@ pub async fn prepare_columns_of(
     schemas: &HashMap<String, SchemaDefinition>,
     rebuild: bool,
 ) -> Result<usize> {
-    if service.definitions.is_empty() {
-        return Ok(0);
-    }
+    // クエリが 0 件でも呼ぶ: 使わなくなった副表の控えを消す
     let plan = service.plan(schemas);
     let tables = plan.tables.len();
     if rebuild {

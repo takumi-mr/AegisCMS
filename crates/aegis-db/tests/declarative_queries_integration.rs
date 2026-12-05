@@ -293,8 +293,7 @@ select: [{ fn: count, as: n }]
     );
     assert_eq!(rows(adapter, &no_discount).await?, json!([{"n": 2}]));
 
-    // 副表に書かれないまま公開の記録だけが変わったとき（`task restore` など）は、定義が同じだと古いまま。
-    // 強制の作り直しで、公開の記録に合わせてリセットされる
+    // クエリをすべて消した間の公開は副表に書かれない。同じ定義で戻すと作り直されて反映される
     let final_plan = PublishedColumnsPlan::build(
         &[
             by_brand.clone(),
@@ -318,19 +317,15 @@ select: [{ fn: count, as: n }]
     adapter
         .configure_published_columns(final_plan.clone())
         .await?;
-    assert_eq!(
-        rows(adapter, &by_month).await?,
-        json!([{"month": "2026-01", "n": 1}, {"month": "2026-02", "n": 2}])
-    );
+    let restored = json!([
+        {"month": "2026-01", "n": 1},
+        {"month": "2026-02", "n": 2},
+        {"month": "2026-03", "n": 1}
+    ]);
+    assert_eq!(rows(adapter, &by_month).await?, restored);
+    // 強制の作り直し（`task restore`）でも同じ内容になる
     adapter.rebuild_published_columns(final_plan).await?;
-    assert_eq!(
-        rows(adapter, &by_month).await?,
-        json!([
-            {"month": "2026-01", "n": 1},
-            {"month": "2026-02", "n": 2},
-            {"month": "2026-03", "n": 1}
-        ])
-    );
+    assert_eq!(rows(adapter, &by_month).await?, restored);
     Ok(())
 }
 
