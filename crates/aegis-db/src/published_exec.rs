@@ -90,7 +90,8 @@ macro_rules! impl_published_columns {
             }
 
             /// 計画を取り込み、定義が変わった（または無い）副表を作り直して、公開中のスナップショットから埋める。
-            /// `force` なら、定義が同じでもすべて作り直す（`task restore` のあと）
+            /// `force` なら、定義が同じでもすべて作り直す（`task restore` のあと）。
+            /// 計画に無い副表は書き込みが止まるので、控えを消す（同じ定義で戻しても作り直す）
             pub(crate) async fn configure_published(
                 &self,
                 plan: $crate::published_columns::PublishedColumnsPlan,
@@ -107,6 +108,28 @@ macro_rules! impl_published_columns {
                 .execute(&self.pool)
                 .await
                 .map_err(db_err)?;
+                let noted = $crate::sqlx_compat::query(&format!(
+                    "SELECT table_name FROM {};",
+                    $crate::published_columns::PUBLISHED_META_TABLE
+                ))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
+                for row in &noted {
+                    let name: String = row.get(0);
+                    if plan.tables.values().any(|t| t.table == name) {
+                        continue;
+                    }
+                    $crate::sqlx_compat::query(&format!(
+                        "DELETE FROM {} WHERE table_name = {};",
+                        $crate::published_columns::PUBLISHED_META_TABLE,
+                        $crate::published_columns::placeholder($dialect, 1)
+                    ))
+                    .bind(name)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+                }
                 for table in plan.tables.values() {
                     let signature = table.signature();
                     let stored: Option<String> = $crate::sqlx_compat::query(&format!(

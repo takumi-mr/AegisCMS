@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aegis_core::PageRenderContext;
-use aegis_db::{ContentPublicationChange, ContentRecord, ContentVersionRecord};
+use aegis_db::{ContentPublicationChange, ContentRecord, ContentVersionRecord, DatabaseAdapter};
 use aegis_runtime::PluginSupervisor;
 use aegis_schema::SchemaLoader;
 use serde_json::json;
@@ -356,6 +356,72 @@ async fn queries_follow_changes_of_referenced_content() {
     .await;
     assert_eq!(render_until(&state, "None=1;|;").await, "None=1;|;");
     assert_eq!(state.queries.snapshot()["total"], total);
+}
+
+#[tokio::test]
+async fn removing_every_query_and_restoring_them_rebuilds_the_columns() {
+    let schema = SchemaLoader::load_from_str(
+        "content_type: product
+label: P
+fields:
+  - name: price
+    type: integer
+",
+    )
+    .unwrap();
+    let schemas = HashMap::from([("product".to_string(), schema.clone())]);
+    let dir = tempfile::tempdir().unwrap();
+    let with_query = dir.path().join("with");
+    let without_query = dir.path().join("without");
+    std::fs::create_dir_all(&with_query).unwrap();
+    std::fs::create_dir_all(&without_query).unwrap();
+    std::fs::write(
+        with_query.join("total.yaml"),
+        "name: total
+from: product
+select: [{ fn: count, as: n }]
+",
+    )
+    .unwrap();
+    let config = AegisConfig::default().queries;
+    let db = aegis_db::SqliteAdapter::connect("sqlite::memory:", 1)
+        .await
+        .unwrap();
+    db.init().await.unwrap();
+    db.run_migrations(&schemas).await.unwrap();
+
+    let prepare = |queries| crate::queries::prepare_columns(&db, &config, queries, &schemas, false);
+    prepare(&with_query).await.unwrap();
+    prepare(&without_query).await.unwrap();
+    let record = product("a1", "A", 1000, true, 1);
+    let version = ContentVersionRecord {
+        content_type: record.content_type.clone(),
+        content_id: record.id.clone(),
+        revision: 0,
+        snapshot_json: serde_json::to_string(&record).unwrap(),
+        created_at: record.updated_at.clone(),
+        created_by: None,
+        change_note: None,
+    };
+    db.insert_content_with_versions(
+        &schema,
+        &record,
+        &[version],
+        ContentPublicationChange::PublishVersion(0),
+    )
+    .await
+    .unwrap();
+    prepare(&with_query).await.unwrap();
+
+    let service = QueryService::load(&config, &with_query, &schemas).unwrap();
+    let rows = db
+        .run_query(&service.definitions()[0], &schema, 100)
+        .await
+        .unwrap();
+    let aegis_db::published_exec::QueryRows::Rows(rows) = rows else {
+        panic!("expected aggregate rows");
+    };
+    assert_eq!(rows[0]["n"], json!(1));
 }
 
 #[tokio::test]
