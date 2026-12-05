@@ -2,7 +2,7 @@
 //!
 //! クエリの結果は閲覧者にもページにも依存しないので、サーバーが「クエリ名 → 結果」の一式を持ち、
 //! テーマのグローバル変数 `queries` として読ませる。コンテンツの変更（公開・取り下げ・削除など）で、
-//! その型を使うクエリだけを計算し直して差し替える。
+//! その型を読むクエリ（`from`、または結果に出る参照先）だけを計算し直して差し替える。
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,7 +21,7 @@ use tokio::sync::Semaphore;
 
 use crate::state::AppState;
 
-/// コンテンツが変わった（payload はコンテンツの種類）。受け取ったサーバーが、その型を使うクエリを計算し直す
+/// コンテンツが変わった（payload はコンテンツの種類）。受け取ったサーバーが、その型を読むクエリを計算し直す
 pub const TOPIC_QUERIES: &str = "queries";
 
 /// 宣言的クエリの設定（`[queries]`）
@@ -182,18 +182,17 @@ impl QueryService {
         Ok(())
     }
 
-    /// `content_type` を使うクエリ（`None` なら全部）を計算し直して、結果を差し替える。
+    /// `content_type` を読むクエリ（`None` なら全部）を計算し直して、結果を差し替える。
     /// 失敗したクエリは、前の結果を残して警告を出す
     pub async fn refresh(&self, state: &AppState, content_type: Option<&str>) {
-        let targets: Vec<&QueryDefinition> = self
-            .definitions
-            .iter()
-            .filter(|d| content_type.is_none_or(|t| d.from == t))
-            .collect();
-        if targets.is_empty() {
+        if self.definitions.is_empty() {
             return;
         }
         let schemas = state.schemas.read().await.clone();
+        let targets = self
+            .definitions
+            .iter()
+            .filter(|d| content_type.is_none_or(|t| reads_type(d, &schemas, t)));
         for def in targets {
             let ticket = self.started.fetch_add(1, Ordering::SeqCst) + 1;
             match self.run_one(state, &schemas, def).await {
@@ -259,6 +258,26 @@ impl QueryService {
                 ))
             })?
     }
+}
+
+/// クエリの結果が `content_type` のコンテンツで変わりうるか。`from` のほか、結果に参照先の
+/// `title` / `slug` を入れるリレーション列（集計は `group_by` の列、一覧はすべての列）の参照先も読む
+fn reads_type(
+    def: &QueryDefinition,
+    schemas: &HashMap<String, SchemaDefinition>,
+    content_type: &str,
+) -> bool {
+    if def.from == content_type {
+        return true;
+    }
+    let Some(schema) = schemas.get(&def.from) else {
+        return false;
+    };
+    let list = def.select.is_empty();
+    schema.relation_fields().iter().any(|(field, target)| {
+        target.content_type == content_type
+            && (list || def.group_by.iter().any(|g| g.field == field.name))
+    })
 }
 
 /// コマンド（`task migrate`・`task restore`）から、公開側の列だけを用意する（結果の計算はしない）。
@@ -428,12 +447,15 @@ async fn list_to_json(
 /// コンテンツが変わったことを、このサーバーと、ほかのサーバーに知らせる（受け取った側が計算し直す）。
 /// 知らせは自分にも届くので、1 台でも複数台でも同じ処理になる
 pub async fn content_changed(state: &AppState, content_type: &str) {
-    if state
-        .queries
-        .definitions()
-        .iter()
-        .any(|d| d.from == content_type)
-    {
+    let affected = {
+        let schemas = state.schemas.read().await;
+        state
+            .queries
+            .definitions()
+            .iter()
+            .any(|d| reads_type(d, &schemas, content_type))
+    };
+    if affected {
         crate::cluster::announce(state, TOPIC_QUERIES, content_type).await;
     }
 }

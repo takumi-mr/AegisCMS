@@ -229,6 +229,136 @@ async fn queries_follow_publication_and_render_in_the_theme() {
 }
 
 #[tokio::test]
+async fn queries_follow_changes_of_referenced_content() {
+    let category =
+        SchemaLoader::load_from_str("content_type: category\nlabel: C\nfields: []\n").unwrap();
+    let item_schema = SchemaLoader::load_from_str(
+        "content_type: product\nlabel: P\nfields:\n  - name: category_id\n    type: relation\n    target: category.id\n",
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("by_category.yaml"),
+        "name: by_category\nfrom: product\ngroup_by: [{ field: category_id }]\nselect:\n  - { fn: count, as: n }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("latest.yaml"),
+        "name: latest\nfrom: product\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("total.yaml"),
+        "name: total\nfrom: product\nselect:\n  - { fn: count, as: n }\n",
+    )
+    .unwrap();
+
+    let mut state = test_app_state(
+        AegisConfig::default(),
+        PluginSupervisor::new(),
+        vec![category.clone(), item_schema.clone()],
+    )
+    .await;
+    let schemas = state.schemas.read().await.clone();
+    let service = Arc::new(
+        QueryService::load(&state.config.queries, dir.path(), &schemas).expect("queries load"),
+    );
+    state.queries = service.clone();
+    state.theme = Arc::new(
+        aegis_theme::ThemeEngine::new(std::path::Path::new("themes"), "default")
+            .with_queries(service.handle()),
+    );
+    state.theme.register_template(
+        "q.html",
+        "{% for r in queries.by_category %}{{ r.category_id.title }}={{ r.n }};{% endfor %}|{% for p in queries.latest %}{% if p.relations.category_id %}{{ p.relations.category_id.title }}{% endif %};{% endfor %}",
+    );
+    let state = Arc::new(state);
+    crate::cluster::spawn_listener(state.clone(), state.bus.subscribe());
+    state.queries.prepare(&state).await.unwrap();
+
+    let record = |id: &str, content_type: &str, title: &str| ContentRecord {
+        content_type: content_type.to_string(),
+        title: title.to_string(),
+        custom_fields: HashMap::new(),
+        ..product(id, "", 0, false, 1)
+    };
+    let write = |schema: aegis_schema::SchemaDefinition,
+                 record: ContentRecord,
+                 change: ContentPublicationChange,
+                 insert: bool| {
+        let state = state.clone();
+        async move {
+            let version = ContentVersionRecord {
+                content_type: record.content_type.clone(),
+                content_id: record.id.clone(),
+                revision: 0,
+                snapshot_json: serde_json::to_string(&record).unwrap(),
+                created_at: record.updated_at.clone(),
+                created_by: None,
+                change_note: None,
+            };
+            if insert {
+                state
+                    .db
+                    .insert_content_with_versions(&schema, &record, &[version], change)
+                    .await
+                    .unwrap();
+            } else {
+                state
+                    .db
+                    .update_content_with_versions(&schema, &record, &[version], change)
+                    .await
+                    .unwrap();
+            }
+            crate::cdn::purge_content(&state, &record.content_type, &record.id, &record.slug, None)
+                .await;
+        }
+    };
+
+    let publish = ContentPublicationChange::PublishVersion(0);
+    write(
+        category.clone(),
+        record("c1", "category", "Shoes"),
+        publish.clone(),
+        true,
+    )
+    .await;
+    let mut item = record("p1", "product", "Boots");
+    item.custom_fields
+        .insert("category_id".to_string(), json!("c1"));
+    write(item_schema.clone(), item, publish.clone(), true).await;
+    assert_eq!(
+        render_until(&state, "Shoes=1;|Shoes;").await,
+        "Shoes=1;|Shoes;"
+    );
+
+    // 参照先のタイトルの変更
+    write(
+        category.clone(),
+        record("c1", "category", "Footwear"),
+        publish,
+        false,
+    )
+    .await;
+    assert_eq!(
+        render_until(&state, "Footwear=1;|Footwear;").await,
+        "Footwear=1;|Footwear;"
+    );
+
+    // 参照先の取り下げ。参照先を結果に出さないクエリは計算し直さない
+    let total = state.queries.snapshot()["total"].clone();
+    write(
+        category.clone(),
+        record("c1", "category", "Footwear"),
+        ContentPublicationChange::Unpublish,
+        false,
+    )
+    .await;
+    assert_eq!(render_until(&state, "None=1;|;").await, "None=1;|;");
+    assert_eq!(state.queries.snapshot()["total"], total);
+}
+
+#[tokio::test]
 async fn a_broken_query_stops_the_server_from_starting() {
     let schema = SchemaLoader::load_from_str(
         "content_type: product\nlabel: P\nfields:\n  - name: price\n    type: integer\n",
