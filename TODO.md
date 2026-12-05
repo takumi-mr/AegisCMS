@@ -15,13 +15,13 @@
 
 ## 技術メモ・申し送り事項
 
-- `admin/package.json` の `overrides`（`glob ^14.0.6`）は、Dependabot の `glob`・`minimatch` の警告を避けるための一時的なもの。`@storybook/react-vite` が固定する `@joshwooding/vite-plugin-react-docgen-typescript@0.7` が `glob ^13` に依存するため。react-vite が新しい docgen プラグイン（`glob` に依存しない 0.9 系）に上がったら外す。
 - S3/CDN を使う既存環境の本番切り替え時に、既存オブジェクトの Content-Type とキャッシュ、および問い合わせ添付の `contact/` を公開ポリシーから除外していることを確認する。 [メディア API](docs/media.ja.md) · [問い合わせ](docs/contact.ja.md)
 
 ---
 
 ## 未着手タスク (Backlog)
 
+- TypeScript 7.1 の安定版が出たら、`admin/package.json` の併置（`typescript` は TypeScript 6 の互換パッケージ、`@typescript/native` は `tsc` に使う 7）を `typescript` 1 つに戻す。併置は Storybook の docgen が TypeScript 7.0 の API を使えないため。戻すときは `build-storybook` に TypeScript の警告が出ず、Controls に props が出ることを確認し、ライセンス一覧を作り直す（`task licenses:generate`）。
 - バックアップの復元を適用する前に衝突とスキーマ適合性を確認し、途中失敗時の復旧手順を整える。
 - 宣言的クエリが参照先の公開状態やタイトルの変更でも再計算されるようにする。
 - 宣言的クエリの副表の再構築とローリング更新を両立する手順を決める。

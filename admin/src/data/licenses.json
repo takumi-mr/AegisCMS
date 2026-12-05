@@ -4091,6 +4091,13 @@
       "usedIn": "admin"
     },
     {
+      "name": "@typescript/old",
+      "version": "6.0.3",
+      "license": "Apache-2.0",
+      "repository": null,
+      "usedIn": "admin"
+    },
+    {
       "name": "crelt",
       "version": "1.0.7",
       "license": "MIT",
@@ -4162,10 +4169,17 @@
     },
     {
       "name": "typescript",
-      "version": "7.0.2",
+      "version": "6.0.2",
       "license": "Apache-2.0",
       "repository": null,
       "usedIn": "admin"
+    },
+    {
+      "name": "typescript",
+      "version": "7.0.2",
+      "license": "Apache-2.0",
+      "repository": null,
+      "usedIn": "theme-builder"
     },
     {
       "name": "use-sync-external-store",
