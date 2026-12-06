@@ -315,6 +315,53 @@ export class NotificationMessage {
   }
 }
 
+/** 翻訳する 1 つの文字列（`translate`）。`format` は `plain` か `html`（タグを残して、テキストだけを訳す） */
+export class TranslationSegment {
+  id: string = "";
+  text: string = "";
+  format: string = "plain";
+
+  static fromJson(v: JsonValue): TranslationSegment {
+    const segment = new TranslationSegment();
+    segment.id = v.get("id").asString();
+    segment.text = v.get("text").asString();
+    segment.format = v.get("format").asString("plain");
+    return segment;
+  }
+}
+
+/** `translate` フックの入力 */
+export class TranslateRequest {
+  sourceLocale: string = "";
+  targetLocale: string = "";
+  segments: Array<TranslationSegment> = new Array<TranslationSegment>();
+
+  static fromJson(v: JsonValue): TranslateRequest {
+    const request = new TranslateRequest();
+    request.sourceLocale = v.get("source_locale").asString();
+    request.targetLocale = v.get("target_locale").asString();
+    const list = v.get("segments");
+    for (let i = 0; i < list.length; ++i) {
+      request.segments.push(TranslationSegment.fromJson(list.at(i)));
+    }
+    return request;
+  }
+}
+
+/** `translate` の結果。受け取った文字列と同じ `id` を 1 つずつ返す */
+export class TranslateResult {
+  private segments: JsonValue = JsonValue.array();
+
+  add(id: string, text: string): TranslateResult {
+    this.segments.push(JsonValue.object().setString("id", id).setString("text", text));
+    return this;
+  }
+
+  toJson(): JsonValue {
+    return JsonValue.object().set("segments", this.segments);
+  }
+}
+
 /** 通知の配信結果（`send-notification`） */
 export enum Delivery {
   /** 送った */

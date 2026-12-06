@@ -397,17 +397,18 @@ func main() {}
 
 AegisCMS の公式 SDK は、Rust だけでなく AssemblyScript および TinyGo においても全ライフサイクルフックとホスト API を型安全に利用できます。
 
-| フック名                  | 契機・用途                          | Rust (`aegis-plugin-sdk`)                  | AssemblyScript (`@takumi-mr/plugin-sdk`)                                 | TinyGo (`sdk/tinygo`)                                            |
-| ------------------------- | ----------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| `on-before-save`          | 記事保存前検証・タイトル加工        | `Plugin::on_before_save`                   | `parsePostContext`, `serializePostContext`                               | `RunHook`, `PostContext`                                         |
-| `transform-content-ast`   | 記事 AST の構文走査・変換           | `Plugin::transform_content_ast`            | `readHookJson`, `writeJson`                                              | `RunHook`, `[]BlockNode`                                         |
-| `on-render-page`          | 公開 HTML への CSS/JS/広告/目次注入 | `Plugin::on_render_page`, `InjectedScript` | `parsePageRenderContext`, `serializePageRenderContext`, `InjectedScript` | `RunHook`, `PageRenderContext`, `InlineScript`, `ExternalScript` |
-| `calculate-order`         | カート・注文金額計算（送料・割引）  | `Plugin::calculate_order`                  | `OrderContext`, `writeOrderResult`                                       | `RunHook`, `OrderContext`, `OrderAdjustment`                     |
-| `on-order-status-changed` | 注文状態変更通知（Webhook連携など） | `Plugin::on_order_status_changed`          | `OrderStatusChange`, `writeOk`                                           | `RunNotificationHook`, `OrderStatusChange`                       |
-| `send-notification`       | 通知配信（Slack/メール/外部連携）   | `Plugin::send_notification`                | `NotificationMessage`, `writeDelivery`, `writeDeliveryError`             | `RunDeliveryHook`, `NotificationMessage`, `Delivery`             |
-| `on-content-published`    | 記事公開通知（外部配信・SNS）       | `Plugin::on_content_published`             | `PublishedContent`, `writeOk`                                            | `RunNotificationHook`, `PublishedContent`                        |
-| `check-comment`           | コメント投稿前のスパム検査          | `Plugin::check_comment`                    | `CommentSubmission`, `CommentVerdict`, `writeVerdict`                    | `RunCheckCommentHook`, `CommentSubmission`, `CommentVerdict`     |
-| `render-blocks`           | カスタムブロックの HTML 描画        | `Plugin::render_blocks`                    | `readBlocks`, `writeBlocksHtml`, `BlockNode`                             | `RunRenderBlocksHook`, `BlockNode`, `HTML`                       |
+| フック名                  | 契機・用途                          | Rust (`aegis-plugin-sdk`)                  | AssemblyScript (`@takumi-mr/plugin-sdk`)                                         | TinyGo (`sdk/tinygo`)                                            |
+| ------------------------- | ----------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `on-before-save`          | 記事保存前検証・タイトル加工        | `Plugin::on_before_save`                   | `parsePostContext`, `serializePostContext`                                       | `RunHook`, `PostContext`                                         |
+| `transform-content-ast`   | 記事 AST の構文走査・変換           | `Plugin::transform_content_ast`            | `readHookJson`, `writeJson`                                                      | `RunHook`, `[]BlockNode`                                         |
+| `on-render-page`          | 公開 HTML への CSS/JS/広告/目次注入 | `Plugin::on_render_page`, `InjectedScript` | `parsePageRenderContext`, `serializePageRenderContext`, `InjectedScript`         | `RunHook`, `PageRenderContext`, `InlineScript`, `ExternalScript` |
+| `calculate-order`         | カート・注文金額計算（送料・割引）  | `Plugin::calculate_order`                  | `OrderContext`, `writeOrderResult`                                               | `RunHook`, `OrderContext`, `OrderAdjustment`                     |
+| `on-order-status-changed` | 注文状態変更通知（Webhook連携など） | `Plugin::on_order_status_changed`          | `OrderStatusChange`, `writeOk`                                                   | `RunNotificationHook`, `OrderStatusChange`                       |
+| `send-notification`       | 通知配信（Slack/メール/外部連携）   | `Plugin::send_notification`                | `NotificationMessage`, `writeDelivery`, `writeDeliveryError`                     | `RunDeliveryHook`, `NotificationMessage`, `Delivery`             |
+| `translate`               | コンテンツの自動翻訳（DeepL など）  | `Plugin::translate`                        | `TranslateRequest`, `TranslateResult`, `writeTranslation`, `writeTranslateError` | `RunTranslateHook`, `TranslateRequest`, `TranslateResponse`      |
+| `on-content-published`    | 記事公開通知（外部配信・SNS）       | `Plugin::on_content_published`             | `PublishedContent`, `writeOk`                                                    | `RunNotificationHook`, `PublishedContent`                        |
+| `check-comment`           | コメント投稿前のスパム検査          | `Plugin::check_comment`                    | `CommentSubmission`, `CommentVerdict`, `writeVerdict`                            | `RunCheckCommentHook`, `CommentSubmission`, `CommentVerdict`     |
+| `render-blocks`           | カスタムブロックの HTML 描画        | `Plugin::render_blocks`                    | `readBlocks`, `writeBlocksHtml`, `BlockNode`                                     | `RunRenderBlocksHook`, `BlockNode`, `HTML`                       |
 
 #### ホスト API 対応一覧
 

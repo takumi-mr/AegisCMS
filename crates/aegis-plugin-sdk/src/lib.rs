@@ -12,7 +12,8 @@ pub use serde_json;
 pub use types::{
     BlockNode, CommentSubmission, CommentVerdict, Delivery, NotificationMessage, OrderAdjustment,
     OrderContext, OrderLine, OrderStatusChange, Plugin, PluginError, PostContext, PublishedContent,
-    Recipient, Result, ShippingAddress, UserAuthContext,
+    Recipient, Result, SegmentFormat, ShippingAddress, TranslateRequest, TranslateResponse,
+    TranslatedSegment, TranslationSegment, UserAuthContext,
 };
 
 /// 宣言的マクロによる Wasm プラグイン登録
@@ -181,6 +182,20 @@ macro_rules! register_plugin {
                             &mut plugin,
                             message,
                         )
+                    },
+                )
+            }
+        }
+
+        #[no_mangle]
+        pub extern "C" fn translate(ptr: i32, len: i32) -> i64 {
+            unsafe {
+                $crate::abi::run_translate_hook(
+                    ptr,
+                    len,
+                    |request: $crate::types::TranslateRequest| {
+                        let mut plugin = <$plugin_type as ::std::default::Default>::default();
+                        <$plugin_type as $crate::types::Plugin>::translate(&mut plugin, request)
                     },
                 )
             }

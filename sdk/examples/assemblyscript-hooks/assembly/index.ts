@@ -23,6 +23,10 @@ import {
   writeOrderResult,
   writeDelivery,
   writeDeliveryError,
+  writeTranslateError,
+  writeTranslation,
+  TranslateRequest,
+  TranslateResult,
   writeVerdict,
   writeBlocksHtml,
   parsePageRenderContext,
@@ -100,6 +104,27 @@ export function send_notification(ptr: i32, len: i32): i64 {
   }
   if (!response.isSuccess) return writeDeliveryError("Failed with " + response.status.toString(), false);
   return writeDelivery(Delivery.Sent);
+}
+
+// --- translate: 翻訳サービスの代わりに、訳した印を付けるだけの例 ---
+// 実際のプラグインは http::fetch で翻訳サービスに送る。タグを壊さずに、同じ id で返す
+export function translate(ptr: i32, len: i32): i64 {
+  const input = readHookJson(ptr, len);
+  if (input === null) return writeTranslateError("Invalid TranslateRequest", true);
+  const request = TranslateRequest.fromJson(input!);
+
+  // 未対応の言語の組は、再試行しても変わらない失敗
+  if (request.targetLocale == "xx") {
+    return writeTranslateError("Unsupported target language: " + request.targetLocale, true);
+  }
+  const result = new TranslateResult();
+  for (let i = 0; i < request.segments.length; ++i) {
+    const segment = request.segments[i];
+    const prefix = "[" + request.targetLocale + "] ";
+    // html はタグの外のテキストだけを訳すが、この例は先頭に印を付けるだけ
+    result.add(segment.id, prefix + segment.text);
+  }
+  return writeTranslation(result);
 }
 
 // --- on-content-published: 公開を記録する ---

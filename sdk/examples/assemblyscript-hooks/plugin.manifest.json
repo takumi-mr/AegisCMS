@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "entrypoint": "plugin.wasm",
   "display_name": "AssemblyScript Hooks (example)",
-  "description": "AssemblyScript example that implements calculate-order, on-order-status-changed, send-notification, on-content-published, check-comment, render-blocks and on-render-page.",
+  "description": "AssemblyScript example that implements calculate-order, on-order-status-changed, send-notification, translate, on-content-published, check-comment, render-blocks and on-render-page.",
   "author": {
     "name": "AegisCMS Contributors",
     "url": "https://github.com/takumi-mr/AegisCMS"
@@ -39,6 +39,7 @@
       "calculate-order",
       "on-order-status-changed",
       "send-notification",
+      "translate",
       "on-content-published",
       "check-comment",
       "render-blocks",

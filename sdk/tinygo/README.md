@@ -101,6 +101,7 @@ The hooks above after `on_render_page` are declared in the manifest's `capabilit
 | `on-order-status-changed` | `sdk.RunNotificationHook(ptr, length, "OrderStatusChange", f)` | `func(*sdk.OrderStatusChange) error`                                                                                          |
 | `on-content-published`    | `sdk.RunNotificationHook(ptr, length, "PublishedContent", f)`  | `func(*sdk.PublishedContent) error`                                                                                           |
 | `send-notification`       | `sdk.RunDeliveryHook(ptr, length, f)`                          | `func(*sdk.NotificationMessage) (sdk.Delivery, error)` (`DeliverySent` / `DeliverySkipped`)                                   |
+| `translate`               | `sdk.RunTranslateHook(ptr, length, f)`                         | `func(*sdk.TranslateRequest) (*sdk.TranslateResponse, error)` (return the same `ID`s; `sdk.Reject` is not retried)            |
 | `check-comment`           | `sdk.RunCheckCommentHook(ptr, length, f)`                      | `func(*sdk.CommentSubmission) (sdk.CommentVerdict, error)` (`AllowComment()` / `HoldComment(reason)` / `SpamComment(reason)`) |
 | `render-blocks`           | `sdk.RunRenderBlocksHook(ptr, length, f)`                      | `func([]sdk.BlockNode) ([]*string, error)` (`sdk.HTML(...)`; `nil` hides the block)                                           |
 

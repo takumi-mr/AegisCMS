@@ -22,17 +22,18 @@ Wasm プラグインから利用できるフック、マニフェスト項目、
 
 ## 1. フック一覧
 
-| マニフェストのフック名    | Wasm エクスポート名       | SDK トレイトメソッド              | 入力                                      | 出力                       | 状態                                                                                               |
-| ------------------------- | ------------------------- | --------------------------------- | ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
-| `transform-content-ast`   | `transform_content_ast`   | `Plugin::transform_content_ast`   | `BlockNode[]`                             | `BlockNode[]`              | ✅ 実装済み                                                                                        |
-| `on-before-save`          | `on_before_save`          | `Plugin::on_before_save`          | `PostContext`                             | `PostContext`              | ✅ 実装済み（`title` / `slug` / 本文の変更、保存の拒否）                                           |
-| `on-user-authenticated`   | `on_user_authenticated`   | `Plugin::on_user_authenticated`   | `UserAuthContext`                         | `UserAuthContext`          | ✅ 実装済み（ロールマッピング、属性の補完、ログインの拒否）                                        |
-| `calculate-order`         | `calculate_order`         | `Plugin::calculate_order`         | `OrderContext`                            | `OrderContext`             | ✅ 実装済み（送料・税・割引の追加、注文の拒否。[EC](commerce.ja.md)）                              |
-| `on-order-status-changed` | `on_order_status_changed` | `Plugin::on_order_status_changed` | `OrderStatusChange`                       | なし                       | ✅ 実装済み（注文の作成・状態の変化の通知）                                                        |
-| `send-notification`       | `send_notification`       | `Plugin::send_notification`       | `NotificationMessage`                     | `Delivery`                 | ✅ 実装済み（通知の配信チャネル。Slack・SMS など。[通知](notifications.ja.md#5-配信方法を加える)） |
-| `on-content-published`    | `on_content_published`    | `Plugin::on_content_published`    | `PublishedContent`                        | なし                       | ✅ 実装済み（予約公開などコンテンツ公開時の通知）                                                  |
-| `check-comment`           | `check_comment`           | `Plugin::check_comment`           | `CommentSubmission`                       | `CommentVerdict`           | ✅ 実装済み（コメントの審査。スパム判定・承認待ち・投稿の拒否。[コメント](comments.ja.md)）        |
-| `render-blocks`           | `render_blocks`           | `Plugin::render_blocks`           | `BlockNode[]`（このプラグインのブロック） | `Option<String>[]`（HTML） | ✅ 実装済み（本文のカスタムブロックの描画。[1.10](#110-render-blocks)）                            |
+| マニフェストのフック名    | Wasm エクスポート名       | SDK トレイトメソッド              | 入力                                      | 出力                       | 状態                                                                                                     |
+| ------------------------- | ------------------------- | --------------------------------- | ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `transform-content-ast`   | `transform_content_ast`   | `Plugin::transform_content_ast`   | `BlockNode[]`                             | `BlockNode[]`              | ✅ 実装済み                                                                                              |
+| `on-before-save`          | `on_before_save`          | `Plugin::on_before_save`          | `PostContext`                             | `PostContext`              | ✅ 実装済み（`title` / `slug` / 本文の変更、保存の拒否）                                                 |
+| `on-user-authenticated`   | `on_user_authenticated`   | `Plugin::on_user_authenticated`   | `UserAuthContext`                         | `UserAuthContext`          | ✅ 実装済み（ロールマッピング、属性の補完、ログインの拒否）                                              |
+| `calculate-order`         | `calculate_order`         | `Plugin::calculate_order`         | `OrderContext`                            | `OrderContext`             | ✅ 実装済み（送料・税・割引の追加、注文の拒否。[EC](commerce.ja.md)）                                    |
+| `on-order-status-changed` | `on_order_status_changed` | `Plugin::on_order_status_changed` | `OrderStatusChange`                       | なし                       | ✅ 実装済み（注文の作成・状態の変化の通知）                                                              |
+| `send-notification`       | `send_notification`       | `Plugin::send_notification`       | `NotificationMessage`                     | `Delivery`                 | ✅ 実装済み（通知の配信チャネル。Slack・SMS など。[通知](notifications.ja.md#5-配信方法を加える)）       |
+| `on-content-published`    | `on_content_published`    | `Plugin::on_content_published`    | `PublishedContent`                        | なし                       | ✅ 実装済み（予約公開などコンテンツ公開時の通知）                                                        |
+| `check-comment`           | `check_comment`           | `Plugin::check_comment`           | `CommentSubmission`                       | `CommentVerdict`           | ✅ 実装済み（コメントの審査。スパム判定・承認待ち・投稿の拒否。[コメント](comments.ja.md)）              |
+| `translate`               | `translate`               | `Plugin::translate`               | `TranslateRequest`                        | `TranslateResponse`        | ✅ 実装済み（コンテンツの自動翻訳。[1.11](#111-translate)、[多言語対応の設計 6](i18n.ja.md#6-自動翻訳)） |
+| `render-blocks`           | `render_blocks`           | `Plugin::render_blocks`           | `BlockNode[]`（このプラグインのブロック） | `Option<String>[]`（HTML） | ✅ 実装済み（本文のカスタムブロックの描画。[1.10](#110-render-blocks)）                                  |
 
 - フックを有効にするには、**マニフェストの `capabilities.hooks` にフック名（ケバブケース）を列挙**する必要があります。列挙されていないフックは、Wasm 側に関数がエクスポートされていても呼び出されません。
 - 逆に、マニフェストに列挙されていても該当の関数がエクスポートされていない場合は、入力がそのまま次へ渡されます（エラーにはなりません）。
@@ -260,6 +261,35 @@ impl Plugin for MyBlocks {
 
 ---
 
+### 1.11 `translate`
+
+プラグインをサイトの自動翻訳サービスにします。サーバーの設定に `[i18n.translation].provider = "plugin:<プラグイン名>"` と書くと、ホストがコンテンツから文字列（タイトル・`translatable` なフィールド・本文のテキスト）を取り出して何度かに分けて渡し、返ってきた訳を翻訳として保存します（[多言語対応の設計 6](i18n.ja.md#6-自動翻訳)）。プラグインは渡された文字列を `http::fetch` で翻訳サービス（DeepL・クラウドの翻訳 API など）に送って訳すだけで、データベースは読み書きしません。
+
+```rust
+fn translate(&mut self, request: TranslateRequest) -> Result<TranslateResponse>;
+
+impl Plugin for DeeplPlugin {
+    fn translate(&mut self, request: TranslateRequest) -> Result<TranslateResponse> {
+        let key = config::get("api_key")
+            .ok_or_else(|| PluginError::Rejected("api_key is not configured".into()))?;
+        let mut segments = Vec::new();
+        for segment in &request.segments {
+            // `segment.text` を送り（`Html` はタグを残す）、同じ `id` で返す
+            let text = call_api(&key, &request.source_locale, &request.target_locale, segment)?;
+            segments.push(TranslatedSegment { id: segment.id.clone(), text });
+        }
+        Ok(TranslateResponse { segments })
+    }
+}
+```
+
+- 受け取った `id` ごとに、訳した文字列を 1 つずつ返します。順は問いませんが、足りない・余る・重なる `id` があると、呼び出し全体が失敗になります。
+- `format` が `html` の文字列は HTML です。テキストを訳し、タグと属性はそのまま残します。`plain` はプレーンテキストです。
+- マニフェストの `capabilities.translate`（`source_languages` / `target_languages`。省略か空なら制限なし。`en-US` は `en` に合います）で、扱う言語の組を宣言できます。それ以外の組では、ホストはプラグインを呼ばず、再試行しない失敗にします。
+- `Err(PluginError::Execution / Host)`（とタイムアウト・トラップ）は、ホストが再試行する一時的な失敗です。`Err(PluginError::Rejected / Serialization)` は再試行しません（未対応の言語の組、API キーの拒否など）。
+- `provider` に書いたプラグインが、マニフェストの `capabilities.hooks` に `translate` を持たない・`[plugins].enabled` に無いと、サーバーは起動しません。
+- API のドメインは `capabilities.network.allowed_domains` に書き、キーは `config::get`（マニフェストの `settings` で宣言した設定項目）で読みます。フックは 1 回の HTTP が 10 秒・本文 1 MiB・1 回の呼び出しで 8 リクエストまでなので、ホストは少しずつの文字列を渡します。
+
 ## 2. フックに渡されるデータ型
 
 すべて JSON としてゲストのリニアメモリ経由で受け渡されます。
@@ -364,6 +394,21 @@ SDK ヘルパー:
 
 `Delivery` は `Sent`（送った）/ `Skipped`（扱わない）。
 
+### 2.5a `TranslateRequest` / `TranslateResponse`（`translate`）
+
+```json
+{
+  "source_locale": "en",
+  "target_locale": "ja",
+  "segments": [
+    { "id": "title", "text": "Hello, world", "format": "plain" },
+    { "id": "b0", "text": "A <strong>bold</strong> claim.", "format": "html" }
+  ]
+}
+```
+
+結果は `{"segments": [{"id": "title", "text": "..."}, ...]}` で、`id` は同じものを返します。`format` は `plain`（既定）か `html` です。
+
 ### 2.6 `PluginError`（SDK）
 
 | バリアント                           | 用途                                                                                                                             |
@@ -435,6 +480,7 @@ SDK ヘルパー:
 | `capabilities.csp.script_domains` / `style_domains` / `connect_domains` / `frame_domains` / `img_domains`        | string[] |         | 外部のスクリプト・CSS・通信先・フレーム・画像のホスト。有効にしている間、サーバーが CSP の `script-src` / `style-src` / `connect-src` / `frame-src` / `img-src` に足す。**CDN などから `<script>` を読み込むプラグインは、そのホストを宣言する**（宣言が無いと、既定の CSP が遮断する）。ホスト名だけ（スキームなし）。Admin Studio のプラグインの一覧の「機能・権限」に表示される |
 | `capabilities.inline_scripts`                                                                                    | boolean  | `false` | `on-render-page` の `scripts`（構造化した注入）でインラインのスクリプトを足す宣言。宣言がないとホストが捨てる。外部のスクリプトのホストは上の `script_domains`（[ABI 仕様 5.3.3a](plugin_abi_specification.ja.md#533a-on_render_page-でスクリプトを足すscriptsabi-2)）                                                                                                             |
 | `capabilities.local_scripts`                                                                                     | boolean  | `false` | `on-render-page` の `scripts` で、このサイトのパスのスクリプト（同梱した `/plugins/<自分>/assets/` の JS など）を足す。宣言が無いと捨てる。ほかのプラグインのアセットは読めない                                                                                                                                                                                                    |
+| `capabilities.translate.source_languages` / `target_languages`                                                   | string[] |         | `translate` フックが受け付ける・出せる言語（`ja`、`pt-br` など）。省略か空なら制限なし（[1.11](#111-translate)）                                                                                                                                                                                                                                                                   |
 | `capabilities.embed.frame_domains`                                                                               | string[] |         | カスタムブロックに埋め込める `<iframe>` の配信元のホスト（[3.2](#32-外部のページの埋め込み-capabilitiesembed)）                                                                                                                                                                                                                                                                    |
 | `capabilities.embed.site_domains`                                                                                | bool     | `false` | `true` なら、サイトの管理者が許可したホストの `<iframe>` も残す（汎用の埋め込みブロック向け。[3.2](#32-外部のページの埋め込み-capabilitiesembed)）                                                                                                                                                                                                                                 |
 | `blocks`                                                                                                         | object[] |         | 本文に置けるカスタムブロックの宣言（[3.1](#31-カスタムブロック-blocks)）                                                                                                                                                                                                                                                                                                           |

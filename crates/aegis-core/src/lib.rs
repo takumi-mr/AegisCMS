@@ -16,6 +16,7 @@ pub mod package;
 pub mod scripts;
 pub mod storage;
 pub mod time;
+pub mod translate;
 
 pub use access::{is_password_access, is_public_access, PASSWORD_ACCESS};
 pub use audit::{
@@ -43,7 +44,8 @@ pub use manifest::{
     is_safe_css_color, is_valid_frame_domain, is_valid_plugin_name, BlockDefinition, BlockField,
     BlockFieldOption, BlockFieldType, EmbedCapability, LocalizedText, NetworkCapability,
     PackageAuthor, PluginCapabilities, PluginManifest, PluginResourceLimits, RenderPageCapability,
-    SettingDefinition, SettingType, StorageCapability, RENDER_PAGE_INPUT_FIELDS,
+    SettingDefinition, SettingType, StorageCapability, TranslateCapability,
+    RENDER_PAGE_INPUT_FIELDS,
 };
 pub use notify::{
     Delivered, NotificationEvent, NotificationMessage, Notifier, Recipient, SendError,
@@ -56,3 +58,6 @@ pub use package::{
 };
 pub use scripts::{InjectedScript, ScriptSource, MAX_INLINE_SCRIPT_BYTES};
 pub use storage::{guess_content_type, StorageBackend, StorageMeta, StorageObject};
+pub use translate::{
+    Segment, SegmentFormat, TranslateError, TranslateRequest, TranslateResponse, TranslatedSegment,
+};

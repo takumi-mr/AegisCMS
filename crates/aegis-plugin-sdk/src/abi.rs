@@ -291,6 +291,38 @@ pub unsafe fn run_delivery_hook(
     }
 }
 
+/// 翻訳フック（`translate`）の共通処理: 入力 `{"source_locale", "target_locale", "segments"}` を読み、
+/// 結果を `{"segments": [{"id", "text"}]}` で書き戻す。失敗は `{"error": ..., "permanent": ...}`
+///
+/// # Safety
+/// `ptr` / `len` はホストが `allocate` で確保して書き込んだ領域であること
+pub unsafe fn run_translate_hook(
+    ptr: i32,
+    len: i32,
+    f: impl FnOnce(
+        crate::types::TranslateRequest,
+    ) -> crate::types::Result<crate::types::TranslateResponse>,
+) -> i64 {
+    let in_bytes = read_bytes_from_host(ptr, len);
+    let request = match serde_json::from_slice(&in_bytes) {
+        Ok(request) => request,
+        Err(e) => {
+            let body = serde_json::json!({
+                "error": format!("Invalid TranslateRequest: {}", e),
+                "permanent": true,
+            });
+            return write_bytes_to_host(serde_json::to_vec(&body).unwrap_or_default());
+        }
+    };
+    let body = match f(request) {
+        Ok(response) => serde_json::to_vec(&response),
+        Err(e) => serde_json::to_vec(
+            &serde_json::json!({ "error": e.to_string(), "permanent": e.is_permanent() }),
+        ),
+    };
+    write_bytes_to_host(body.unwrap_or_default())
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;

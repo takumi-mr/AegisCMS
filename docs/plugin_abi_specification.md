@@ -209,6 +209,7 @@ A plugin exports the following functions corresponding to the hooks it wants to 
 | `on-content-published`    | `on_content_published`    | `(ptr: i32, len: i32)` | `i64`  | Notification when content is published, such as by scheduled publication        |
 | `check-comment`           | `check_comment`           | `(ptr: i32, len: i32)` | `i64`  | Comment moderation ([4.8.1](#481-check_comment))                                |
 | `render-blocks`           | `render_blocks`           | `(ptr: i32, len: i32)` | `i64`  | HTML for custom body blocks ([4.9](#49-render_blocks))                          |
+| `translate`               | `translate`               | `(ptr: i32, len: i32)` | `i64`  | Automatic translation of content ([4.10](#410-translate))                       |
 
 ### 4.1 `on_before_save`
 
@@ -317,6 +318,14 @@ Turns the custom blocks declared in the manifest's `blocks` into HTML. It is cal
 - **Return value**: `{"html": [string | null, ...]}` (in the same order as the input; `null` and missing entries are not shown). Length 0 (returning nothing) shows none of them
 - **Failure**: the error envelope `{"error": "..."}`. That plugin's blocks are not shown
 - The HTML returned is sanitized by the host (removing `<script>`, `on*` attributes, `javascript:` URLs, etc.).
+
+### 4.10 `translate`
+
+Called for a plugin that has `"plugin:<name>"` written in `[i18n.translation].provider`, each time the host translates a batch of strings ([Plugin hooks 1.11](plugin_hooks.md#111-translate)).
+
+- **Input**: `{"source_locale": "en", "target_locale": "ja", "segments": [{"id": "title", "text": "...", "format": "plain" | "html"}]}`
+- **Return value**: `{"segments": [{"id": "title", "text": "..."}]}` (the same `id`s; the order does not matter, but a missing, extra or repeated `id` is a failure)
+- **Failure**: `{"error": "...", "permanent": false}` is a transient failure that the host retries; `{"error": "...", "permanent": true}` is not retried (an unsupported language pair, a refused key, etc.). Returning nothing is a failure that is not retried
 
 ## 5. Data Structure Specification (JSON Schemas)
 

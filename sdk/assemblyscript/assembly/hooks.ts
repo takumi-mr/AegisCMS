@@ -17,7 +17,7 @@
 import { readString, writeString } from "./abi";
 import { JsonValue, parseJson, quoteJson } from "./jsonvalue";
 import { BlockNode } from "./types";
-import { CommentVerdict, Delivery, OrderContext } from "./hook_types";
+import { CommentVerdict, Delivery, OrderContext, TranslateResult } from "./hook_types";
 
 /** ホストが書き込んだ入力を JSON として読む。不正な JSON なら null */
 export function readHookJson(ptr: i32, len: i32): JsonValue | null {
@@ -60,6 +60,19 @@ export function writeDeliveryError(message: string, permanent: bool = false): i6
   return writeString(
     "{\"error\":" + quoteJson(message) + ",\"permanent\":" + (permanent ? "true" : "false") + "}",
   );
+}
+
+/** `translate` の結果を返す */
+export function writeTranslation(result: TranslateResult): i64 {
+  return writeJson(result.toJson());
+}
+
+/**
+ * `translate` の失敗を返す（`writeDeliveryError` と同じ形）。`permanent` が true なら再試行しても
+ * 変わらない失敗（未対応の言語の組・認証の拒否など）、false ならホストが間隔を空けて再試行する
+ */
+export function writeTranslateError(message: string, permanent: bool = false): i64 {
+  return writeDeliveryError(message, permanent);
 }
 
 /** `render-blocks` の入力 `{"blocks": [...]}` を読む。不正な入力なら null */

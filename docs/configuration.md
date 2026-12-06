@@ -779,7 +779,7 @@ order_by = "published_at"
 
 ### 2.30 `[i18n]` — multilingual content
 
-See the [multilingual design](i18n.md). Translations can be created through the content API, and the public site serves them under a language prefix (`/en/...`). Admin Studio does not edit them yet.
+See the [multilingual design](i18n.md). Translations can be created through the content API, and the public site serves them under a language prefix (`/en/...`). Admin Studio edits them in the editor (the Translations panel).
 
 | Key              | Default  | Description                                                                                                                                                               |
 | ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -788,6 +788,16 @@ See the [multilingual design](i18n.md). Translations can be created through the 
 | `fallback`       | `"hide"` | Missing translation: `"hide"` (404 on detail pages, left out of lists and feeds) or `"default"` (show the default-language content, with `canonical` pointing to its URL) |
 
 The server does not start if a locale code collides with a URL name the server already uses or with a type's `public_path`.
+
+`[i18n.translation]` selects the automatic translation (the `translate` hook of a plugin; see [Multilingual design 6](i18n.md#6-automatic-translation)). It needs `locales`.
+
+| Key        | Default    | Description                                                                                                                                                    |
+| ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider` | (none)     | `"plugin:<name>"`: the plugin that has the `translate` hook (it must be in `[plugins].enabled`). Omit it for manual translation only                           |
+| `trigger`  | `"manual"` | `"manual"` (only when asked) or `"on_publish"` (when a source is published or updated)                                                                         |
+| `publish`  | `"draft"`  | `"draft"` (always stop at a draft) or `"auto"` (publish when the source is published, nobody edited the translation by hand and the checks passed; else draft) |
+
+The server does not start if the plugin in `provider` is not loaded or lacks the hook.
 
 ## 3. A Complete Example
 

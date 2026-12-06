@@ -22,17 +22,18 @@ Related sources:
 
 ## 1. Hook List
 
-| Hook name in the manifest | Wasm export name          | SDK trait method                  | Input                                | Output                    | Status                                                                                                                          |
-| ------------------------- | ------------------------- | --------------------------------- | ------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `transform-content-ast`   | `transform_content_ast`   | `Plugin::transform_content_ast`   | `BlockNode[]`                        | `BlockNode[]`             | ✅ Implemented                                                                                                                  |
-| `on-before-save`          | `on_before_save`          | `Plugin::on_before_save`          | `PostContext`                        | `PostContext`             | ✅ Implemented (changing `title` / `slug` / body, refusing saves)                                                               |
-| `on-user-authenticated`   | `on_user_authenticated`   | `Plugin::on_user_authenticated`   | `UserAuthContext`                    | `UserAuthContext`         | ✅ Implemented (role mapping, supplementing attributes, refusing login)                                                         |
-| `calculate-order`         | `calculate_order`         | `Plugin::calculate_order`         | `OrderContext`                       | `OrderContext`            | ✅ Implemented (adding shipping, tax, discounts; refusing orders; [E-commerce](commerce.md))                                    |
-| `on-order-status-changed` | `on_order_status_changed` | `Plugin::on_order_status_changed` | `OrderStatusChange`                  | None                      | ✅ Implemented (notification of order creation and status changes)                                                              |
-| `send-notification`       | `send_notification`       | `Plugin::send_notification`       | `NotificationMessage`                | `Delivery`                | ✅ Implemented (a notification delivery channel; Slack, SMS, etc.; [Notifications](notifications.md#5-adding-delivery-methods)) |
-| `on-content-published`    | `on_content_published`    | `Plugin::on_content_published`    | `PublishedContent`                   | None                      | ✅ Implemented (notification when content is published, such as by scheduled publication)                                       |
-| `check-comment`           | `check_comment`           | `Plugin::check_comment`           | `CommentSubmission`                  | `CommentVerdict`          | ✅ Implemented (comment moderation; spam judgment, awaiting approval, refusing posts; [Comments](comments.md))                  |
-| `render-blocks`           | `render_blocks`           | `Plugin::render_blocks`           | `BlockNode[]` (this plugin's blocks) | `Option<String>[]` (HTML) | ✅ Implemented (rendering custom body blocks; [1.10](#110-render-blocks))                                                       |
+| Hook name in the manifest | Wasm export name          | SDK trait method                  | Input                                | Output                    | Status                                                                                                                              |
+| ------------------------- | ------------------------- | --------------------------------- | ------------------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `transform-content-ast`   | `transform_content_ast`   | `Plugin::transform_content_ast`   | `BlockNode[]`                        | `BlockNode[]`             | ✅ Implemented                                                                                                                      |
+| `on-before-save`          | `on_before_save`          | `Plugin::on_before_save`          | `PostContext`                        | `PostContext`             | ✅ Implemented (changing `title` / `slug` / body, refusing saves)                                                                   |
+| `on-user-authenticated`   | `on_user_authenticated`   | `Plugin::on_user_authenticated`   | `UserAuthContext`                    | `UserAuthContext`         | ✅ Implemented (role mapping, supplementing attributes, refusing login)                                                             |
+| `calculate-order`         | `calculate_order`         | `Plugin::calculate_order`         | `OrderContext`                       | `OrderContext`            | ✅ Implemented (adding shipping, tax, discounts; refusing orders; [E-commerce](commerce.md))                                        |
+| `on-order-status-changed` | `on_order_status_changed` | `Plugin::on_order_status_changed` | `OrderStatusChange`                  | None                      | ✅ Implemented (notification of order creation and status changes)                                                                  |
+| `send-notification`       | `send_notification`       | `Plugin::send_notification`       | `NotificationMessage`                | `Delivery`                | ✅ Implemented (a notification delivery channel; Slack, SMS, etc.; [Notifications](notifications.md#5-adding-delivery-methods))     |
+| `on-content-published`    | `on_content_published`    | `Plugin::on_content_published`    | `PublishedContent`                   | None                      | ✅ Implemented (notification when content is published, such as by scheduled publication)                                           |
+| `check-comment`           | `check_comment`           | `Plugin::check_comment`           | `CommentSubmission`                  | `CommentVerdict`          | ✅ Implemented (comment moderation; spam judgment, awaiting approval, refusing posts; [Comments](comments.md))                      |
+| `translate`               | `translate`               | `Plugin::translate`               | `TranslateRequest`                   | `TranslateResponse`       | ✅ Implemented (automatic translation of content; [1.11](#111-translate), [Multilingual design 6](i18n.md#6-automatic-translation)) |
+| `render-blocks`           | `render_blocks`           | `Plugin::render_blocks`           | `BlockNode[]` (this plugin's blocks) | `Option<String>[]` (HTML) | ✅ Implemented (rendering custom body blocks; [1.10](#110-render-blocks))                                                           |
 
 - To enable a hook, you must **list the hook name (kebab-case) in the manifest's `capabilities.hooks`**. Hooks not listed are not called even if the Wasm side exports the function.
 - Conversely, if a hook is listed in the manifest but the corresponding function is not exported, the input is passed on as is (it is not an error).
@@ -260,6 +261,35 @@ Attribute values are what users entered. Always escape them when putting them in
 
 ---
 
+### 1.11 `translate`
+
+Makes a plugin the automatic translation service of the site. When the server settings write `[i18n.translation].provider = "plugin:<plugin name>"`, the host extracts strings from the content (the title, `translatable` fields and body text), passes them in batches, and saves what comes back as the translation ([Multilingual design 6](i18n.md#6-automatic-translation)). The plugin only translates the strings it is given with `http::fetch` (DeepL, a cloud translation API, etc.); it never reads or writes the database.
+
+```rust
+fn translate(&mut self, request: TranslateRequest) -> Result<TranslateResponse>;
+
+impl Plugin for DeeplPlugin {
+    fn translate(&mut self, request: TranslateRequest) -> Result<TranslateResponse> {
+        let key = config::get("api_key")
+            .ok_or_else(|| PluginError::Rejected("api_key is not configured".into()))?;
+        let mut segments = Vec::new();
+        for segment in &request.segments {
+            // Send `segment.text` (`Html` keeps the tags) and keep the same `id`
+            let text = call_api(&key, &request.source_locale, &request.target_locale, segment)?;
+            segments.push(TranslatedSegment { id: segment.id.clone(), text });
+        }
+        Ok(TranslateResponse { segments })
+    }
+}
+```
+
+- Return one translated string for each `id` it received. The order does not matter, but a missing, extra or repeated `id` makes the whole call a failure.
+- A segment whose `format` is `html` is HTML: translate the text and keep the tags and attributes as they are. A `plain` segment is plain text.
+- The manifest can declare the language pairs it handles with `capabilities.translate` (`source_languages` / `target_languages`; omit or leave empty for no limit; `en-US` matches `en`). The host does not call the plugin for another pair and treats it as a failure that is not retried.
+- `Err(PluginError::Execution / Host)` (and timeouts and traps) is a transient failure that the host retries. `Err(PluginError::Rejected / Serialization)` is not retried (an unsupported language pair, a refused API key, etc.).
+- The server does not start if the plugin written in `provider` lacks `translate` in the manifest's `capabilities.hooks` or is not in `[plugins].enabled`.
+- Put the API's domain in `capabilities.network.allowed_domains`, and read the key with `config::get` (a settings item declared in the manifest's `settings`). A hook is limited to 10 s per HTTP request, 1 MiB per body and 8 requests per call, so the host sends a small batch of strings at a time.
+
 ## 2. Data Types Passed to Hooks
 
 All are passed as JSON through the guest's linear memory.
@@ -364,6 +394,21 @@ All amounts are integers in the currency's smallest unit (yen for JPY, cents for
 
 `Delivery` is `Sent` (sent) or `Skipped` (not handled).
 
+### 2.5a `TranslateRequest` / `TranslateResponse` (`translate`)
+
+```json
+{
+  "source_locale": "en",
+  "target_locale": "ja",
+  "segments": [
+    { "id": "title", "text": "Hello, world", "format": "plain" },
+    { "id": "b0", "text": "A <strong>bold</strong> claim.", "format": "html" }
+  ]
+}
+```
+
+The result is `{"segments": [{"id": "title", "text": "..."}, ...]}`, with the same `id`s. `format` is `plain` (default) or `html`.
+
 ### 2.6 `PluginError` (SDK)
 
 | Variant                              | Use                                                                                                                                                         |
@@ -435,6 +480,7 @@ Each plugin is placed in `<name>/` directly under `plugins_dir` (`<name>` is the
 | `capabilities.csp.script_domains` / `style_domains` / `connect_domains` / `frame_domains` / `img_domains`        | string[] |          | Hosts of external scripts, CSS, connections, frames, and images. While enabled, the server adds them to the CSP's `script-src` / `style-src` / `connect-src` / `frame-src` / `img-src`. **A plugin that loads `<script>` from a CDN or the like declares that host** (without the declaration, the default CSP blocks it). Host names only (no scheme). Shown in "Capabilities & permissions" in Admin Studio's plugin list |
 | `capabilities.inline_scripts`                                                                                    | boolean  | `false`  | A declaration for adding inline scripts with `scripts` (structured injection) of `on-render-page`. Without the declaration the host drops them. The hosts of external scripts are in `script_domains` above ([ABI specification 5.3.3a](plugin_abi_specification.md#533a-adding-scripts-in-on_render_page-scripts-abi-2))                                                                                                   |
 | `capabilities.local_scripts`                                                                                     | boolean  | `false`  | Adds scripts from paths on this site (such as bundled JS under `/plugins/<own name>/assets/`) with `scripts` of `on-render-page`. Without it they are dropped. Another plugin's assets cannot be loaded                                                                                                                                                                                                                     |
+| `capabilities.translate.source_languages` / `target_languages`                                                   | string[] |          | The languages the `translate` hook accepts and produces (`ja`, `pt-br`, ...). Omit or leave empty for no limit ([1.11](#111-translate))                                                                                                                                                                                                                                                                                     |
 | `capabilities.embed.frame_domains`                                                                               | string[] |          | The source hosts of `<iframe>`s that can be embedded in custom blocks ([3.2](#32-embedding-external-pages-capabilitiesembed))                                                                                                                                                                                                                                                                                               |
 | `capabilities.embed.site_domains`                                                                                | bool     | `false`  | When `true`, `<iframe>`s from hosts the site's administrator allows are also kept (for generic embed blocks; [3.2](#32-embedding-external-pages-capabilitiesembed))                                                                                                                                                                                                                                                         |
 | `blocks`                                                                                                         | object[] |          | The declaration of custom blocks that can be placed in the body ([3.1](#31-custom-blocks-blocks))                                                                                                                                                                                                                                                                                                                           |
