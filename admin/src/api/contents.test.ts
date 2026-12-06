@@ -99,3 +99,29 @@ describe('content summaries', () => {
     expect(query.get('cursor_id')).toBe('a4');
   });
 });
+
+describe('translations', () => {
+  it('lists the translations of a source and creates one for a language', async () => {
+    fetchMock.mockImplementation(async (_url, init) =>
+      init?.method === 'POST'
+        ? respond(201, { id: 't1', locale: 'en', source_id: 's 1' })
+        : respond(200, [{ id: 't1', locale: 'en' }])
+    );
+    expect(await aegisApi.listTranslations('article', 's 1')).toHaveLength(1);
+    const created = await aegisApi.createTranslation('article', 's 1', 'en');
+    expect(created.id).toBe('t1');
+    expect(urls().map((url) => new URL(url, 'http://localhost').pathname)).toEqual([
+      '/api/v1/contents/article/s%201/translations',
+      '/api/v1/contents/article/s%201/translations',
+    ]);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ locale: 'en' });
+  });
+
+  it('reads the languages of the site', async () => {
+    fetchMock.mockImplementation(async () =>
+      respond(200, { enabled: true, default_locale: 'ja', locales: ['en'] })
+    );
+    expect((await aegisApi.getI18nInfo()).locales).toEqual(['en']);
+    expect(new URL(urls()[0], 'http://localhost').pathname).toBe('/api/v1/i18n');
+  });
+});

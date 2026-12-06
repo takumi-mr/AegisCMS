@@ -1150,6 +1150,46 @@
         ]
       }
     },
+    "/api/v1/i18n": {
+      "get": {
+        "description": "`enabled` is false (and the languages are empty) unless `[i18n].locales` is set",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "default_locale": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "locales": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "default_locale",
+                    "locales"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The default language and the languages to translate into"
+          }
+        },
+        "summary": "Languages of the site",
+        "tags": [
+          "Contents"
+        ]
+      }
+    },
     "/api/v1/schemas": {
       "get": {
         "description": "Retrieve list of all active declarative schemas loaded by AegisCMS.",

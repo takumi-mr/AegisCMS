@@ -45,6 +45,7 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
                 .put(handlers::update_content)
                 .delete(handlers::delete_content),
         )
+        .route("/api/v1/i18n", get(handlers::get_i18n_info))
         .route(
             "/api/v1/contents/{content_type}/{slug}/translations",
             get(handlers::list_translations).post(handlers::create_translation),

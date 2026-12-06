@@ -26,7 +26,7 @@ use aegis_db::{
 use aegis_schema::{FieldType, SchemaDefinition};
 
 mod translations;
-pub use translations::{create_translation, list_translations};
+pub use translations::{create_translation, get_i18n_info, list_translations};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

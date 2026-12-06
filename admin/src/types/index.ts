@@ -13,6 +13,17 @@ export interface FieldDefinition {
   indexed_paths: string[];
   /** Whether the public delivery API returns the field (default: true) */
   public: boolean;
+  /** Whether each language has its own value; other fields are shared and edited on the source */
+  translatable?: boolean;
+}
+
+/** The languages of the site (`GET /api/v1/i18n`) */
+export interface I18nInfo {
+  enabled: boolean;
+  /** The language of source items (empty unless enabled) */
+  default_locale: string;
+  /** The languages to translate into (without the default language) */
+  locales: string[];
 }
 
 export interface SchemaDefinition {

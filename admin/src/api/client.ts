@@ -3,6 +3,7 @@ import type {
   AcceptInvitePayload,
   AdjacentArticlesSettings,
   AnalyticsSummary,
+  I18nInfo,
   AuditLogPage,
   AuditLogQuery,
   AuthProviders,
@@ -487,6 +488,37 @@ export const aegisApi = {
       i18n.t('api.contentsFailed')
     );
     return res.items || [];
+  },
+
+  /** The languages of the site (`enabled` is false unless `[i18n].locales` is set) */
+  async getI18nInfo(): Promise<I18nInfo> {
+    return request('/i18n', {}, i18n.t('api.i18nFailed'));
+  },
+
+  /** The translations of a source item, ordered by language */
+  async listTranslations(contentType: string, sourceIdOrSlug: string): Promise<ContentSummary[]> {
+    return request(
+      `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(sourceIdOrSlug)}/translations`,
+      {},
+      i18n.t('api.translationsFailed')
+    );
+  },
+
+  /** Creates a draft translation copied from the source item */
+  async createTranslation(
+    contentType: string,
+    sourceIdOrSlug: string,
+    locale: string
+  ): Promise<ContentItem> {
+    return request(
+      `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(sourceIdOrSlug)}/translations`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ locale }),
+      },
+      i18n.t('api.createTranslationFailed')
+    );
   },
 
   async getContent(contentType: string, slugOrId: string): Promise<ContentItem> {

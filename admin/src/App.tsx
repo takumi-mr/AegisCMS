@@ -46,6 +46,7 @@ import { StoreUpdatesProvider } from './components/StoreUpdatesProvider';
 import { TagPicker } from './components/TagPicker';
 import { ExtraFieldsEditor } from './components/ExtraFieldsEditor';
 import { ContentList } from './components/ContentList';
+import { TranslationPanel } from './components/TranslationPanel';
 import { NO_FILTERS, type ContentListFilters } from './utils/contentFilters';
 import {
   ContentVersionHistory,
@@ -67,6 +68,7 @@ import type {
   ContentItem,
   ContentVersionDetail,
   ContentSummary,
+  I18nInfo,
   SchemaDefinition,
   PluginBlockDefinition,
   SessionInfo,
@@ -114,6 +116,10 @@ interface StoredContent {
   status: string;
   /** The stored `fields`, to fill the generic form of a schema that arrives after the item */
   fields?: Record<string, unknown>;
+  /** Language and source of a translation (only with `[i18n]`) */
+  locale?: string;
+  source_id?: string | null;
+  outdated?: boolean;
 }
 
 /** `#review` (the link in review requests) opens the list of items waiting for review */
@@ -163,6 +169,13 @@ export const App: React.FC = () => {
   // A member the forum asked to open in the Members view
   const [openMemberId, setOpenMemberId] = useState<string | null>(null);
   // Hidden until the server says the shop is on ([commerce].enabled)
+  const [i18nInfo, setI18nInfo] = useState<I18nInfo | null>(null);
+  // Translations of the opened item's source, and (for a translation) the source itself
+  const [translations, setTranslations] = useState<ContentSummary[]>([]);
+  const [translationsLoading, setTranslationsLoading] = useState(false);
+  const [translationSource, setTranslationSource] = useState<ContentItem | null>(null);
+  const [creatingLocale, setCreatingLocale] = useState<string | null>(null);
+  const translationsRequest = useRef(0);
   const [shopEnabled, setShopEnabled] = useState<boolean>(false);
   // ...and the member accounts ([members].enabled) for the Members screen
   const [membersEnabled, setMembersEnabled] = useState<boolean>(false);
@@ -443,6 +456,20 @@ export const App: React.FC = () => {
     if (!sessionId) return;
     let cancelled = false;
     aegisApi
+      .getI18nInfo()
+      .then((info) => {
+        if (!cancelled) setI18nInfo(info.enabled ? info : null);
+      })
+      .catch((err) => console.warn('Could not load the site languages:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    aegisApi
       .getShopConfig()
       .then((config) => {
         if (cancelled) return;
@@ -668,9 +695,76 @@ export const App: React.FC = () => {
     };
   };
 
+  /** The id of the source item of the opened item (itself when it is a source item) */
+  const sourceIdOfOpened = storedItem?.source_id || selectedId;
+  const isTranslation = Boolean(storedItem?.source_id);
+
+  // The language switcher shows the translations of the opened item's source
+  useEffect(() => {
+    const requestId = ++translationsRequest.current;
+    if (!i18nInfo || !selectedId || !sourceIdOfOpened) {
+      setTranslations([]);
+      setTranslationSource(null);
+      setTranslationsLoading(false);
+      return;
+    }
+    setTranslationsLoading(true);
+    const sourceRequest = storedItem?.source_id
+      ? aegisApi.getContent(contentType, storedItem.source_id)
+      : Promise.resolve(null);
+    Promise.all([aegisApi.listTranslations(contentType, sourceIdOfOpened), sourceRequest])
+      .then(([list, source]) => {
+        if (requestId !== translationsRequest.current) return;
+        setTranslations(list);
+        setTranslationSource(source);
+      })
+      .catch((err) => console.warn('Could not load the translations:', err))
+      .finally(() => {
+        if (requestId === translationsRequest.current) setTranslationsLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedItem, i18nInfo]);
+
+  const handleOpenTranslation = async (id: string) => {
+    await handleSelectSummary({ id, content_type: contentType } as ContentSummary);
+  };
+
+  const handleOpenTranslationSource = async () => {
+    if (storedItem?.source_id) {
+      await handleSelectSummary({
+        id: storedItem.source_id,
+        content_type: contentType,
+      } as ContentSummary);
+    }
+  };
+
+  const handleCreateTranslation = async (locale: string) => {
+    if (!selectedId || isTranslation) return;
+    setCreatingLocale(locale);
+    try {
+      const created = await aegisApi.createTranslation(contentType, selectedId, locale);
+      showToast(t('translations.created', { locale }));
+      handleSelectContent(created);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error && err.message ? err.message : t('api.createTranslationFailed'),
+        'error'
+      );
+    } finally {
+      setCreatingLocale(null);
+    }
+  };
+
   const handleSelectContent = (item: ContentItem) => {
     setSelectedId(item.id);
-    setStoredItem({ author_id: item.author_id, status: item.status, fields: item.fields });
+    setStoredItem({
+      author_id: item.author_id,
+      status: item.status,
+      fields: item.fields,
+      locale: item.locale,
+      source_id: item.source_id,
+      outdated: item.outdated,
+    });
     setReviewNote('');
     setCommentsOpen(item.comments_open !== false);
     setContentVersions([]);
@@ -973,7 +1067,7 @@ export const App: React.FC = () => {
 
       const submitted = saved.status === 'pending' && storedItem?.status !== 'pending';
       let tagsFailed = false;
-      if (tagsEnabled) {
+      if (tagsEnabled && !isTranslation) {
         // The tags are saved with the content (they have their own endpoint)
         try {
           await aegisApi.setContentTags(
@@ -1369,6 +1463,8 @@ export const App: React.FC = () => {
                       <Field label={t('editor.access')}>
                         <select
                           value={access}
+                          disabled={isTranslation}
+                          title={isTranslation ? t('translations.sharedLocked') : undefined}
                           onChange={(e) => setAccess(e.target.value)}
                           aria-label={t('editor.accessAria')}
                         >
@@ -1392,6 +1488,7 @@ export const App: React.FC = () => {
                         <Field label={t('editor.accessPasswordInput')}>
                           <input
                             type="password"
+                            disabled={isTranslation}
                             maxLength={128}
                             value={accessPassword}
                             onChange={(e) => setAccessPassword(e.target.value)}
@@ -1411,6 +1508,7 @@ export const App: React.FC = () => {
                         <Field label={t('editor.purchasePrice', { currency: purchaseCurrency })}>
                           <input
                             type="number"
+                            disabled={isTranslation}
                             min={1}
                             max={99999999}
                             step={1}
@@ -1429,6 +1527,8 @@ export const App: React.FC = () => {
                         <Field label={t('editor.category')}>
                           <select
                             value={categoryId}
+                            disabled={isTranslation}
+                            title={isTranslation ? t('translations.sharedLocked') : undefined}
                             onChange={(e) => setCategoryId(e.target.value)}
                             aria-label={t('editor.categoryAria')}
                           >
@@ -1458,6 +1558,7 @@ export const App: React.FC = () => {
                         </Button>
                         {showComments &&
                           selectedId &&
+                          !isTranslation &&
                           commentContentTypes.includes(contentType) && (
                             <Button
                               variant="tool"
@@ -1490,6 +1591,8 @@ export const App: React.FC = () => {
                         <Field label={t('editor.layout')}>
                           <select
                             value={layout}
+                            disabled={isTranslation}
+                            title={isTranslation ? t('translations.sharedLocked') : undefined}
                             onChange={(e) => setLayout(e.target.value as 'default' | 'blank')}
                             aria-label={t('editor.layoutAria')}
                           >
@@ -1499,6 +1602,7 @@ export const App: React.FC = () => {
                         </Field>
                         {showComments &&
                           selectedId &&
+                          !isTranslation &&
                           commentContentTypes.includes(contentType) && (
                             <Button
                               variant="tool"
@@ -1533,12 +1637,13 @@ export const App: React.FC = () => {
                       values={extraValues}
                       error={extraError}
                       disabled={!editable}
+                      lockShared={isTranslation}
                       onChange={(name, value) =>
                         setExtraValues((prev) => ({ ...prev, [name]: value }))
                       }
                     />
 
-                    {tagsEnabled && (
+                    {tagsEnabled && !isTranslation && (
                       <FieldRow>
                         <Field label={t('tags.label')}>
                           <TagPicker
@@ -1551,6 +1656,31 @@ export const App: React.FC = () => {
                       </FieldRow>
                     )}
                   </div>
+
+                  {i18nInfo && selectedId && (
+                    <TranslationPanel
+                      defaultLocale={i18nInfo.default_locale}
+                      locales={i18nInfo.locales}
+                      currentLocale={storedItem?.locale || i18nInfo.default_locale}
+                      translations={translations}
+                      outdated={storedItem?.outdated === true}
+                      sourcePublished={
+                        translationSource ? translationSource.status === 'published' : true
+                      }
+                      sourceTitle={translationSource?.title}
+                      sourceText={
+                        translationSource
+                          ? blocksToMarkdown(translationSource.blocks ?? [])
+                          : undefined
+                      }
+                      loading={translationsLoading}
+                      creating={creatingLocale}
+                      canCreate={writable && !isTranslation}
+                      onOpenSource={handleOpenTranslationSource}
+                      onOpenTranslation={handleOpenTranslation}
+                      onCreate={handleCreateTranslation}
+                    />
+                  )}
 
                   {selectedId && (
                     <ContentVersionHistory
