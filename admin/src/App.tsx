@@ -69,6 +69,7 @@ import type {
   ContentVersionDetail,
   ContentSummary,
   I18nInfo,
+  TranslationJob,
   SchemaDefinition,
   PluginBlockDefinition,
   SessionInfo,
@@ -175,6 +176,9 @@ export const App: React.FC = () => {
   const [translationsLoading, setTranslationsLoading] = useState(false);
   const [translationSource, setTranslationSource] = useState<ContentItem | null>(null);
   const [creatingLocale, setCreatingLocale] = useState<string | null>(null);
+  // The automatic translations that are waiting or failed, and a request being sent
+  const [translationJobs, setTranslationJobs] = useState<TranslationJob[]>([]);
+  const [requestingTranslation, setRequestingTranslation] = useState(false);
   const translationsRequest = useRef(0);
   const [shopEnabled, setShopEnabled] = useState<boolean>(false);
   // ...and the member accounts ([members].enabled) for the Members screen
@@ -724,6 +728,57 @@ export const App: React.FC = () => {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storedItem, i18nInfo]);
+
+  // Waiting jobs are polled; when one finishes its translation shows up in the list
+  const loadTranslationJobs = async (sourceId: string): Promise<void> => {
+    try {
+      const jobs = await aegisApi.listTranslationJobs(contentType, sourceId);
+      setTranslationJobs((before) => {
+        const hadPending = before.some((j) => j.status === 'pending');
+        if (hadPending && !jobs.some((j) => j.status === 'pending')) {
+          aegisApi
+            .listTranslations(contentType, sourceId)
+            .then((list) => setTranslations(list))
+            .catch((err) => console.warn('Could not load the translations:', err));
+        }
+        return jobs;
+      });
+    } catch (err) {
+      console.warn('Could not load the translation jobs:', err);
+    }
+  };
+
+  const autoTranslateOn = i18nInfo?.auto_translate === true;
+  useEffect(() => {
+    setTranslationJobs([]);
+    if (!autoTranslateOn || !selectedId || isTranslation) return;
+    void loadTranslationJobs(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, autoTranslateOn, isTranslation]);
+
+  const hasPendingJob = translationJobs.some((j) => j.status === 'pending');
+  useEffect(() => {
+    if (!hasPendingJob || !selectedId) return;
+    const timer = window.setInterval(() => void loadTranslationJobs(selectedId), 5000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasPendingJob, selectedId]);
+
+  const handleAutoTranslate = async (locales?: string[]) => {
+    if (!selectedId || isTranslation) return;
+    setRequestingTranslation(true);
+    try {
+      setTranslationJobs(await aegisApi.requestTranslation(contentType, selectedId, locales));
+      showToast(t('translations.autoQueued'));
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error && err.message ? err.message : t('api.requestTranslationFailed'),
+        'error'
+      );
+    } finally {
+      setRequestingTranslation(false);
+    }
+  };
 
   const handleOpenTranslation = async (id: string) => {
     await handleSelectSummary({ id, content_type: contentType } as ContentSummary);
@@ -1676,6 +1731,10 @@ export const App: React.FC = () => {
                       loading={translationsLoading}
                       creating={creatingLocale}
                       canCreate={writable && !isTranslation}
+                      autoTranslate={autoTranslateOn}
+                      jobs={translationJobs}
+                      requesting={requestingTranslation}
+                      onAutoTranslate={handleAutoTranslate}
                       onOpenSource={handleOpenTranslationSource}
                       onOpenTranslation={handleOpenTranslation}
                       onCreate={handleCreateTranslation}

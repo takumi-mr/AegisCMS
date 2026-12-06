@@ -268,11 +268,12 @@ impl OpenApiGenerator {
                                 "application/json": {
                                     "schema": {
                                         "type": "object",
-                                        "required": ["enabled", "default_locale", "locales"],
+                                        "required": ["enabled", "default_locale", "locales", "auto_translate"],
                                         "properties": {
                                             "enabled": { "type": "boolean" },
                                             "default_locale": { "type": "string" },
-                                            "locales": { "type": "array", "items": { "type": "string" } }
+                                            "locales": { "type": "array", "items": { "type": "string" } },
+                                            "auto_translate": { "type": "boolean", "description": "A translation provider is set (`[i18n.translation].provider`), so `POST .../translate` works" }
                                         }
                                     }
                                 }

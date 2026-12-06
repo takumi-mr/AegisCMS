@@ -117,6 +117,19 @@ describe('translations', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ locale: 'en' });
   });
 
+  it('queues an automatic translation and lists the waiting jobs', async () => {
+    fetchMock.mockImplementation(async (_url, init) =>
+      respond(init?.method === 'POST' ? 202 : 200, [{ locale: 'en', status: 'pending' }])
+    );
+    expect(await aegisApi.requestTranslation('article', 's 1', ['en'])).toHaveLength(1);
+    expect(await aegisApi.listTranslationJobs('article', 's 1')).toHaveLength(1);
+    expect(urls().map((url) => new URL(url, 'http://localhost').pathname)).toEqual([
+      '/api/v1/contents/article/s%201/translate',
+      '/api/v1/contents/article/s%201/translate',
+    ]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ locales: ['en'] });
+  });
+
   it('reads the languages of the site', async () => {
     fetchMock.mockImplementation(async () =>
       respond(200, { enabled: true, default_locale: 'ja', locales: ['en'] })

@@ -79,6 +79,7 @@ import type {
   PublicPathEntry,
   SiteSettings,
   TagTranslation,
+  TranslationJob,
   SystemSettingsResponse,
   SetupPayload,
   SetupResponse,
@@ -520,6 +521,35 @@ export const aegisApi = {
         body: JSON.stringify({ locale, ...overrides }),
       },
       i18n.t('api.createTranslationFailed')
+    );
+  },
+
+  /** Queues an automatic translation of a source item (all languages, or the given ones) */
+  async requestTranslation(
+    contentType: string,
+    sourceIdOrSlug: string,
+    locales?: string[]
+  ): Promise<TranslationJob[]> {
+    return request(
+      `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(sourceIdOrSlug)}/translate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(locales ? { locales } : {}),
+      },
+      i18n.t('api.requestTranslationFailed')
+    );
+  },
+
+  /** The automatic translations that are waiting or failed (finished ones leave no job) */
+  async listTranslationJobs(
+    contentType: string,
+    sourceIdOrSlug: string
+  ): Promise<TranslationJob[]> {
+    return request(
+      `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(sourceIdOrSlug)}/translate`,
+      {},
+      i18n.t('api.translationJobsFailed')
     );
   },
 

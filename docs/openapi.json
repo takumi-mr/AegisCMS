@@ -1288,6 +1288,10 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "auto_translate": {
+                      "description": "A translation provider is set (`[i18n.translation].provider`), so `POST .../translate` works",
+                      "type": "boolean"
+                    },
                     "default_locale": {
                       "type": "string"
                     },
@@ -1304,7 +1308,8 @@
                   "required": [
                     "enabled",
                     "default_locale",
-                    "locales"
+                    "locales",
+                    "auto_translate"
                   ],
                   "type": "object"
                 }

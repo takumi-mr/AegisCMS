@@ -1,8 +1,10 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ContentSummary } from '../types';
+import type { ContentSummary, TranslationJob } from '../types';
 import { Button } from './ui/Button';
 import styles from './TranslationPanel.module.css';
+
+const NO_JOBS: TranslationJob[] = [];
 
 interface TranslationPanelProps {
   /** The language of source items */
@@ -24,9 +26,17 @@ interface TranslationPanelProps {
   /** The language being created (its button waits) */
   creating?: string | null;
   canCreate?: boolean;
+  /** A translation provider is set: show the automatic translation */
+  autoTranslate?: boolean;
+  /** The automatic translations that are waiting or failed */
+  jobs?: TranslationJob[];
+  /** An automatic translation is being requested */
+  requesting?: boolean;
   onOpenSource: () => void;
   onOpenTranslation: (id: string) => void;
   onCreate: (locale: string) => void;
+  /** Translates the given languages automatically (all of them when omitted) */
+  onAutoTranslate?: (locales?: string[]) => void;
 }
 
 /** Language switcher of the editor: one entry per language with its state, to open or to create */
@@ -42,9 +52,13 @@ export const TranslationPanel: React.FC<TranslationPanelProps> = ({
   loading = false,
   creating = null,
   canCreate = true,
+  autoTranslate = false,
+  jobs = NO_JOBS,
+  requesting = false,
   onOpenSource,
   onOpenTranslation,
   onCreate,
+  onAutoTranslate,
 }) => {
   const { t } = useTranslation();
   const isTranslation = currentLocale !== '' && currentLocale !== defaultLocale;
@@ -77,6 +91,7 @@ export const TranslationPanel: React.FC<TranslationPanelProps> = ({
           {locales.map((locale) => {
             const item = translations.find((tr) => tr.locale === locale);
             const current = isTranslation && currentLocale === locale;
+            const job = jobs.find((j) => j.locale === locale);
             return (
               <li key={locale} className={styles.item} aria-current={current ? 'true' : undefined}>
                 <strong lang={locale}>{locale}</strong>
@@ -89,6 +104,30 @@ export const TranslationPanel: React.FC<TranslationPanelProps> = ({
                   <span className={`${styles.state} ${styles.outdated}`}>
                     {t('translations.stateOutdated')}
                   </span>
+                )}
+                {job?.status === 'pending' && (
+                  <span role="status" className={`${styles.state} ${styles.pending}`}>
+                    {job.attempts > 0
+                      ? t('translations.jobRetrying', { attempts: job.attempts + 1 })
+                      : t('translations.jobPending')}
+                  </span>
+                )}
+                {job?.status === 'failed' && (
+                  <>
+                    <span className={`${styles.state} ${styles.failed}`}>
+                      {t('translations.jobFailed', { error: job.last_error ?? '' })}
+                    </span>
+                    {autoTranslate && canCreate && onAutoTranslate && (
+                      <Button
+                        variant="tool"
+                        disabled={requesting}
+                        aria-label={`${t('translations.jobRetry')} (${locale})`}
+                        onClick={() => onAutoTranslate([locale])}
+                      >
+                        {t('translations.jobRetry')}
+                      </Button>
+                    )}
+                  </>
                 )}
                 {item && !current && (
                   <Button
@@ -113,6 +152,11 @@ export const TranslationPanel: React.FC<TranslationPanelProps> = ({
             );
           })}
         </ul>
+      )}
+      {autoTranslate && canCreate && !isTranslation && onAutoTranslate && (
+        <Button variant="tool" disabled={requesting || loading} onClick={() => onAutoTranslate()}>
+          {requesting ? t('translations.autoRequesting') : t('translations.auto')}
+        </Button>
       )}
       {isTranslation && (
         <>
