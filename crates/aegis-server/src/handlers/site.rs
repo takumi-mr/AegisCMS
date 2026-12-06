@@ -7,7 +7,10 @@ use crate::adjacent::{self, AdjacentOverrides, AdjacentSettings};
 use crate::audit::AuditContext;
 use crate::auth::authorize::RequireRole;
 use crate::auth::AdminSession;
-use crate::site::{self, SiteInfo, SiteOverrides, FAVICON_SETTING, TITLE_SETTING};
+use crate::site::{
+    self, SiteInfo, SiteOverrides, SiteTranslation, FAVICON_SETTING, TITLE_SETTING,
+    TRANSLATIONS_SETTING,
+};
 use crate::state::AppState;
 use aegis_core::{AuditAction, AuditActor, AuditOutcome};
 
@@ -19,7 +22,9 @@ pub struct SiteSettingsResponse {
     /// Admin Studio で設定した値（`null` は設定ファイルの値を使う）
     pub title: Option<String>,
     pub favicon: Option<String>,
-    /// 設定ファイル（`[theme].site_title` / `favicon`）の値
+    /// 言語ごとのサイト名と説明（`[i18n].locales` のうち原文以外。無ければ空）
+    pub translations: std::collections::BTreeMap<String, SiteTranslation>,
+    /// 設定ファイル（`[theme].site_title` / `favicon` / `site_description`）の値
     pub defaults: SiteInfo,
 }
 
@@ -30,12 +35,16 @@ pub struct UpdateSiteSettings {
     pub title: Option<String>,
     #[serde(default)]
     pub favicon: Option<String>,
+    /// 言語ごとのサイト名と説明。省略すると今のまま、渡すと置き換える（空の値は設定しない）
+    #[serde(default)]
+    pub translations: Option<std::collections::BTreeMap<String, SiteTranslation>>,
 }
 
 fn response(state: &AppState, overrides: SiteOverrides) -> SiteSettingsResponse {
     SiteSettingsResponse {
         title: overrides.title,
         favicon: overrides.favicon,
+        translations: overrides.translations,
         defaults: SiteInfo::defaults(&state.config.theme),
     }
 }
@@ -49,6 +58,45 @@ fn normalize(value: Option<String>) -> Option<String> {
     value
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
+}
+
+/// 言語ごとのサイト名と説明の検査。言語は `[i18n].locales` のうち原文以外。値は前後の空白を除き、
+/// 空は設定しない（全部空の言語は捨てる）
+fn validate_translations(
+    state: &AppState,
+    map: std::collections::BTreeMap<String, SiteTranslation>,
+) -> Result<std::collections::BTreeMap<String, SiteTranslation>, ApiError> {
+    let i18n = &state.config.i18n;
+    let mut out = std::collections::BTreeMap::new();
+    for (locale, tr) in map {
+        let locale = locale.trim().to_lowercase();
+        if !i18n.enabled() || locale == i18n.default_locale || !i18n.locales.contains(&locale) {
+            return Err(bad_request(&format!(
+                "Locale '{locale}' is not a translation language ([i18n].locales)"
+            )));
+        }
+        let title = normalize(tr.title);
+        let description = normalize(tr.description);
+        if let Some(title) = &title {
+            site::validate_title(title).map_err(bad_request)?;
+        }
+        if let Some(description) = &description {
+            if description.chars().count() > site::MAX_DESCRIPTION_CHARS {
+                return Err(bad_request(
+                    "The site description is too long (500 characters at most)",
+                ));
+            }
+            if description.chars().any(char::is_control) {
+                return Err(bad_request(
+                    "The site description must not contain control characters",
+                ));
+            }
+        }
+        if title.is_some() || description.is_some() {
+            out.insert(locale, SiteTranslation { title, description });
+        }
+    }
+    Ok(out)
 }
 
 /// `GET /api/v1/site` — 公開サイトの名前と favicon の設定（admin 権限必須）
@@ -72,9 +120,19 @@ pub async fn update_site_settings(
     audit_ctx: AuditContext,
     Json(payload): Json<UpdateSiteSettings>,
 ) -> Result<Json<SiteSettingsResponse>, ApiError> {
+    let translations = match payload.translations {
+        Some(map) => validate_translations(&state, map)?,
+        None => state
+            .site
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .translations
+            .clone(),
+    };
     let next = SiteOverrides {
         title: normalize(payload.title),
         favicon: normalize(payload.favicon),
+        translations,
     };
     if let Some(title) = &next.title {
         site::validate_title(title).map_err(bad_request)?;
@@ -102,6 +160,13 @@ pub async fn update_site_settings(
                 Some(value) => state.db.set_setting(name, value).await?,
                 None => state.db.delete_setting(name).await?,
             }
+        }
+        if next.translations.is_empty() {
+            state.db.delete_setting(TRANSLATIONS_SETTING).await?;
+        } else {
+            let json = serde_json::to_string(&next.translations)
+                .map_err(|e| aegis_core::AegisError::Database(e.to_string()))?;
+            state.db.set_setting(TRANSLATIONS_SETTING, &json).await?;
         }
         Ok::<_, aegis_core::AegisError>(())
     }
@@ -137,6 +202,7 @@ pub async fn update_site_settings(
                 .with_details(json!({
                     "title": { "from": previous.title, "to": next.title },
                     "favicon": { "from": previous.favicon, "to": next.favicon },
+                    "translations": { "from": previous.translations, "to": next.translations },
                 })),
         )
         .await;
@@ -288,6 +354,7 @@ mod tests {
             Json(UpdateSiteSettings {
                 title: title.map(str::to_string),
                 favicon: favicon.map(str::to_string),
+                translations: None,
             }),
         )
         .await
@@ -336,6 +403,7 @@ mod tests {
             SiteOverrides {
                 title: Some("New Title".to_string()),
                 favicon: Some("/uploads/icon.png".to_string()),
+                translations: Default::default(),
             }
         );
 

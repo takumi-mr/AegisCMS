@@ -242,9 +242,12 @@ async fn resolve_page_relations(
     schema: &SchemaDefinition,
     fields: &HashMap<String, serde_json::Value>,
 ) -> HashMap<String, serde_json::Value> {
-    let schemas = state.schemas.read().await;
-    aegis_db::resolve_relations_for_records(&*state.db, &schemas, schema, &[fields])
-        .await
+    let mut resolved = {
+        let schemas = state.schemas.read().await;
+        aegis_db::resolve_relations_for_records(&*state.db, &schemas, schema, &[fields]).await
+    };
+    crate::i18n::localize_relations(state, &mut resolved).await;
+    resolved
         .pop()
         .unwrap_or_default()
         .into_iter()
@@ -294,7 +297,7 @@ pub fn build_extra_head(
     let path = localized_path.as_deref();
     let head_params = crate::seo::PageHeadParams {
         site_title: &site.title,
-        theme_description: &state.config.theme.site_description,
+        theme_description: &site.description,
         title,
         description,
         image,
@@ -360,6 +363,12 @@ pub fn site_page_context(state: &AppState) -> PageRenderContext {
         .as_deref()
         .filter(|d| !d.trim().is_empty())
         .unwrap_or(&state.config.theme.site_description);
+    // 翻訳したサイトの説明は、SEO の既定の説明より先
+    let effective_desc = if site.description_translated {
+        &site.description
+    } else {
+        effective_desc
+    };
     PageRenderContext {
         extra_head: build_extra_head(state, None, None, None, Some("/"), false),
         site_title: site.title,

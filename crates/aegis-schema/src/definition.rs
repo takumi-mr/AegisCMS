@@ -302,7 +302,7 @@ impl SchemaDefinition {
     }
 
     pub fn table_name(&self) -> String {
-        format!("content_{}", self.content_type.replace('-', "_"))
+        content_table_name(&self.content_type)
     }
 
     /// Return list of fields that define relations to other content types along with parsed target
@@ -340,6 +340,11 @@ pub const STANDARD_COLUMNS: &[&str] = &[
 /// コンテンツの表の言語の列（docs/i18n.md 3.1）。原文（既定の言語）の行は空文字
 pub const LOCALE_COLUMN: &str = "i18n_locale";
 /// 翻訳版の原文の行の `id`（原文の行は NULL）
+/// 型の名前から、そのコンテンツのテーブル名
+pub fn content_table_name(content_type: &str) -> String {
+    format!("content_{}", content_type.replace('-', "_"))
+}
+
 pub const SOURCE_ID_COLUMN: &str = "i18n_source_id";
 /// 訳したときの原文の版番号（原文の行は NULL）
 pub const SOURCE_REVISION_COLUMN: &str = "i18n_source_revision";

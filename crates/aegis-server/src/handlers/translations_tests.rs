@@ -36,15 +36,40 @@ fields:
   - name: custom_meta
     type: jsonb
     nullable: true
+  - name: category_id
+    type: relation
+    target: category.id
+    nullable: true
 ",
     )
     .unwrap();
-    let state = Arc::new(
-        crate::test_support::test_app_state(config, PluginSupervisor::new(), vec![article]).await,
-    );
+    let category = aegis_schema::SchemaLoader::load_from_str(
+        "content_type: category
+label: Categories
+fields:
+  - name: description
+    type: text
+    nullable: true
+    translatable: true
+",
+    )
+    .unwrap();
+    let state = crate::test_support::test_app_state(
+        config,
+        PluginSupervisor::new(),
+        vec![article, category],
+    )
+    .await;
+    let state = if state.config.tags.enabled {
+        let tags = aegis_tags::TagService::new(state.db.clone(), state.config.tags.clone());
+        state.with_tags(tags)
+    } else {
+        state
+    };
+    let state = Arc::new(state);
     let editor = state
         .sessions
-        .create_session("editor1", "editor", Default::default(), None)
+        .create_session("admin1", "admin", Default::default(), None)
         .await
         .unwrap()
         .id;
@@ -499,5 +524,207 @@ async fn translations_are_hidden_with_their_source_and_fallback_shows_the_source
     assert_eq!(
         site.page("/en/articles/hello-en").await,
         StatusCode::NOT_FOUND
+    );
+}
+
+/// カテゴリ・タグ・サイト名は、翻訳先の言語の URL で、その言語の名前が出る
+#[tokio::test]
+async fn categories_tags_and_the_site_name_follow_the_language() {
+    let site = site_with(&["ja", "en"], |config| {
+        config.tags.enabled = true;
+        config.theme.site_title = "ひなた".to_string();
+    })
+    .await;
+    // カテゴリ（原文と翻訳版）
+    let (status, category) = site
+        .send(
+            "POST",
+            "/api/v1/contents/category",
+            Some(json!({ "title": "技術", "slug": "tech", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{category}");
+    let category_id = category["id"].as_str().unwrap().to_string();
+    let (status, tr) = site
+        .send(
+            "POST",
+            "/api/v1/contents/category/tech/translations",
+            Some(json!({ "locale": "en", "title": "Technology", "slug": "technology" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{tr}");
+    let (status, _) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/contents/category/{}", tr["id"].as_str().unwrap()),
+            Some(json!({ "title": "Technology", "slug": "technology", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // 記事（カテゴリとタグ付き。タグは原文だけに付ける）
+    let (status, tag) = site
+        .send(
+            "POST",
+            "/api/v1/tags",
+            Some(json!({ "name": "言語", "slug": "lang" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{tag}");
+    let tag_id = tag["id"].as_str().unwrap().to_string();
+    let (source, _) = {
+        let (status, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(json!({
+                    "title": "こんにちは", "slug": "hello", "status": "published",
+                    "fields": { "category_id": category_id },
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{source}");
+        (source, ())
+    };
+    let (status, _) = site
+        .send(
+            "PUT",
+            "/api/v1/contents/article/hello/tags",
+            Some(json!({ "tag_ids": [tag_id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en", "title": "Hello", "slug": "hello-en" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, _) = site
+        .send(
+            "PUT",
+            &format!(
+                "/api/v1/contents/article/{}",
+                created["id"].as_str().unwrap()
+            ),
+            Some(json!({ "title": "Hello", "slug": "hello-en", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // 翻訳版にはタグを直接付けられない（原文のものに従う）
+    let (status, _) = site
+        .send(
+            "PUT",
+            &format!(
+                "/api/v1/contents/article/{}/tags",
+                created["id"].as_str().unwrap()
+            ),
+            Some(json!({ "tag_ids": [] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let _ = source;
+
+    // タグの翻訳（名前と説明）。slug は共通
+    let (status, saved) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/tags/{tag_id}/translations/en"),
+            Some(json!({ "name": "Languages", "description": "About languages" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, list) = site
+        .send("GET", &format!("/api/v1/tags/{tag_id}/translations"), None)
+        .await;
+    assert_eq!(list[0]["locale"], "en");
+    let (status, _) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/tags/{tag_id}/translations/ja"),
+            Some(json!({ "name": "x" })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the default language is the tag itself"
+    );
+    let (status, _) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/tags/{tag_id}/translations/fr"),
+            Some(json!({ "name": "x" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // サイト名
+    let (status, body) = site
+        .send(
+            "PUT",
+            "/api/v1/site",
+            Some(json!({ "translations": { "en": { "title": "Hinata", "description": "A sunny site" } } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["translations"]["en"]["title"], "Hinata");
+
+    // 翻訳先の言語の記事ページ: カテゴリ・タグ・サイト名はその言語のもの
+    let (status, _, page) = site.get("/en/articles/hello-en").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("Hinata"), "site name: {page}");
+    assert!(!page.contains("ひなた"), "{page}");
+    // 原文の言語は今までどおり
+    let (_, _, ja) = site.get("/articles/hello").await;
+    assert!(ja.contains("ひなた") && !ja.contains("Hinata"), "{ja}");
+
+    // タグのページ: 翻訳版の記事が並び、名前は翻訳（slug は共通）
+    let (status, _, tag_page) = site.get("/en/tags/lang").await;
+    assert_eq!(status, StatusCode::OK, "{tag_page}");
+    assert!(
+        tag_page.contains("Languages") && tag_page.contains("/en/articles/hello-en"),
+        "{tag_page}"
+    );
+    let (_, _, tag_ja) = site.get("/tags/lang").await;
+    assert!(
+        tag_ja.contains("言語") && tag_ja.contains("/articles/hello"),
+        "{tag_ja}"
+    );
+    assert!(!tag_ja.contains("hello-en"), "{tag_ja}");
+
+    // カテゴリのページ: 翻訳版の slug で開け、翻訳版の記事が並ぶ
+    let (status, _, cat_page) = site.get("/en/category/technology").await;
+    assert_eq!(status, StatusCode::OK, "{cat_page}");
+    assert!(
+        cat_page.contains("Technology") && cat_page.contains("/en/articles/hello-en"),
+        "{cat_page}"
+    );
+    assert_eq!(
+        site.page("/en/category/tech").await,
+        StatusCode::NOT_FOUND,
+        "the source slug is not a translation's address"
+    );
+    let (status, _, cat_ja) = site.get("/category/tech").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        cat_ja.contains("技術") && !cat_ja.contains("hello-en"),
+        "{cat_ja}"
+    );
+
+    // タグの翻訳を消すと、原文の言語の名前に戻る
+    let (status, _) = site
+        .send(
+            "DELETE",
+            &format!("/api/v1/tags/{tag_id}/translations/en"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, _, tag_page) = site.get("/en/tags/lang").await;
+    assert!(
+        tag_page.contains("言語") && !tag_page.contains("Languages"),
+        "{tag_page}"
     );
 }

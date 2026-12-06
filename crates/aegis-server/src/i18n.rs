@@ -360,7 +360,7 @@ pub async fn list_published(
         let mut records = Vec::with_capacity(page.records.len());
         for source in page.records {
             records.push(
-                translation_of(state, schema, &source, &locale)
+                translation_of(state, schema, &source.id, &locale)
                     .await
                     .unwrap_or(source),
             );
@@ -412,7 +412,7 @@ pub async fn published_translations(
 pub async fn translation_of(
     state: &AppState,
     schema: &SchemaDefinition,
-    source: &ContentRecord,
+    source_id: &str,
     locale: &str,
 ) -> Option<ContentRecord> {
     let translations = state
@@ -421,7 +421,7 @@ pub async fn translation_of(
             schema,
             &ContentListQuery {
                 locale: LocaleFilter::Only(locale.to_string()),
-                source_id: Some(source.id.clone()),
+                source_id: Some(source_id.to_string()),
                 limit: Some(1),
                 ..Default::default()
             },
@@ -439,6 +439,47 @@ pub async fn translation_of(
         && is_live(&record)
         && show_translation(state, schema, &mut record).await)
         .then_some(record)
+}
+
+/// 関係（カテゴリなど）の先を、今の言語の公開中の翻訳版の `title` と `slug` に差し替える（`relations` は
+/// 1 件ずつの関係の組。同じ先は 1 回だけ引く）。翻訳版が無い・公開されていないものは、そのまま（原文）。
+/// `id` は原文のまま
+pub async fn localize_relations(
+    state: &AppState,
+    relations: &mut [HashMap<String, aegis_db::ResolvedRelation>],
+) {
+    let locale = current();
+    if locale.is_empty() {
+        return;
+    }
+    let mut found: HashMap<(String, String), Option<(String, String)>> = HashMap::new();
+    for relation in relations.iter().flat_map(|m| m.values()) {
+        let key = (relation.content_type.clone(), relation.id.clone());
+        if found.contains_key(&key) {
+            continue;
+        }
+        let schema = state
+            .schemas
+            .read()
+            .await
+            .get(&relation.content_type)
+            .cloned();
+        let translated = match schema {
+            Some(schema) => translation_of(state, &schema, &relation.id, &locale)
+                .await
+                .map(|t| (t.title, t.slug)),
+            None => None,
+        };
+        found.insert(key, translated);
+    }
+    for relation in relations.iter_mut().flat_map(|m| m.values_mut()) {
+        if let Some(Some((title, slug))) =
+            found.get(&(relation.content_type.clone(), relation.id.clone()))
+        {
+            relation.title = title.clone();
+            relation.slug = slug.clone();
+        }
+    }
 }
 
 /// 同じ内容の、ほかの言語の公開中のもの（`hreflang` と言語の切り替え用）。
@@ -471,7 +512,7 @@ pub async fn alternates(
         .iter()
         .filter(|l| **l != config.default_locale)
     {
-        if let Some(translation) = translation_of(state, schema, &source, locale).await {
+        if let Some(translation) = translation_of(state, schema, &source.id, locale).await {
             found.push((locale.clone(), translation.slug));
         }
     }

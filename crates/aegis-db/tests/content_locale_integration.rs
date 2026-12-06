@@ -233,6 +233,112 @@ where
         Some("en".to_string())
     );
 
+    // タグは原文に付く。翻訳版を見る一覧のタグの絞り込みは、原文のタグを引き継ぐ
+    let tag = aegis_db::TagRecord {
+        id: "tag1".to_string(),
+        slug: "lang".to_string(),
+        name: "Language".to_string(),
+        description: None,
+        created_at: "2026-01-03".to_string(),
+        updated_at: "2026-01-03".to_string(),
+    };
+    adapter.insert_tag(&tag).await.unwrap();
+    adapter
+        .set_content_tags("i18nup", "p1", &["tag1".to_string()], "2026-01-03")
+        .await
+        .unwrap();
+    let tagged = |filter: LocaleFilter| {
+        let (adapter, schema) = (&adapter, &schema);
+        async move {
+            let query = ContentListQuery {
+                status: Some("published".to_string()),
+                locale: filter,
+                tag_id: Some("tag1".to_string()),
+                ..Default::default()
+            };
+            let mut published: Vec<String> = adapter
+                .list_published_contents_page(schema, &query)
+                .await
+                .unwrap()
+                .records
+                .into_iter()
+                .map(|r| r.id)
+                .collect();
+            published.sort();
+            let mut stored: Vec<String> = adapter
+                .list_contents_page(
+                    schema,
+                    &ContentListQuery {
+                        locale: query.locale.clone(),
+                        tag_id: query.tag_id.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap()
+                .records
+                .into_iter()
+                .filter(|r| r.id.starts_with('p'))
+                .map(|r| r.id)
+                .collect();
+            stored.sort();
+            (published, stored)
+        }
+    };
+    assert_eq!(
+        tagged(LocaleFilter::Source).await,
+        (vec!["p1".to_string()], vec!["p1".to_string()])
+    );
+    assert_eq!(
+        tagged(LocaleFilter::Only("en".into())).await,
+        (vec!["p2".to_string()], vec!["p2".to_string()])
+    );
+    assert_eq!(tagged(LocaleFilter::All).await.0, ["p1", "p2"]);
+    assert_eq!(tagged(LocaleFilter::Only("fr".into())).await.0.len(), 0);
+
+    // タグの名前の翻訳: 保存し直すと置き換わり、タグを消すと消える
+    let translation = |name: &str| aegis_db::TagTranslation {
+        tag_id: "tag1".to_string(),
+        locale: "en".to_string(),
+        name: name.to_string(),
+        description: Some("d".to_string()),
+        updated_at: "2026-01-04".to_string(),
+    };
+    adapter
+        .upsert_tag_translation(&translation("One"))
+        .await
+        .unwrap();
+    adapter
+        .upsert_tag_translation(&translation("Two"))
+        .await
+        .unwrap();
+    let ids = ["tag1".to_string()];
+    let found = adapter
+        .list_tag_translations(Some(&ids), Some("en"))
+        .await
+        .unwrap();
+    assert_eq!(found, [translation("Two")]);
+    assert!(adapter
+        .list_tag_translations(Some(&ids), Some("fr"))
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        adapter
+            .list_tag_translations(None, None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(adapter.delete_tag("tag1").await.unwrap());
+    assert!(adapter
+        .list_tag_translations(None, None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(!adapter.delete_tag_translation("tag1", "en").await.unwrap());
+
     let columns = adapter.content_columns(&schema).await.unwrap();
     let column = |name: &str| columns.iter().find(|c| c.name == name).cloned().unwrap();
     assert!(!column("slug").unique);

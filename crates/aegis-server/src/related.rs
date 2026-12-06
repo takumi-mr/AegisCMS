@@ -181,21 +181,27 @@ pub async fn convert_records_to_summaries(
         return Vec::new();
     }
 
-    let ids: Vec<String> = records.iter().map(|r| r.id.clone()).collect();
+    let ids: Vec<String> = records
+        .iter()
+        .map(crate::handlers::tags_public::tag_key)
+        .collect();
     let tag_lookup = TagLookup::load(state, &schema.content_type, &ids).await;
 
-    let schemas = state.schemas.read().await;
-    let field_maps: Vec<&HashMap<String, serde_json::Value>> =
-        records.iter().map(|r| &r.custom_fields).collect();
-    let resolved_relations =
-        aegis_db::resolve_relations_for_records(&*state.db, &schemas, schema, &field_maps).await;
+    let mut resolved_relations = {
+        let schemas = state.schemas.read().await;
+        let field_maps: Vec<&HashMap<String, serde_json::Value>> =
+            records.iter().map(|r| &r.custom_fields).collect();
+        aegis_db::resolve_relations_for_records(&*state.db, &schemas, schema, &field_maps).await
+    };
+    crate::i18n::localize_relations(state, &mut resolved_relations).await;
 
     let mut summaries = Vec::with_capacity(records.len());
     for (r, rel_map) in records.into_iter().zip(resolved_relations) {
         let blocks: Vec<BlockNode> = serde_json::from_str(&r.blocks_json).unwrap_or_default();
+        let tag_key = crate::handlers::tags_public::tag_key(&r);
         let mut fields = r.custom_fields;
         let mut dummy_tags = crate::cdn::CacheTags::new();
-        tag_lookup.attach(&r.id, &mut fields, &mut dummy_tags);
+        tag_lookup.attach(&tag_key, &mut fields, &mut dummy_tags);
 
         let relations: HashMap<String, serde_json::Value> = rel_map
             .into_iter()

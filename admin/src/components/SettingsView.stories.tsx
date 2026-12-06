@@ -9,7 +9,8 @@ const handler: MockHandler = (req) => {
     return {
       title: null,
       favicon: null,
-      defaults: { title: 'My Aegis Site', favicon: null },
+      translations: {},
+      defaults: { title: 'My Aegis Site', favicon: null, description: '' },
     } satisfies SiteSettingsData;
   }
   if (req.path === '/tags') {

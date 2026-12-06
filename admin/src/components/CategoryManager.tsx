@@ -1,11 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Tags } from 'lucide-react';
+import { Languages, Plus, Tags } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { aegisApi } from '../api/client';
 import type { ContentItem, ContentSummary } from '../types';
 import { categoryColor } from '../utils/category';
 import { Button } from './ui/Button';
 import { Field, FieldRow } from './ui/Field';
+import { LocaleValuesEditor, type LocaleValue } from './LocaleValuesEditor';
+import { useI18nInfo } from '../utils/useI18nInfo';
 import styles from './CategoryManager.module.css';
 
 const DEFAULT_COLOR = '#6366f1';
@@ -16,6 +18,8 @@ interface CategoryManagerProps {
   canCreate: boolean;
   /** Called after a category is created so the parent can add it to its list */
   onCreated: (category: ContentItem) => void;
+  /** Reports a saved translation */
+  onShowToast?: (message: string, type?: 'success' | 'error') => void;
 }
 
 const toSlug = (value: string): string =>
@@ -28,6 +32,7 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
   categories,
   canCreate,
   onCreated,
+  onShowToast,
 }) => {
   const { t } = useTranslation();
   const [title, setTitle] = useState<string>('');
@@ -38,6 +43,79 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  // The category whose translations are open, with the values per language (only with `[i18n]`)
+  const i18nInfo = useI18nInfo();
+  const [translating, setTranslating] = useState<ContentSummary | null>(null);
+  const [localized, setLocalized] = useState<Record<string, LocaleValue>>({});
+  const [existing, setExisting] = useState<Record<string, ContentSummary>>({});
+  const [savingTranslations, setSavingTranslations] = useState<boolean>(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+
+  const openTranslations = async (category: ContentSummary) => {
+    if (translating?.id === category.id) {
+      setTranslating(null);
+      return;
+    }
+    setTranslating(category);
+    setLocalized({});
+    setExisting({});
+    setTranslationError(null);
+    try {
+      const found = await aegisApi.listTranslations('category', category.id);
+      setExisting(Object.fromEntries(found.map((f) => [f.locale ?? '', f])));
+      setLocalized(
+        Object.fromEntries(
+          found.map((f) => [
+            f.locale ?? '',
+            {
+              name: f.title,
+              slug: f.slug,
+              description: typeof f.fields?.description === 'string' ? f.fields.description : '',
+            },
+          ])
+        )
+      );
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : t('api.translationsFailed'));
+    }
+  };
+
+  /** Creates (and publishes) or updates the translation of each language that has a title */
+  const saveTranslations = async () => {
+    if (!translating || !i18nInfo) return;
+    setSavingTranslations(true);
+    setTranslationError(null);
+    try {
+      for (const locale of i18nInfo.locales) {
+        const value = localized[locale];
+        const translatedTitle = value?.name.trim() ?? '';
+        if (!translatedTitle) continue;
+        const translatedSlug = value?.slug?.trim() || toSlug(translatedTitle) || translating.slug;
+        const fields = { description: value?.description.trim() || null };
+        const current = existing[locale];
+        const base = current
+          ? await aegisApi.getContent('category', current.id)
+          : await aegisApi.createTranslation('category', translating.id, locale, {
+              title: translatedTitle,
+              slug: translatedSlug,
+              fields,
+            });
+        await aegisApi.updateContent('category', base.id, {
+          title: translatedTitle,
+          slug: translatedSlug,
+          status: 'published',
+          blocks: base.blocks,
+          fields,
+        });
+      }
+      onShowToast?.(t('translations.categorySaved', { title: translating.title }));
+      setTranslating(null);
+    } catch (err) {
+      setTranslationError(err instanceof Error ? err.message : t('categories.failed'));
+    } finally {
+      setSavingTranslations(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,10 +176,64 @@ export const CategoryManager: React.FC<CategoryManagerProps> = ({
                   )}
               </div>
               <span className={styles.rowSlug}>/{category.slug}</span>
+              {canCreate && i18nInfo && (
+                <Button
+                  variant="tool"
+                  aria-expanded={translating?.id === category.id}
+                  aria-label={`${t('translations.categoryEdit')}: ${category.title}`}
+                  onClick={() => void openTranslations(category)}
+                >
+                  <Languages size={14} />
+                  <span>{t('translations.categoryEdit')}</span>
+                </Button>
+              )}
             </div>
           ))}
           {categories.length === 0 && <div className={styles.empty}>{t('categories.empty')}</div>}
         </div>
+
+        {translating && i18nInfo && (
+          <div className={styles.form}>
+            <div className={styles.formTitle}>
+              {t('translations.categoryEdit')}: {translating.title}
+            </div>
+            <LocaleValuesEditor
+              locales={i18nInfo.locales}
+              values={localized}
+              asTitle
+              withSlug
+              hint={t('translations.categoryHint')}
+              placeholders={{
+                name: translating.title,
+                slug: translating.slug,
+                description:
+                  typeof translating.fields?.description === 'string'
+                    ? translating.fields.description
+                    : '',
+              }}
+              onChange={(locale, patch) =>
+                setLocalized((prev) => ({
+                  ...prev,
+                  [locale]: { ...(prev[locale] ?? { name: '', description: '' }), ...patch },
+                }))
+              }
+            />
+            {translationError && <div className={styles.error}>{translationError}</div>}
+            <div className={styles.formActions}>
+              <Button type="button" onClick={() => setTranslating(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                disabled={savingTranslations}
+                onClick={() => void saveTranslations()}
+              >
+                {t('translations.categorySave')}
+              </Button>
+            </div>
+          </div>
+        )}
 
         {canCreate ? (
           <form className={styles.form} onSubmit={handleSubmit}>

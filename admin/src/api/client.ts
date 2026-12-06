@@ -78,6 +78,7 @@ import type {
   ShopConfig,
   PublicPathEntry,
   SiteSettings,
+  TagTranslation,
   SystemSettingsResponse,
   SetupPayload,
   SetupResponse,
@@ -508,14 +509,15 @@ export const aegisApi = {
   async createTranslation(
     contentType: string,
     sourceIdOrSlug: string,
-    locale: string
+    locale: string,
+    overrides: { title?: string; slug?: string; fields?: Record<string, unknown> } = {}
   ): Promise<ContentItem> {
     return request(
       `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(sourceIdOrSlug)}/translations`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ locale }),
+        body: JSON.stringify({ locale, ...overrides }),
       },
       i18n.t('api.createTranslationFailed')
     );
@@ -704,6 +706,40 @@ export const aegisApi = {
       i18n.t('api.tagsFailed')
     );
     return { tags: data.tags ?? [], total: data.total ?? 0 };
+  },
+
+  async listTagTranslations(tagId: string): Promise<TagTranslation[]> {
+    return request(
+      `/tags/${encodeURIComponent(tagId)}/translations`,
+      {},
+      i18n.t('api.tagTranslationsFailed')
+    );
+  },
+
+  async saveTagTranslation(
+    tagId: string,
+    locale: string,
+    payload: { name: string; description?: string }
+  ): Promise<TagTranslation> {
+    return request(
+      `/tags/${encodeURIComponent(tagId)}/translations/${encodeURIComponent(locale)}`,
+      { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(payload) },
+      i18n.t('api.tagTranslationsFailed')
+    );
+  },
+
+  async deleteTagTranslation(tagId: string, locale: string): Promise<void> {
+    const token = getSessionToken();
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const res = await fetch(
+      `${API_BASE}/tags/${encodeURIComponent(tagId)}/translations/${encodeURIComponent(locale)}`,
+      { method: 'DELETE', headers }
+    );
+    if (res.ok || res.status === 404) return;
+    if (res.status === 401 && token) unauthorizedHandler?.();
+    const err = await res.json().catch(() => ({ error: i18n.t('api.tagTranslationsFailed') }));
+    throw new ApiError(res.status, err.error || i18n.t('api.tagTranslationsFailed'));
   },
 
   /** Creates a tag; the slug is made from the name when it is left out */
@@ -1573,6 +1609,8 @@ export const aegisApi = {
   async updateSiteSettings(settings: {
     title: string | null;
     favicon: string | null;
+    /** Replaces the per-language values when given (an empty value is not set) */
+    translations?: Record<string, { title?: string; description?: string }>;
   }): Promise<SiteSettings> {
     return request(
       '/site',

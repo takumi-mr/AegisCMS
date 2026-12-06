@@ -284,7 +284,7 @@ impl AppState {
             .site
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        SiteInfo::resolve(&self.config.theme, &overrides)
+        SiteInfo::resolve(&self.config.theme, &overrides, &crate::i18n::current())
     }
 
     /// 前後の記事の選び方（Admin Studio の値 → `[adjacent_articles]` → 以前のプラグインの設定 → 既定値）

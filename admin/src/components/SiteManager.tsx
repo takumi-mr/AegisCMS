@@ -8,6 +8,8 @@ import { Field } from './ui/Field';
 import { ImageUploader } from './ImageUploader';
 import { MediaLibrary } from './MediaLibrary';
 import { AdjacentArticlesSettings } from './AdjacentArticlesSettings';
+import { LocaleValuesEditor, type LocaleValue } from './LocaleValuesEditor';
+import { useI18nInfo } from '../utils/useI18nInfo';
 import styles from './SiteManager.module.css';
 
 interface SiteManagerProps {
@@ -28,8 +30,19 @@ export const SiteManager: React.FC<SiteManagerProps> = ({ onShowToast }) => {
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  // The site name and description in each language (only with `[i18n]`)
+  const i18nInfo = useI18nInfo();
+  const [localized, setLocalized] = useState<Record<string, LocaleValue>>({});
 
   const apply = (loaded: SiteSettings) => {
+    setLocalized(
+      Object.fromEntries(
+        Object.entries(loaded.translations ?? {}).map(([locale, v]) => [
+          locale,
+          { name: v.title ?? '', description: v.description ?? '' },
+        ])
+      )
+    );
     setSettings(loaded);
     setTitle(loaded.title ?? '');
     setFavicon(loaded.favicon ?? '');
@@ -59,6 +72,19 @@ export const SiteManager: React.FC<SiteManagerProps> = ({ onShowToast }) => {
         await aegisApi.updateSiteSettings({
           title: title.trim() || null,
           favicon: favicon.trim() || null,
+          ...(i18nInfo
+            ? {
+                translations: Object.fromEntries(
+                  i18nInfo.locales.map((locale) => [
+                    locale,
+                    {
+                      title: localized[locale]?.name.trim() || undefined,
+                      description: localized[locale]?.description.trim() || undefined,
+                    },
+                  ])
+                ),
+              }
+            : {}),
         })
       );
       onShowToast(t('site.saved'));
@@ -74,7 +100,16 @@ export const SiteManager: React.FC<SiteManagerProps> = ({ onShowToast }) => {
   const shownFavicon = /^(\/(?!\/)|https?:\/\/)/i.test(candidate) ? candidate : null;
   const isDirty =
     settings !== null &&
-    (title.trim() !== (settings.title ?? '') || favicon.trim() !== (settings.favicon ?? ''));
+    (title.trim() !== (settings.title ?? '') ||
+      favicon.trim() !== (settings.favicon ?? '') ||
+      (i18nInfo?.locales ?? []).some((locale) => {
+        const saved = settings.translations?.[locale];
+        const now = localized[locale];
+        return (
+          (now?.name.trim() ?? '') !== (saved?.title ?? '') ||
+          (now?.description.trim() ?? '') !== (saved?.description ?? '')
+        );
+      }));
 
   return (
     <main className={styles.main}>
@@ -102,6 +137,28 @@ export const SiteManager: React.FC<SiteManagerProps> = ({ onShowToast }) => {
               {t('site.defaultHint', { value: settings?.defaults.title ?? '…' })}
             </p>
           </div>
+
+          {i18nInfo && (
+            <div className={styles.section}>
+              <LocaleValuesEditor
+                locales={i18nInfo.locales}
+                values={localized}
+                asTitle
+                hint={t('translations.siteHint')}
+                placeholders={{
+                  name: settings?.title ?? settings?.defaults.title,
+                  description: settings?.defaults.description,
+                }}
+                disabled={!settings}
+                onChange={(locale, patch) =>
+                  setLocalized((prev) => ({
+                    ...prev,
+                    [locale]: { ...(prev[locale] ?? { name: '', description: '' }), ...patch },
+                  }))
+                }
+              />
+            </div>
+          )}
 
           <div className={styles.section}>
             <div className={styles.sectionTitle}>{t('site.faviconHeading')}</div>
