@@ -21,4 +21,13 @@
 
 ## 未着手タスク (Backlog)
 
+- コンテンツの多言語対応（設計は [docs/i18n.ja.md](docs/i18n.ja.md)。番号ごとに 1 PR。順序と注意は同 9）
+    - [ ] 1. `[i18n]` の設定、列と一意制約のマイグレーション、`translatable`
+    - [ ] 2. コンテンツ API の翻訳版
+    - [ ] 3. 公開側（URL、テーマ、サイトマップ、フィード、検索、クエリ、キャッシュ）
+    - [ ] 4. Admin Studio の手動翻訳
+    - [ ] 5. カテゴリ・タグ・メニュー・サイト名
+    - [ ] 6. ショップ
+    - [ ] 7. `translate` フック、ジョブ、SDK、自動公開
+    - [ ] 8. 公式の翻訳プラグイン
 - TypeScript 7.1 の安定版が出たら、`admin/package.json` の併置（`typescript` は TypeScript 6 の互換パッケージ、`@typescript/native` は `tsc` に使う 7）を `typescript` 1 つに戻す。併置は Storybook の docgen が TypeScript 7.0 の API を使えないため。戻すときは `build-storybook` に TypeScript の警告が出ず、Controls に props が出ることを確認し、ライセンス一覧を作り直す（`task licenses:generate`）。
