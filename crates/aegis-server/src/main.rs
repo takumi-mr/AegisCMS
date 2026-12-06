@@ -68,6 +68,7 @@ mod system;
 mod test_support;
 mod theme_dev;
 mod theme_import_wordpress;
+mod translation_segments;
 mod translator;
 
 use aegis_runtime::PluginSupervisor;
@@ -1299,7 +1300,21 @@ async fn run_server() -> anyhow::Result<()> {
             };
 
             // 自動翻訳（[i18n.translation]）のプラグインが読み込まれ、`translate` を宣言していること
-            translator::validate_provider(&config.i18n.translation, &app_state.supervisor).await?;
+            let app_state = match config.i18n.translation.plugin() {
+                Some(plugin) => {
+                    let translator =
+                        translator::PluginTranslator::checked(plugin, app_state.supervisor.clone())
+                            .await?;
+                    tracing::info!(
+                        "Automatic translation enabled (provider: plugin:{}, trigger: {:?}, publish: {:?})",
+                        plugin,
+                        config.i18n.translation.trigger,
+                        config.i18n.translation.publish
+                    );
+                    app_state.with_translator(translator)
+                }
+                None => app_state,
+            };
 
             // 6.6 通知（[notifications]）。EC が注文の通知に使うので先に設定する
             let app_state = if config.notifications.enabled {
@@ -1638,6 +1653,8 @@ async fn run_server() -> anyhow::Result<()> {
             if let Some(newsletter) = &app_state.newsletter {
                 newsletter.spawn_cleanup_task();
             }
+            // 自動翻訳の仕事（[i18n.translation].provider）。前回の起動で終わらなかったものも処理する
+            handlers::content::auto_translate::spawn_worker(app_state.clone());
             // 予約公開（status: "scheduled"）
             scheduler::spawn_publish_task(app_state.clone());
             // ほかのサーバーでの切り替え・設定変更を反映する

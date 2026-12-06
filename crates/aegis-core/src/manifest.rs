@@ -111,6 +111,10 @@ pub struct BlockField {
     /// `list` の項目数の上限（1〜100。省略すると 100）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_items: Option<usize>,
+    /// `true` なら、自動翻訳（`translate` フック）がこの入力の値を訳す（`string` / `text` だけ。
+    /// 宣言しない入力は、翻訳版にも原文の値のまま入る。docs/i18n.md の 6.2）
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub translatable: bool,
 }
 
 /// `list` の項目数の上限（宣言できる `max_items` の最大でもある）
@@ -328,6 +332,17 @@ fn validate_block_fields(
         if !names.insert(field.name.as_str()) {
             return Err(format!(
                 "field {:?} of block {:?} is declared twice",
+                field.name, block
+            ));
+        }
+        if field.translatable
+            && !matches!(
+                field.field_type,
+                BlockFieldType::String | BlockFieldType::Text
+            )
+        {
+            return Err(format!(
+                "field {:?} of block {:?} cannot be translatable (only string and text fields)",
                 field.name, block
             ));
         }
@@ -1031,6 +1046,7 @@ mod tests {
         assert!(!serde_json::to_string(&BlockField {
             fields: vec![],
             max_items: None,
+            translatable: false,
             ..list.clone()
         })
         .unwrap()

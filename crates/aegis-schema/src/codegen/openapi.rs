@@ -341,6 +341,63 @@ impl OpenApiGenerator {
         );
 
         paths.insert(
+            "/api/v1/contents/{content_type}/{slug}/translate".to_string(),
+            json!({
+                "get": {
+                    "tags": ["Contents"],
+                    "summary": "List the pending and failed automatic translations of a source item",
+                    "description": "Finished jobs are not kept: the result is the translation itself",
+                    "parameters": [
+                        { "name": "content_type", "in": "path", "required": true, "schema": { "type": "string" } },
+                        { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug or the id of the source item" }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Jobs ordered by locale",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "type": "array", "items": { "type": "object", "properties": {
+                                        "locale": { "type": "string" },
+                                        "status": { "type": "string", "enum": ["pending", "failed"] },
+                                        "attempts": { "type": "integer" },
+                                        "last_error": { "type": ["string", "null"] },
+                                        "updated_at": { "type": "string" }
+                                    } } }
+                                }
+                            }
+                        },
+                        "404": { "description": "Schema or content not found" }
+                    }
+                },
+                "post": {
+                    "tags": ["Contents"],
+                    "summary": "Ask for the automatic translation of a source item",
+                    "description": "Queues a job per language and answers at once; a worker translates with the `[i18n.translation].provider` plugin and saves the translation (a draft, or published with `publish = \"auto\"` when it is safe). Asking again restarts a waiting or failed job",
+                    "parameters": [
+                        { "name": "content_type", "in": "path", "required": true, "schema": { "type": "string" } },
+                        { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug or the id of the source item" }
+                    ],
+                    "requestBody": {
+                        "required": false,
+                        "content": {
+                            "application/json": {
+                                "schema": { "type": "object", "properties": {
+                                    "locales": { "type": "array", "items": { "type": "string" }, "description": "Languages to translate into. Omitted: every language but the default" }
+                                } }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "202": { "description": "Queued. The jobs of the item" },
+                        "400": { "description": "An unknown language, or the item is itself a translation" },
+                        "404": { "description": "Schema or content not found" },
+                        "409": { "description": "Automatic translation is not configured" }
+                    }
+                }
+            }),
+        );
+
+        paths.insert(
             "/api/v1/contents/{content_type}/{slug}".to_string(),
             json!({
                 "get": {

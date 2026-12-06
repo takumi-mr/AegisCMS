@@ -210,6 +210,7 @@ super::analytics::impl_analytics_storage!(
     "MySQL"
 );
 super::notifications::impl_notification_queue_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");
+super::translation_jobs::impl_translation_job_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");
 super::forum::impl_forum_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");
 super::members::impl_member_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");
 super::purchases::impl_purchase_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");

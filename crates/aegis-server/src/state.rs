@@ -90,6 +90,8 @@ pub struct AppState {
     pub newsletter: Option<Arc<aegis_newsletter::NewsletterService>>,
     /// 送信先ごとの CAPTCHA（`[captcha]`）。掲示板はログインしていない投稿者だけにかける
     pub captcha: crate::config::Captchas,
+    /// 自動翻訳（`[i18n.translation].provider`）のプラグイン。使わないなら `None`
+    pub translator: Option<Arc<crate::translator::PluginTranslator>>,
     /// 通知（`[notifications]`）。無効なら `None`
     pub notifier: Option<Arc<dyn Notifier>>,
     /// 通知の管理（Admin Studio のテンプレート編集・テスト送信・送信待ち）。`notifier` と同じもの
@@ -217,6 +219,7 @@ impl AppState {
             contact: None,
             newsletter: None,
             captcha: Default::default(),
+            translator: None,
             notifier: None,
             notifications: None,
             registration: None,
@@ -388,6 +391,12 @@ impl AppState {
     /// ニュースレター（`[newsletter]`）を有効にする
     pub fn with_newsletter(mut self, newsletter: aegis_newsletter::NewsletterService) -> Self {
         self.newsletter = Some(Arc::new(newsletter));
+        self
+    }
+
+    /// 自動翻訳のプラグインを設定する
+    pub fn with_translator(mut self, translator: crate::translator::PluginTranslator) -> Self {
+        self.translator = Some(Arc::new(translator));
         self
     }
 

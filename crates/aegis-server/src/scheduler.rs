@@ -89,6 +89,14 @@ pub async fn publish_due_contents(state: &AppState, now: Timestamp) -> usize {
             let outcome = match &result {
                 Ok(true) => {
                     published += 1;
+                    // 公開した原文の翻訳を頼む（`trigger = "on_publish"` のとき）
+                    let mut now_published = record.clone();
+                    now_published.status = crate::handlers::content::STATUS_PUBLISHED.to_string();
+                    crate::handlers::content::auto_translate::on_source_published(
+                        state,
+                        &now_published,
+                    )
+                    .await;
                     AuditOutcome::Success
                 }
                 // 一覧の取得後に予約日時の変更・取り消し・削除があった
