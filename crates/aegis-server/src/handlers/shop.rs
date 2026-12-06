@@ -598,7 +598,8 @@ pub async fn get_public_product_variants(
             )
         })
         .ok_or_else(not_found)?;
-    let product_id = product.id;
+    // 翻訳版の `id` や slug で指されても、バリエーションは原文の商品のもの
+    let product_id = product.source_id.unwrap_or(product.id);
     let variants: Vec<aegis_core::ProductVariant> = state
         .db
         .list_product_variants(&product_id)

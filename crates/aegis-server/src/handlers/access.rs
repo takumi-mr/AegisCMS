@@ -144,6 +144,30 @@ pub struct ContentRef<'a> {
     pub slug: &'a str,
 }
 
+/// 購入の権利と購入ページの宛先: 翻訳版は原文の `id` と slug（どの言語で買っても全言語を読める。
+/// 購入のページは原文の slug で引く）。原文はそのまま `(id, slug)`
+pub async fn entitlement(state: &AppState, record: &aegis_db::ContentRecord) -> (String, String) {
+    let Some(source_id) = record.source_id.as_deref() else {
+        return (record.id.clone(), record.slug.clone());
+    };
+    let schema = state
+        .schemas
+        .read()
+        .await
+        .get(&record.content_type)
+        .cloned();
+    if let Some(schema) = schema {
+        if let Ok(Some(source)) = state
+            .db
+            .get_published_content_in(&schema, source_id, "")
+            .await
+        {
+            return (source.id, source.slug);
+        }
+    }
+    (source_id.to_string(), record.slug.clone())
+}
+
 /// ログイン中の有効な会員（ID とレベル）。未ログイン・停止中・会員アカウントが無効なら `None`
 async fn member_session(state: &AppState, headers: &HeaderMap) -> Option<(String, String)> {
     let service = state.members.as_ref()?;

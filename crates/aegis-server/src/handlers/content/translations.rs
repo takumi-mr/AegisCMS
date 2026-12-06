@@ -261,12 +261,6 @@ pub async fn create_translation(
         ));
     }
     let schema = super::find_schema(&state, &content_type).await?;
-    if content_type == "product" {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "Products cannot be translated yet",
-        ));
-    }
     let source = source_by_path(&state, &schema, &slug_or_id).await?;
     if let Some(name) = payload.fields.keys().find(|name| {
         !schema

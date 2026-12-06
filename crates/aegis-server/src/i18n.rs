@@ -301,8 +301,27 @@ pub(crate) async fn show_translation(
             None => record.custom_fields.remove(&field.name),
         };
     }
+    // 在庫だけは公開版ではなく、原文の行の今の値（注文のたびに減る。設計 3.2）
+    if schema.fields.iter().any(|f| f.name == STOCK_FIELD) {
+        match state.db.get_content(schema, &source_id).await {
+            Ok(Some(current)) => match current.custom_fields.get(STOCK_FIELD) {
+                Some(value) => {
+                    record
+                        .custom_fields
+                        .insert(STOCK_FIELD.to_string(), value.clone());
+                }
+                None => {
+                    record.custom_fields.remove(STOCK_FIELD);
+                }
+            },
+            _ => return false,
+        }
+    }
     true
 }
+
+/// 在庫のフィールド名（商品。`[commerce]` の検査でも整数であることを求めている）
+const STOCK_FIELD: &str = "stock";
 
 /// 今の言語の公開中のコンテンツを 1 件引く（`slug_or_id` は slug か `id`）。
 /// 原文の言語なら今までと同じ。ほかの言語では、翻訳版（と原文）が公開中のときだけ返し、

@@ -26,11 +26,13 @@ const REVIEWS_SCRIPT: &str = include_str!("../../assets/reviews.js");
 
 /// テンプレートの `theme_vars` に渡すショップの情報
 fn shop_vars(state: &AppState) -> HashMap<String, String> {
-    let base_path = state
+    let site_base = state
         .config
         .server
         .normalized_base_path()
         .unwrap_or_default();
+    // 言語の接頭辞（`/en`）の下のページは、リンクもスクリプトも同じ言語の URL にする。API には付けない
+    let base_path = format!("{}{}", site_base, crate::i18n::prefix());
     let commerce = &state.config.commerce;
     let supported = commerce.effective_supported_currencies();
     let supported_json = serde_json::to_string(&supported).unwrap_or_else(|_| "[]".to_string());
@@ -49,7 +51,7 @@ fn shop_vars(state: &AppState) -> HashMap<String, String> {
             format!("{}/products", base_path),
         ),
         ("cart_url".to_string(), format!("{}/cart", base_path)),
-        ("shop_api".to_string(), format!("{}/api/v1/shop", base_path)),
+        ("shop_api".to_string(), format!("{}/api/v1/shop", site_base)),
         (
             "cart_script".to_string(),
             format!("{}/shop/cart.js", base_path),
@@ -190,7 +192,7 @@ pub async fn render_products(
         offset: (page - 1).saturating_mul(per_page),
         ..Default::default()
     };
-    let content_page = match state.db.list_published_contents_page(&schema, &query).await {
+    let content_page = match crate::i18n::list_published(&state, &schema, &query).await {
         Ok(content_page) => content_page,
         Err(e) => {
             tracing::error!("Failed to list products: {}", e);
@@ -211,7 +213,7 @@ pub async fn render_products(
         resolve_relations_for_records(&*state.db, &schemas, &schema, &fields).await
     };
     let mut tags = CacheTags::new();
-    tags.add_url("/products");
+    tags.add_url(&format!("{}/products", crate::i18n::prefix()));
     tags.add_tag("site-global");
     tags.add_dependency("collection", &schema.content_type);
 
@@ -222,10 +224,14 @@ pub async fn render_products(
         .map(|(r, relations)| {
             tags.add_dependency(&r.content_type, &r.id);
             tags.add_dependency(&r.content_type, &r.slug);
+            if let Some(source_id) = &r.source_id {
+                tags.add_dependency(&r.content_type, source_id);
+            }
             crate::cdn::add_relation_tags(&mut tags, &relations);
             let blocks: Vec<BlockNode> = serde_json::from_str(&r.blocks_json).unwrap_or_default();
             ContentSummary {
-                id: r.id,
+                // 商品の ID は、言語に依らず原文の行の `id`（カートと注文が言語で分かれない）
+                id: r.source_id.clone().unwrap_or(r.id),
                 content_type: r.content_type,
                 title: r.title,
                 slug: r.slug,
@@ -241,11 +247,15 @@ pub async fn render_products(
             }
         })
         .collect();
-    let base_path = state
-        .config
-        .server
-        .normalized_base_path()
-        .unwrap_or_default();
+    let base_path = format!(
+        "{}{}",
+        state
+            .config
+            .server
+            .normalized_base_path()
+            .unwrap_or_default(),
+        crate::i18n::prefix()
+    );
     let page_url = |n: u64| {
         if n <= 1 {
             format!("{}/products", base_path)
@@ -292,7 +302,7 @@ pub async fn render_product(
         return render_not_found(&state, "This site has no products.").await;
     };
     let now = jiff::Timestamp::now();
-    let record = match state.db.get_published_content(&schema, &slug).await {
+    let record = match crate::i18n::published(&state, &schema, &slug).await {
         Ok(Some(record))
             if crate::handlers::content::is_currently_published(
                 &record.status,
@@ -320,9 +330,14 @@ pub async fn render_product(
         .iter()
         .map(|(name, rel)| (name.clone(), render::relation_summary(rel)))
         .collect();
+    // バリエーション・レビューは、原文の商品に 1 組（翻訳版も同じ）
+    let product_id = record
+        .source_id
+        .clone()
+        .unwrap_or_else(|| record.id.clone());
     let variants = state
         .db
-        .list_product_variants(&record.id)
+        .list_product_variants(&product_id)
         .await
         .unwrap_or_default();
     let variants_json = serde_json::to_string(&variants).unwrap_or_else(|_| "[]".to_string());
@@ -331,11 +346,13 @@ pub async fn render_product(
 
     let path = format!("/products/{}", record.slug);
     let mut tags = CacheTags::new();
-    tags.add_url(&path);
+    tags.add_url(&format!("{}{}", crate::i18n::prefix(), path));
     tags.add_tag("site-global");
     tags.add_dependency(&schema.content_type, &record.id);
     tags.add_dependency(&schema.content_type, &record.slug);
-    tags.add_dependency("reviews", &record.id);
+    // 原文の更新（在庫・価格）で、全言語のページを消す
+    tags.add_dependency(&schema.content_type, &product_id);
+    tags.add_dependency("reviews", &product_id);
     tags.add_dependency("comments", &record.id);
     crate::cdn::add_relation_tags(&mut tags, &resolved_relations);
 
@@ -355,19 +372,30 @@ pub async fn render_product(
     );
     if let Some(reviews) = state.reviews.as_ref() {
         // 承認済みのレビューの平均と件数（1 件だけ読む。一覧はスクリプトが API から取る）
-        if let Ok((_, stats)) = reviews.list_public_reviews(&record.id, Some(1), 0).await {
+        if let Ok((_, stats)) = reviews.list_public_reviews(&product_id, Some(1), 0).await {
             if let Some(rating) = aegis_commerce::JsonLdAggregateRating::from_stats(&stats) {
                 extra_head.push_str(&product_json_ld(&record.title, &rating));
             }
         }
     }
 
+    // 言語の切り替えと `hreflang`（ほかの言語の商品ページがあるときだけ）
+    let languages = crate::i18n::page_languages(
+        &state,
+        &schema,
+        &schema.content_type,
+        &record.slug,
+        &format!("/products/{}", record.slug),
+    )
+    .await;
+    extra_head.push_str(&crate::i18n::hreflang_tags(&state, &languages));
+
     let comments =
         crate::handlers::comments::page_section(&state, &schema.content_type, &record.id).await;
     let product_tags = crate::handlers::tags_public::TagLookup::load(
         &state,
         &schema.content_type,
-        std::slice::from_ref(&record.id),
+        std::slice::from_ref(&product_id),
     )
     .await;
     let ctx = PageRenderContext {
@@ -380,18 +408,20 @@ pub async fn render_product(
         updated_at: Some(record.updated_at),
         fields: {
             let mut fields = record.custom_fields;
-            fields.insert("id".to_string(), serde_json::json!(record.id));
+            // カートに入れる ID は原文のもの
+            fields.insert("id".to_string(), serde_json::json!(product_id));
             fields.insert(
                 "variants".to_string(),
                 serde_json::to_value(&variants).unwrap_or_default(),
             );
-            product_tags.attach(&record.id, &mut fields, &mut tags);
+            product_tags.attach(&product_id, &mut fields, &mut tags);
             fields
         },
         relations,
         theme_vars,
         extra_head,
         comments,
+        languages: crate::i18n::language_links(&state, &languages),
         ..Default::default()
     };
     let resp = render_shop_page(&state, ctx).await;
