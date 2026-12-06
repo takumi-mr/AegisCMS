@@ -465,6 +465,15 @@ pub(super) async fn check_database<R: Read + Seek>(
 }
 
 /// The value of `column` that inserting `record` writes. `None` is SQL `NULL`
+/// 言語ごとに一意な値の、衝突の表示（原文は何も付けない）
+fn in_language(locale: &str) -> String {
+    if locale.is_empty() {
+        String::new()
+    } else {
+        format!(" in '{locale}'")
+    }
+}
+
 fn written_value(
     schema: &SchemaDefinition,
     record: &ContentRecord,
@@ -561,12 +570,17 @@ async fn check_contents(
     let unique_keys = |record: &ContentRecord| -> Vec<String> {
         columns
             .iter()
-            // slug の一意の索引は言語の列との複合なので、単独の一意の列には出ない。復元するのは原文だけなので、
-            // slug は型の中で一意
+            // slug の一意の索引は言語の列との複合なので、単独の一意の列には出ない。slug は型と言語の中で一意
             .filter(|c| c.unique || c.name == "slug")
             .filter_map(|c| {
-                written_value(schema, record, &c.name)
-                    .map(|value| format!("{} '{}'", c.name, value))
+                written_value(schema, record, &c.name).map(|value| {
+                    let language = if c.name == "slug" {
+                        in_language(&record.locale)
+                    } else {
+                        String::new()
+                    };
+                    format!("{} '{}'{language}", c.name, value)
+                })
             })
             .collect()
     };
@@ -579,7 +593,11 @@ async fn check_contents(
             if public.id == record.id {
                 published.claim(
                     &record.id,
-                    vec![format!("published slug '{}'", public.slug)],
+                    vec![format!(
+                        "published slug '{}'{}",
+                        public.slug,
+                        in_language(&public.locale)
+                    )],
                 );
             }
         }
@@ -597,14 +615,14 @@ async fn check_contents(
         records.replace(&what, &record.id, unique_keys(record), problems);
 
         let public_slug = if bundle.versions.is_empty() {
-            (record.status == "published").then(|| record.slug.clone())
+            (record.status == "published").then(|| (record.slug.clone(), record.locale.clone()))
         } else {
             match bundle
                 .published_version_index
                 .and_then(|i| bundle.versions.get(i))
             {
                 Some(version) => match record_from_content_version(version) {
-                    Ok(snapshot) => Some(snapshot.slug),
+                    Ok(snapshot) => Some((snapshot.slug, snapshot.locale)),
                     Err(e) => {
                         problems.add(format!(
                             "Content '{content_type}/{}': the published version cannot be read: {e}",
@@ -617,7 +635,7 @@ async fn check_contents(
             }
         };
         let keys = public_slug
-            .map(|slug| vec![format!("published slug '{slug}'")])
+            .map(|(slug, locale)| vec![format!("published slug '{slug}'{}", in_language(&locale))])
             .unwrap_or_default();
         published.replace(&what, &record.id, keys, problems);
     }

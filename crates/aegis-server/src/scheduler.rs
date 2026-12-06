@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aegis_core::{AuditAction, AuditEvent, AuditOutcome, NotificationEvent, Recipient};
-use aegis_db::{ContentListQuery, ContentRecord};
+use aegis_db::{ContentListQuery, ContentRecord, LocaleFilter};
 use aegis_schema::SchemaDefinition;
 use jiff::Timestamp;
 use serde_json::json;
@@ -22,6 +22,7 @@ pub async fn publish_due_contents(state: &AppState, now: Timestamp) -> usize {
     let schemas: Vec<SchemaDefinition> = state.schemas.read().await.values().cloned().collect();
     let query = ContentListQuery {
         status: Some(STATUS_SCHEDULED.to_string()),
+        locale: LocaleFilter::All,
         ..Default::default()
     };
     let mut published = 0;
@@ -157,6 +158,7 @@ pub async fn unpublish_due_contents(state: &AppState, now: Timestamp) -> usize {
     let schemas: Vec<SchemaDefinition> = state.schemas.read().await.values().cloned().collect();
     let query = ContentListQuery {
         status: Some("published".to_string()),
+        locale: LocaleFilter::All,
         ..Default::default()
     };
     let mut unpublished = 0;

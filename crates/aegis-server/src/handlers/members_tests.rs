@@ -129,6 +129,9 @@ async fn test_member_lifecycle_and_reviews_e2e() {
                     ("price".to_string(), json!(12000)),
                     ("stock".to_string(), json!(50)),
                 ]),
+                locale: String::new(),
+                source_id: None,
+                source_revision: None,
             },
         )
         .await

@@ -145,6 +145,9 @@ async fn seed(db: &Arc<dyn DatabaseAdapter>, schemas: &HashMap<String, SchemaDef
             created_at: TS.to_string(),
             updated_at: TS.to_string(),
             custom_fields: custom,
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         },
     )
     .await
@@ -364,6 +367,9 @@ async fn rejects_before_writing(
             created_at: TS.to_string(),
             updated_at: TS.to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         },
     )
     .await

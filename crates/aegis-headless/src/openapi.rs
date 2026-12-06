@@ -425,6 +425,9 @@ mod tests {
                 ("excerpt".to_string(), json!("Summary")),
                 ("internal_note".to_string(), json!("Secret")),
             ]),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
 
         // 1. ArticleSummary vs project(..., false)

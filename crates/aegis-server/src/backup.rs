@@ -263,6 +263,9 @@ mod tests {
             created_at: "2026-03-01T00:00:00Z".to_string(),
             updated_at: "2026-03-01T00:00:00Z".to_string(),
             custom_fields: HashMap::from([("price".to_string(), serde_json::json!(100))]),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         }
     }
 

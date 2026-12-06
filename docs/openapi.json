@@ -84,6 +84,14 @@
             "format": "uuid",
             "type": "string"
           },
+          "locale": {
+            "description": "Language of the item (only with `[i18n].locales`; a source item has `default_locale`)",
+            "type": "string"
+          },
+          "outdated": {
+            "description": "For a translation: whether the source changed after it was translated (single-item responses only)",
+            "type": "boolean"
+          },
           "published_at": {
             "format": "date-time",
             "nullable": true,
@@ -100,6 +108,10 @@
             "type": "string"
           },
           "slug": {
+            "type": "string"
+          },
+          "source_id": {
+            "description": "For a translation, the id of its source item",
             "type": "string"
           },
           "status": {
@@ -244,6 +256,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "locale": {
+            "description": "Language of the item (only with `[i18n].locales`)",
+            "type": "string"
+          },
           "published_at": {
             "format": "date-time",
             "nullable": true,
@@ -257,6 +273,10 @@
             "type": "object"
           },
           "slug": {
+            "type": "string"
+          },
+          "source_id": {
+            "description": "For a translation, the id of its source item",
             "type": "string"
           },
           "status": {
@@ -339,6 +359,38 @@
         "required": [
           "title",
           "slug"
+        ],
+        "type": "object"
+      },
+      "CreateTranslationPayload": {
+        "properties": {
+          "blocks": {
+            "description": "Defaults to the source body",
+            "items": {
+              "$ref": "#/components/schemas/BlockNode"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "description": "Values of `translatable` fields (others are refused)",
+            "type": "object"
+          },
+          "locale": {
+            "description": "Target language: one of `[i18n].locales` other than `default_locale`",
+            "type": "string"
+          },
+          "slug": {
+            "description": "Defaults to the source slug",
+            "type": "string"
+          },
+          "title": {
+            "description": "Defaults to the source title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
         ],
         "type": "object"
       },
@@ -685,6 +737,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Language to list (only with `[i18n].locales`). Omitted: source items only. A locale code: that language's translations. `*`: sources and translations",
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -845,6 +906,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "A locale code: look the slug up in that language's translations (an id works without it)",
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -922,6 +992,112 @@
           }
         },
         "summary": "Update content by slug or id",
+        "tags": [
+          "Contents"
+        ]
+      }
+    },
+    "/api/v1/contents/{content_type}/{slug}/translations": {
+      "get": {
+        "description": "Empty unless `[i18n].locales` is set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The slug or the id of the source item",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContentSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Translations, ordered by locale"
+          },
+          "400": {
+            "description": "The item is itself a translation"
+          },
+          "404": {
+            "description": "Schema or content not found"
+          }
+        },
+        "summary": "List the translations of a source item",
+        "tags": [
+          "Contents"
+        ]
+      },
+      "post": {
+        "description": "Creates a draft copied from the source. Fields that are not `translatable` always follow the source",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The slug or the id of the source item",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTranslationPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseContentItem"
+                }
+              }
+            },
+            "description": "Translation created as a draft"
+          },
+          "400": {
+            "description": "Multilingual support is off, an unknown locale or the default locale, a non-translatable field, or a translation of a translation"
+          },
+          "404": {
+            "description": "Schema or content not found"
+          },
+          "409": {
+            "description": "The locale already has a translation, or the slug is used in that language"
+          }
+        },
+        "summary": "Create a translation of a source item",
         "tags": [
           "Contents"
         ]

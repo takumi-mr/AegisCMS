@@ -126,6 +126,9 @@ async fn run_list_query_test<A: DatabaseAdapter>(adapter: &A) -> Result<()> {
                     created_at: format!("2026-10-2{}T00:00:00Z", index + 1),
                     updated_at: format!("2026-10-2{}T00:00:00Z", index + 1),
                     custom_fields,
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await?;

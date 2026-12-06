@@ -182,6 +182,9 @@ async fn shop_with_db(db: Arc<dyn aegis_db::DatabaseAdapter>, config: AegisConfi
                     created_at: "2026-10-22T00:00:00Z".to_string(),
                     updated_at: "2026-10-22T00:00:00Z".to_string(),
                     custom_fields: fields,
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -1040,6 +1043,9 @@ async fn test_wasm_plugins_in_checkout() {
                     ("price".to_string(), json!(4000)),
                     ("stock".to_string(), json!(10)),
                 ]),
+                locale: String::new(),
+                source_id: None,
+                source_revision: None,
             },
         )
         .await

@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 use std::env;
 
-use aegis_db::{ContentRecord, DatabaseAdapter, MySqlAdapter, PostgresAdapter, SqliteAdapter};
+use aegis_db::{
+    ContentListQuery, ContentRecord, DatabaseAdapter, LocaleFilter, MySqlAdapter, PostgresAdapter,
+    SqliteAdapter,
+};
 use aegis_schema::{SchemaDefinition, SchemaLoader};
 use sqlx::AssertSqlSafe;
 
@@ -52,6 +55,9 @@ fn record(id: &str, slug: &str) -> ContentRecord {
         created_at: "2026-01-02".to_string(),
         updated_at: "2026-01-02".to_string(),
         custom_fields: HashMap::new(),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     }
 }
 
@@ -94,6 +100,61 @@ where
         ))
         .await
     );
+
+    // 言語を指定した引き方と、一覧の言語の絞り込み
+    let en = adapter
+        .get_content_by_slug(&schema, "about", "en")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((en.id.as_str(), en.locale.as_str()), ("4", "en"));
+    assert_eq!(en.source_id.as_deref(), Some("1"));
+    assert_eq!(
+        adapter
+            .get_content(&schema, "about")
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        "1"
+    );
+    let ids = |filter: LocaleFilter| {
+        let adapter = &adapter;
+        let schema = &schema;
+        async move {
+            let mut ids: Vec<String> = adapter
+                .list_contents_page(
+                    schema,
+                    &ContentListQuery {
+                        locale: filter,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap()
+                .records
+                .into_iter()
+                .map(|r| r.id)
+                .collect();
+            ids.sort();
+            ids
+        }
+    };
+    assert_eq!(ids(LocaleFilter::Source).await, ["1", "3"]);
+    assert_eq!(ids(LocaleFilter::Translations).await, ["4"]);
+    assert_eq!(ids(LocaleFilter::Only("en".into())).await, ["4"]);
+    assert_eq!(ids(LocaleFilter::All).await, ["1", "3", "4"]);
+    // 翻訳版の更新は版の番号を持ち、原文の行は変わらない。一意のフィールド（sku）は写さない
+    let mut updated = en.clone();
+    updated.source_revision = Some(7);
+    adapter.update_content(&schema, &updated).await.unwrap();
+    adapter.mirror_shared_fields(&schema, &old).await.unwrap();
+    let en = adapter
+        .get_content_by_slug(&schema, "about", "en")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(en.source_revision, Some(7));
 
     let columns = adapter.content_columns(&schema).await.unwrap();
     let column = |name: &str| columns.iter().find(|c| c.name == name).cloned().unwrap();

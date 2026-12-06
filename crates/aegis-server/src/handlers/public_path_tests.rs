@@ -55,6 +55,9 @@ async fn site() -> Arc<AppState> {
                     created_at: "2026-10-01T00:00:00Z".to_string(),
                     updated_at: "2026-10-01T00:00:00Z".to_string(),
                     custom_fields: Default::default(),
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -203,6 +206,9 @@ async fn split_site_with(config: AegisConfig) -> Arc<AppState> {
                     created_at: at.clone(),
                     updated_at: at,
                     custom_fields: Default::default(),
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -370,6 +376,9 @@ async fn the_top_page_lists_only_articles_unless_latest_types_says_otherwise() {
                         created_at: "2026-10-01T00:00:00Z".to_string(),
                         updated_at: "2026-10-01T00:00:00Z".to_string(),
                         custom_fields: Default::default(),
+                        locale: String::new(),
+                        source_id: None,
+                        source_revision: None,
                     },
                 )
                 .await

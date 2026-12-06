@@ -787,6 +787,9 @@ mod tests {
             created_at: now.clone(),
             updated_at: now,
             custom_fields: Default::default(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state.db.insert_content(&schema, &record).await.unwrap();
     }

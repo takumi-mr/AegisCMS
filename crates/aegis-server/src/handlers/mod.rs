@@ -58,9 +58,9 @@ pub use comments::{
     unsubscribe_page, update_comment, update_comment_settings,
 };
 pub use content::{
-    create_content, delete_content, delete_variant, get_content, get_content_version, list_content,
-    list_content_versions, list_schedule, list_variants, restore_content_version, update_content,
-    upsert_variant,
+    create_content, create_translation, delete_content, delete_variant, get_content,
+    get_content_version, list_content, list_content_versions, list_schedule, list_translations,
+    list_variants, restore_content_version, update_content, upsert_variant,
 };
 pub use feed::{get_category_feed, get_feed};
 pub use headers::{get_headers_settings, update_headers_settings};
@@ -170,3 +170,5 @@ mod public_path_tests;
 mod purchase_tests;
 #[cfg(test)]
 mod tags_tests;
+#[cfg(test)]
+mod translations_tests;

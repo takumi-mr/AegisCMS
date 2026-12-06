@@ -1378,6 +1378,9 @@ mod tests {
                         created_at: format!("2026-10-22T00:00:0{}Z", n),
                         updated_at: format!("2026-10-22T00:00:0{}Z", n),
                         custom_fields: HashMap::new(),
+                        locale: String::new(),
+                        source_id: None,
+                        source_revision: None,
                     },
                 )
                 .await
@@ -1469,6 +1472,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state.db.insert_content(&schema, &pub_record).await.unwrap();
 
@@ -1485,6 +1491,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state
             .db
@@ -1540,6 +1549,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state.db.insert_content(&schema, &pub_record).await.unwrap();
 
@@ -1556,6 +1568,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state
             .db
@@ -1656,6 +1671,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state.db.insert_content(&schema, &record).await.unwrap();
 
@@ -1718,6 +1736,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::from([("layout".to_string(), serde_json::json!("default"))]),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state
             .db
@@ -1739,6 +1760,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::from([("layout".to_string(), serde_json::json!("blank"))]),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         state
             .db
@@ -1810,6 +1834,9 @@ mod tests {
                     created_at: format!("2026-10-22T00:00:{:02}Z", n),
                     updated_at: format!("2026-10-22T00:00:{:02}Z", n),
                     custom_fields: fields,
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -2232,6 +2259,9 @@ mod tests {
                             "category_id".to_string(),
                             serde_json::json!(category),
                         )]),
+                        locale: String::new(),
+                        source_id: None,
+                        source_revision: None,
                     },
                 )
                 .await

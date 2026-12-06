@@ -170,6 +170,9 @@ mod tests {
             created_at: "2026-10-29T01:00:00Z".to_string(),
             updated_at: "2026-10-29T01:00:00Z".to_string(),
             custom_fields: custom.clone(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         let mut v2_rec = v1_rec.clone();
         v2_rec.title = "Working Copy V2".to_string();
@@ -986,6 +989,9 @@ mod tests {
                 .into_iter()
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         for r in [
             record(
@@ -1111,6 +1117,9 @@ mod tests {
             created_at: "2026-10-29T01:00:00Z".to_string(),
             updated_at: "2026-10-29T01:00:00Z".to_string(),
             custom_fields: serde_json::from_value(fields).unwrap(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         }
     }
 
@@ -1130,6 +1139,42 @@ mod tests {
         .await
         .unwrap();
         buf
+    }
+
+    /// 翻訳版（原文と同じ slug を、別の言語で使う行）も書き出して復元し、言語と原文への結びつきを保つ
+    #[tokio::test]
+    async fn test_backup_keeps_translations() {
+        let schemas = test_schemas();
+        let (_src_dir, src_storage) = local_storage().await;
+        let src = setup_db(&schemas).await;
+        src.insert_content(&schemas["article"], &article("a-1", "hello", json!({})))
+            .await
+            .unwrap();
+        let mut translation = article("a-1-en", "hello", json!({}));
+        translation.locale = "en".to_string();
+        translation.source_id = Some("a-1".to_string());
+        translation.source_revision = Some(3);
+        src.insert_content(&schemas["article"], &translation)
+            .await
+            .unwrap();
+        let archive = dump(&src, &src_storage, &schemas).await;
+
+        let (_dst_dir, dst_storage) = local_storage().await;
+        let dst = setup_db(&schemas).await;
+        restore_from_reader(
+            &dst,
+            &dst_storage,
+            &schemas,
+            &RestoreOptions::default(),
+            Cursor::new(&archive),
+        )
+        .await
+        .unwrap();
+        let restored = dst.list_contents(&schemas["article"]).await.unwrap();
+        assert_eq!(restored.len(), 2);
+        let en = restored.iter().find(|r| r.locale == "en").unwrap();
+        assert_eq!(en.source_id.as_deref(), Some("a-1"));
+        assert_eq!(en.source_revision, Some(3));
     }
 
     /// 衝突は、何も書く前にまとめて報告する（上書きを指定しても解けない一意の値の衝突も）
