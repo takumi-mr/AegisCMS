@@ -11,6 +11,20 @@ use serde::Serialize;
 /// `_aegis_settings` の名前
 pub const TITLE_SETTING: &str = "site.title";
 pub const FAVICON_SETTING: &str = "site.favicon";
+/// 言語ごとのサイト名と説明（JSON: `{"en": {"title": "...", "description": "..."}}`）
+pub const TRANSLATIONS_SETTING: &str = "site.translations";
+
+/// サイトの説明の最大文字数
+pub const MAX_DESCRIPTION_CHARS: usize = 500;
+
+/// ある言語のサイト名と説明（空は設定しない）。原文の言語は `[theme]` と上の 2 つの値を使う
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SiteTranslation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
 
 /// サイト名の最大文字数
 pub const MAX_TITLE_CHARS: usize = 200;
@@ -22,6 +36,8 @@ pub const MAX_FAVICON_LEN: usize = 2048;
 pub struct SiteOverrides {
     pub title: Option<String>,
     pub favicon: Option<String>,
+    /// 言語（`[i18n].locales` のうち原文以外）ごとのサイト名と説明
+    pub translations: std::collections::BTreeMap<String, SiteTranslation>,
 }
 
 impl SiteOverrides {
@@ -29,6 +45,10 @@ impl SiteOverrides {
         Self {
             title: settings.get(TITLE_SETTING).cloned(),
             favicon: settings.get(FAVICON_SETTING).cloned(),
+            translations: settings
+                .get(TRANSLATIONS_SETTING)
+                .and_then(|json| serde_json::from_str(json).ok())
+                .unwrap_or_default(),
         }
     }
 
@@ -49,6 +69,11 @@ impl SiteOverrides {
 pub struct SiteInfo {
     pub title: String,
     pub favicon: Option<String>,
+    /// サイトの説明（`[theme].site_description`。言語の接頭辞の下では、その言語の説明）
+    pub description: String,
+    /// `description` が、今の言語の翻訳として設定した値か（SEO の既定の説明より先に使う）
+    #[serde(skip)]
+    pub description_translated: bool,
 }
 
 impl SiteInfo {
@@ -57,15 +82,30 @@ impl SiteInfo {
         Self {
             title: theme.site_title.clone(),
             favicon: theme.favicon.clone().filter(|f| !f.trim().is_empty()),
+            description: theme.site_description.clone(),
+            description_translated: false,
         }
     }
 
-    pub fn resolve(theme: &ThemeConfig, overrides: &SiteOverrides) -> Self {
+    /// `locale` は言語の接頭辞（原文の言語は空）。その言語の翻訳があれば、サイト名・説明を差し替える
+    pub fn resolve(theme: &ThemeConfig, overrides: &SiteOverrides, locale: &str) -> Self {
         let defaults = Self::defaults(theme);
-        Self {
+        let mut site = Self {
             title: overrides.title.clone().unwrap_or(defaults.title),
             favicon: overrides.favicon.clone().or(defaults.favicon),
+            description: defaults.description,
+            description_translated: false,
+        };
+        if let Some(tr) = overrides.translations.get(locale) {
+            if let Some(title) = &tr.title {
+                site.title = title.clone();
+            }
+            if let Some(description) = &tr.description {
+                site.description = description.clone();
+                site.description_translated = true;
+            }
         }
+        site
     }
 
     /// テーマの `extra_head` に入れる `<link rel="icon">`（favicon が無ければ空）
@@ -145,16 +185,45 @@ mod tests {
 
     #[test]
     fn test_overrides_take_precedence_over_the_config() {
-        let site = SiteInfo::resolve(&theme(), &SiteOverrides::default());
+        let site = SiteInfo::resolve(&theme(), &SiteOverrides::default(), "");
         assert_eq!(site.title, "From config");
         assert_eq!(site.favicon.as_deref(), Some("/config.ico"));
 
         let mut settings = HashMap::new();
         settings.insert(TITLE_SETTING.to_string(), "From admin".to_string());
         settings.insert(FAVICON_SETTING.to_string(), "/uploads/a.png".to_string());
-        let site = SiteInfo::resolve(&theme(), &SiteOverrides::from_settings(&settings));
+        let site = SiteInfo::resolve(&theme(), &SiteOverrides::from_settings(&settings), "");
         assert_eq!(site.title, "From admin");
         assert_eq!(site.favicon.as_deref(), Some("/uploads/a.png"));
+    }
+
+    #[test]
+    fn test_a_translation_replaces_the_title_and_the_description_in_its_language() {
+        let mut overrides = SiteOverrides::default();
+        overrides.translations.insert(
+            "en".to_string(),
+            SiteTranslation {
+                title: Some("English title".to_string()),
+                description: None,
+            },
+        );
+        let source = SiteInfo::resolve(&theme(), &overrides, "");
+        assert_eq!(source.title, "From config");
+        let english = SiteInfo::resolve(&theme(), &overrides, "en");
+        assert_eq!(english.title, "English title");
+        assert!(!english.description_translated);
+        let french = SiteInfo::resolve(&theme(), &overrides, "fr");
+        assert_eq!(french.title, "From config");
+
+        let mut settings = HashMap::new();
+        settings.insert(
+            TRANSLATIONS_SETTING.to_string(),
+            r#"{"en":{"description":"About"}}"#.to_string(),
+        );
+        let loaded = SiteOverrides::from_settings(&settings);
+        let english = SiteInfo::resolve(&theme(), &loaded, "en");
+        assert_eq!(english.description, "About");
+        assert!(english.description_translated);
     }
 
     #[test]
@@ -162,6 +231,8 @@ mod tests {
         let site = SiteInfo {
             title: "t".to_string(),
             favicon: Some("/a.png?x=1&y=\"2\"".to_string()),
+            description: String::new(),
+            description_translated: false,
         };
         assert_eq!(
             site.head_html(),
@@ -170,6 +241,8 @@ mod tests {
         let none = SiteInfo {
             title: "t".to_string(),
             favicon: None,
+            description: String::new(),
+            description_translated: false,
         };
         assert_eq!(none.head_html(), "");
     }

@@ -6,6 +6,8 @@ import type { Tag } from '../types';
 import { cx } from '../utils/cx';
 import { Button } from './ui/Button';
 import { Field, FieldRow } from './ui/Field';
+import { LocaleValuesEditor, type LocaleValue } from './LocaleValuesEditor';
+import { useI18nInfo } from '../utils/useI18nInfo';
 import styles from './TagManager.module.css';
 
 const PAGE_SIZE = 25;
@@ -39,6 +41,10 @@ export const TagManager: React.FC<TagManagerProps> = ({ canEdit, onShowToast }) 
   const [saving, setSaving] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  // The name and description in each language (only with `[i18n]`)
+  const i18nInfo = useI18nInfo();
+  const [localized, setLocalized] = useState<Record<string, LocaleValue>>({});
+  const [savedLocales, setSavedLocales] = useState<string[]>([]);
 
   useEffect(() => {
     if (draft.trim() === query) return;
@@ -74,6 +80,8 @@ export const TagManager: React.FC<TagManagerProps> = ({ canEdit, onShowToast }) 
   }, [query, page, reloadCount, t]);
 
   const resetForm = () => {
+    setLocalized({});
+    setSavedLocales([]);
     setEditing(null);
     setName('');
     setSlug('');
@@ -87,7 +95,38 @@ export const TagManager: React.FC<TagManagerProps> = ({ canEdit, onShowToast }) 
     setSlug(tag.slug);
     setDescription(tag.description ?? '');
     setFormError(null);
+    setLocalized({});
+    setSavedLocales([]);
+    if (i18nInfo) {
+      void aegisApi
+        .listTagTranslations(tag.id)
+        .then((found) => {
+          setSavedLocales(found.map((f) => f.locale));
+          setLocalized(
+            Object.fromEntries(
+              found.map((f) => [f.locale, { name: f.name, description: f.description ?? '' }])
+            )
+          );
+        })
+        .catch((err: unknown) => setFormError(messageOf(err, t('api.tagTranslationsFailed'))));
+    }
     nameRef.current?.focus();
+  };
+
+  /** Saves the languages that have a name and removes the ones that were emptied */
+  const saveTranslations = async (tagId: string) => {
+    for (const locale of i18nInfo?.locales ?? []) {
+      const value = localized[locale];
+      const text = value?.name.trim() ?? '';
+      if (text) {
+        await aegisApi.saveTagTranslation(tagId, locale, {
+          name: text,
+          description: value?.description.trim() || undefined,
+        });
+      } else if (savedLocales.includes(locale)) {
+        await aegisApi.deleteTagTranslation(tagId, locale);
+      }
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -106,6 +145,7 @@ export const TagManager: React.FC<TagManagerProps> = ({ canEdit, onShowToast }) 
       };
       if (editing) {
         const saved = await aegisApi.updateTag(editing.id, payload);
+        await saveTranslations(editing.id);
         onShowToast(t('tags.updated', { name: saved.name }));
       } else {
         const saved = await aegisApi.createTag(payload);
@@ -264,6 +304,20 @@ export const TagManager: React.FC<TagManagerProps> = ({ canEdit, onShowToast }) 
                 aria-label={t('tags.descriptionAria')}
               />
             </Field>
+            {editing && i18nInfo && (
+              <LocaleValuesEditor
+                locales={i18nInfo.locales}
+                values={localized}
+                hint={t('translations.tagHint')}
+                placeholders={{ name, description }}
+                onChange={(locale, patch) =>
+                  setLocalized((prev) => ({
+                    ...prev,
+                    [locale]: { ...(prev[locale] ?? { name: '', description: '' }), ...patch },
+                  }))
+                }
+              />
+            )}
             {formError && <div className={cx(styles.notice, styles.error)}>{formError}</div>}
             <div className={styles.formActions}>
               {editing && (

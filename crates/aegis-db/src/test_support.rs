@@ -15,6 +15,7 @@ pub const CLEANUP_TABLES: &[&str] = &[
     "_aegis_content_publications",
     "_aegis_content_tags",
     "_aegis_tags",
+    "_aegis_tag_translations",
     "_aegis_comments",
     "_aegis_forum_reports",
     "_aegis_forum_posts",
@@ -49,7 +50,7 @@ DROP TABLE IF EXISTS \
 content_article, content_product, content_page, \
 _aegis_published_product, _aegis_published_meta, \
 _aegis_content_versions, _aegis_content_publications, \
-_aegis_content_tags, _aegis_tags, _aegis_comments, \
+_aegis_content_tags, _aegis_tags, _aegis_tag_translations, _aegis_comments, \
 _aegis_forum_reports, _aegis_forum_posts, _aegis_forum_threads, _aegis_forum_categories, \
 _aegis_newsletter_issues, _aegis_newsletter_subscribers, \
 _aegis_contact_messages, _aegis_reviews, _aegis_product_variants, \
@@ -63,7 +64,7 @@ DROP TABLE IF EXISTS \
 content_article, content_product, content_page, \
 _aegis_published_product, _aegis_published_meta, \
 _aegis_content_versions, _aegis_content_publications, \
-_aegis_content_tags, _aegis_tags, _aegis_comments, \
+_aegis_content_tags, _aegis_tags, _aegis_tag_translations, _aegis_comments, \
 _aegis_forum_reports, _aegis_forum_posts, _aegis_forum_threads, _aegis_forum_categories, \
 _aegis_newsletter_issues, _aegis_newsletter_subscribers, \
 _aegis_contact_messages, _aegis_reviews, _aegis_product_variants, \

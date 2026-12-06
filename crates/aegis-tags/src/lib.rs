@@ -95,7 +95,7 @@ pub fn is_valid_slug(slug: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-fn clean_name(name: &str) -> Result<String> {
+pub fn clean_name(name: &str) -> Result<String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
         return Err(TagError::Invalid("The tag name is required".to_string()));
@@ -114,7 +114,7 @@ fn clean_name(name: &str) -> Result<String> {
     Ok(name)
 }
 
-fn clean_description(description: Option<&str>) -> Result<Option<String>> {
+pub fn clean_description(description: Option<&str>) -> Result<Option<String>> {
     let Some(description) = description.map(str::trim).filter(|d| !d.is_empty()) else {
         return Ok(None);
     };

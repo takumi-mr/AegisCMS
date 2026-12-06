@@ -17,7 +17,7 @@ use crate::auth::{ContributorSession, EditorSession, ViewerSession};
 use crate::cdn::CacheTags;
 use crate::state::AppState;
 use aegis_core::{AuditAction, AuditOutcome};
-use aegis_db::{TagListQuery, TagRecord, TagWithUsage};
+use aegis_db::{TagListQuery, TagRecord, TagTranslation, TagWithUsage};
 use aegis_tags::{TagError, TagInput, TagService};
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
@@ -296,15 +296,158 @@ pub async fn delete_tag(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// コンテンツ（スラッグか ID）の ID とスラッグを調べる。無ければ 404
-async fn find_content(
-    state: &AppState,
-    content_type: &str,
-    slug_or_id: &str,
-) -> Result<(String, String), ApiError> {
-    find_record(state, content_type, slug_or_id)
+/// タグの翻訳先の言語（`[i18n].locales` のうち原文の言語以外）
+fn translation_locale(state: &AppState, locale: &str) -> Result<String, ApiError> {
+    let i18n = &state.config.i18n;
+    if !i18n.enabled() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "Multilingual support is not enabled ([i18n].locales)",
+        ));
+    }
+    let locale = locale.trim().to_lowercase();
+    if locale == i18n.default_locale {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "The default language is the tag itself: translate into another locale",
+        ));
+    }
+    if !i18n.locales.contains(&locale) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            format!("Locale '{}' is not in [i18n].locales", locale),
+        ));
+    }
+    Ok(locale)
+}
+
+/// タグの翻訳の応答
+#[derive(Debug, Serialize)]
+pub struct TagTranslationResponse {
+    pub locale: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub updated_at: String,
+}
+
+impl From<TagTranslation> for TagTranslationResponse {
+    fn from(t: TagTranslation) -> Self {
+        Self {
+            locale: t.locale,
+            name: t.name,
+            description: t.description,
+            updated_at: t.updated_at,
+        }
+    }
+}
+
+/// `GET /api/v1/tags/{id}/translations` — タグの名前と説明の翻訳（言語順。`viewer`）。
+/// `[i18n]` が無効なら空
+pub async fn list_tag_translations(
+    State(state): State<Arc<AppState>>,
+    _session: ViewerSession,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<TagTranslationResponse>>, ApiError> {
+    let service = tags(&state)?;
+    service.get(&id).await.map_err(tag_error)?;
+    if !state.config.i18n.enabled() {
+        return Ok(Json(Vec::new()));
+    }
+    let found = state
+        .db
+        .list_tag_translations(Some(std::slice::from_ref(&id)), None)
         .await
-        .map(|record| (record.id, record.slug))
+        .map_err(|e| {
+            tracing::error!("Could not read the tag translations: {}", e);
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        })?;
+    Ok(Json(found.into_iter().map(Into::into).collect()))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TagTranslationRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// `PUT /api/v1/tags/{id}/translations/{locale}` — タグの名前と説明を、その言語で保存する（`editor`）。
+/// slug とタグの付け外しは全言語で共通
+pub async fn put_tag_translation(
+    State(state): State<Arc<AppState>>,
+    _session: EditorSession,
+    Path((id, locale)): Path<(String, String)>,
+    audit: AuditContext,
+    Json(payload): Json<TagTranslationRequest>,
+) -> Result<Json<TagTranslationResponse>, ApiError> {
+    let service = tags(&state)?;
+    let locale = translation_locale(&state, &locale)?;
+    let tag = service.get(&id).await.map_err(tag_error)?;
+    let name = aegis_tags::clean_name(&payload.name).map_err(tag_error)?;
+    let description =
+        aegis_tags::clean_description(payload.description.as_deref()).map_err(tag_error)?;
+    let translation = TagTranslation {
+        tag_id: tag.id.clone(),
+        locale: locale.clone(),
+        name,
+        description,
+        updated_at: jiff::Timestamp::now().to_string(),
+    };
+    state
+        .db
+        .upsert_tag_translation(&translation)
+        .await
+        .map_err(|e| {
+            tracing::error!("Could not save the tag translation: {}", e);
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        })?;
+    purge_tag_pages(&state, &[&tag]).await;
+    audit_tag(
+        &state,
+        &audit,
+        AuditAction::TagUpdate,
+        AuditOutcome::Success,
+        json!({ "tag_id": tag.id, "slug": tag.slug, "locale": locale }),
+    )
+    .await;
+    Ok(Json(translation.into()))
+}
+
+/// `DELETE /api/v1/tags/{id}/translations/{locale}` — タグの翻訳を消す（`editor`）。
+/// その言語の公開サイトでは、また原文の言語の名前が出る
+pub async fn delete_tag_translation(
+    State(state): State<Arc<AppState>>,
+    _session: EditorSession,
+    Path((id, locale)): Path<(String, String)>,
+    audit: AuditContext,
+) -> Result<StatusCode, ApiError> {
+    let service = tags(&state)?;
+    let locale = translation_locale(&state, &locale)?;
+    let tag = service.get(&id).await.map_err(tag_error)?;
+    let removed = state
+        .db
+        .delete_tag_translation(&id, &locale)
+        .await
+        .map_err(|e| {
+            tracing::error!("Could not delete the tag translation: {}", e);
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error")
+        })?;
+    if !removed {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            format!("Tag '{}' has no '{}' translation", id, locale),
+        ));
+    }
+    purge_tag_pages(&state, &[&tag]).await;
+    audit_tag(
+        &state,
+        &audit,
+        AuditAction::TagUpdate,
+        AuditOutcome::Success,
+        json!({ "tag_id": tag.id, "slug": tag.slug, "locale": locale, "removed": true }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn find_record(
@@ -348,7 +491,9 @@ pub async fn get_content_tags(
     Path((content_type, slug_or_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let service = tags(&state)?;
-    let (id, _) = find_content(&state, &content_type, &slug_or_id).await?;
+    let record = find_record(&state, &content_type, &slug_or_id).await?;
+    // 翻訳版に付くタグは、原文のもの
+    let id = record.source_id.unwrap_or(record.id);
     let found = service
         .content_tags(&content_type, &id)
         .await
@@ -378,6 +523,12 @@ pub async fn set_content_tags(
     let service = tags(&state)?;
     let record = find_record(&state, &content_type, &slug_or_id).await?;
     crate::review::ensure_may_change(&session, &record)?;
+    if record.is_translation() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "Tags are set on the source item: a translation follows it",
+        ));
+    }
     let (id, slug) = (record.id, record.slug);
     let before = service
         .content_tags(&content_type, &id)

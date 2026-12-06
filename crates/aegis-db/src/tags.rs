@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub const TAG_TABLE: &str = "_aegis_tags";
 /// タグとコンテンツの結びつきのテーブル名
 pub const CONTENT_TAG_TABLE: &str = "_aegis_content_tags";
+/// タグの翻訳のテーブル名
+pub const TAG_TRANSLATION_TABLE: &str = "_aegis_tag_translations";
 
 /// `_aegis_tags` のカラム（順序固定）
 pub const TAG_COLUMNS: [&str; 6] = [
@@ -40,6 +42,16 @@ pub struct TagWithUsage {
     pub tag: TagRecord,
     /// このタグが付いているコンテンツの数（種類を問わない）
     pub usage: u64,
+}
+
+/// タグの名前と説明の翻訳（`_aegis_tag_translations` の 1 行。slug は全言語で共通）
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TagTranslation {
+    pub tag_id: String,
+    pub locale: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub updated_at: String,
 }
 
 /// タグとコンテンツの結びつき（`_aegis_content_tags` の 1 行）
@@ -128,6 +140,19 @@ pub trait TagStorage: Send + Sync {
 
     /// Take every tag off a content record (when the record is deleted)
     async fn delete_content_tags(&self, content_type: &str, content_id: &str) -> Result<u64>;
+
+    /// Save the name and description of a tag in a language (replaces the one that exists)
+    async fn upsert_tag_translation(&self, translation: &TagTranslation) -> Result<()>;
+
+    /// Remove a tag's translation. Returns false when there was none
+    async fn delete_tag_translation(&self, tag_id: &str, locale: &str) -> Result<bool>;
+
+    /// The translations of `tag_ids` (every language, or only `locale`); `None` ids: every tag (for backups)
+    async fn list_tag_translations(
+        &self,
+        tag_ids: Option<&[String]>,
+        locale: Option<&str>,
+    ) -> Result<Vec<TagTranslation>>;
 
     /// Every tag/content link (for backups)
     async fn list_all_content_tags(&self) -> Result<Vec<ContentTagRecord>>;
@@ -388,6 +413,15 @@ macro_rules! impl_tag_storage {
                 .execute(&mut *tx)
                 .await
                 .map_err(db_err)?;
+                sqlx::query(&format!(
+                    "DELETE FROM {} WHERE tag_id = {};",
+                    $crate::tags::TAG_TRANSLATION_TABLE,
+                    ph(1)
+                ))
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
                 let res = sqlx::query(&format!(
                     "DELETE FROM {} WHERE id = {};",
                     $crate::tags::TAG_TABLE,
@@ -588,6 +622,122 @@ macro_rules! impl_tag_storage {
                     .await
                     .map_err(db_err)?;
                 Ok(res.rows_affected())
+            }
+
+            async fn upsert_tag_translation(
+                &self,
+                t: &$crate::tags::TagTranslation,
+            ) -> aegis_core::Result<()> {
+                let ph = $ph;
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let mut tx = self.pool.begin().await.map_err(db_err)?;
+                sqlx::query(&format!(
+                    "DELETE FROM {} WHERE tag_id = {} AND i18n_locale = {};",
+                    $crate::tags::TAG_TRANSLATION_TABLE,
+                    ph(1),
+                    ph(2)
+                ))
+                .bind(&t.tag_id)
+                .bind(&t.locale)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+                sqlx::query(&format!(
+                    "INSERT INTO {} (tag_id, i18n_locale, name, description, updated_at) VALUES ({}, {}, {}, {}, {});",
+                    $crate::tags::TAG_TRANSLATION_TABLE,
+                    ph(1),
+                    ph(2),
+                    ph(3),
+                    ph(4),
+                    ph(5)
+                ))
+                .bind(&t.tag_id)
+                .bind(&t.locale)
+                .bind(&t.name)
+                .bind(&t.description)
+                .bind(&t.updated_at)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+                tx.commit().await.map_err(db_err)?;
+                Ok(())
+            }
+
+            async fn delete_tag_translation(
+                &self,
+                tag_id: &str,
+                locale: &str,
+            ) -> aegis_core::Result<bool> {
+                let ph = $ph;
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let res = sqlx::query(&format!(
+                    "DELETE FROM {} WHERE tag_id = {} AND i18n_locale = {};",
+                    $crate::tags::TAG_TRANSLATION_TABLE,
+                    ph(1),
+                    ph(2)
+                ))
+                .bind(tag_id)
+                .bind(locale)
+                .execute(&self.pool)
+                .await
+                .map_err(db_err)?;
+                Ok(res.rows_affected() > 0)
+            }
+
+            async fn list_tag_translations(
+                &self,
+                tag_ids: Option<&[String]>,
+                locale: Option<&str>,
+            ) -> aegis_core::Result<Vec<$crate::tags::TagTranslation>> {
+                let ph = $ph;
+                if matches!(tag_ids, Some([])) {
+                    return Ok(Vec::new());
+                }
+                let mut sql = format!(
+                    "SELECT tag_id, i18n_locale, name, description, updated_at FROM {}",
+                    $crate::tags::TAG_TRANSLATION_TABLE
+                );
+                let mut conditions: Vec<String> = Vec::new();
+                let mut n = 0;
+                if let Some(locale) = locale {
+                    n += 1;
+                    let _ = locale;
+                    conditions.push(format!("i18n_locale = {}", ph(n)));
+                }
+                if let Some(ids) = tag_ids {
+                    let marks: Vec<String> = (0..ids.len()).map(|i| ph(n + 1 + i)).collect();
+                    conditions.push(format!("tag_id IN ({})", marks.join(", ")));
+                }
+                if !conditions.is_empty() {
+                    sql.push_str(&format!(" WHERE {}", conditions.join(" AND ")));
+                }
+                sql.push_str(" ORDER BY tag_id ASC, i18n_locale ASC;");
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let mut q = sqlx::query(&sql);
+                if let Some(locale) = locale {
+                    q = q.bind(locale);
+                }
+                if let Some(ids) = tag_ids {
+                    for id in ids {
+                        q = q.bind(id);
+                    }
+                }
+                let rows = q.fetch_all(&self.pool).await.map_err(db_err)?;
+                let get = |e: sqlx::Error| aegis_core::AegisError::Database(e.to_string());
+                let mut out = Vec::with_capacity(rows.len());
+                for r in &rows {
+                    out.push($crate::tags::TagTranslation {
+                        tag_id: r.try_get("tag_id").map_err(get)?,
+                        locale: r.try_get("i18n_locale").map_err(get)?,
+                        name: r.try_get("name").map_err(get)?,
+                        description: r.try_get("description").map_err(get)?,
+                        updated_at: r.try_get("updated_at").map_err(get)?,
+                    });
+                }
+                Ok(out)
             }
 
             async fn list_all_content_tags(

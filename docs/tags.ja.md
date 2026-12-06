@@ -42,15 +42,18 @@ max_per_content = 20   # 1 つのコンテンツに付けられる数（1〜100�
 
 認可は、一覧と読み取りが `viewer` 以上、作成・更新・削除・付け外しが `editor` 以上です。
 
-| メソッドとパス                                  | 内容                                                                                                                                                  |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/tags?q=&limit=&offset=`            | タグの一覧（名前の昇順）。`q` は名前・slug への部分一致、`limit` は既定 50・最大 200。各タグに付いているコンテンツの数 `usage` を含む                 |
-| `POST /api/v1/tags`                             | 作成。`{"name": "Rust", "slug": "rust", "description": "…"}`（`slug`・`description` は省略可）。`201`                                                 |
-| `PUT /api/v1/tags/{id}`                         | 名前・slug・説明の変更。`name` は必須、`slug` を省略したら今のまま                                                                                    |
-| `DELETE /api/v1/tags/{id}`                      | 削除。`204`                                                                                                                                           |
-| `GET /api/v1/contents/{type}/{slug_or_id}/tags` | そのコンテンツのタグ（名前の昇順）                                                                                                                    |
-| `PUT /api/v1/contents/{type}/{slug_or_id}/tags` | そのコンテンツのタグを置き換える。`{"tag_ids": ["…"]}`（空なら全部外す。重複は 1 つにまとめる。存在しないタグ・`max_per_content` を超える数は `400`） |
-| `GET /api/v1/contents/{type}?tag={slug_or_id}`  | コンテンツ一覧のタグ絞り込み。タグの slug または ID で指定。`[tags].enabled = false` 時は `404`                                                       |
+| メソッドとパス                                   | 内容                                                                                                                                                  |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/tags?q=&limit=&offset=`             | タグの一覧（名前の昇順）。`q` は名前・slug への部分一致、`limit` は既定 50・最大 200。各タグに付いているコンテンツの数 `usage` を含む                 |
+| `POST /api/v1/tags`                              | 作成。`{"name": "Rust", "slug": "rust", "description": "…"}`（`slug`・`description` は省略可）。`201`                                                 |
+| `PUT /api/v1/tags/{id}`                          | 名前・slug・説明の変更。`name` は必須、`slug` を省略したら今のまま                                                                                    |
+| `DELETE /api/v1/tags/{id}`                       | 削除。`204`                                                                                                                                           |
+| `GET /api/v1/tags/{id}/translations`             | タグの言語ごとの名前と説明（`[i18n]` が有効なとき。[i18n.ja.md](i18n.ja.md) の 4.3）                                                                  |
+| `PUT /api/v1/tags/{id}/translations/{locale}`    | その言語の名前と説明を保存。`{"name": "…", "description": "…"}`                                                                                       |
+| `DELETE /api/v1/tags/{id}/translations/{locale}` | 翻訳を消す（原文の言語の名前に戻る）。`204`                                                                                                           |
+| `GET /api/v1/contents/{type}/{slug_or_id}/tags`  | そのコンテンツのタグ（名前の昇順）                                                                                                                    |
+| `PUT /api/v1/contents/{type}/{slug_or_id}/tags`  | そのコンテンツのタグを置き換える。`{"tag_ids": ["…"]}`（空なら全部外す。重複は 1 つにまとめる。存在しないタグ・`max_per_content` を超える数は `400`） |
+| `GET /api/v1/contents/{type}?tag={slug_or_id}`   | コンテンツ一覧のタグ絞り込み。タグの slug または ID で指定。`[tags].enabled = false` 時は `404`                                                       |
 
 エラーは英語の `error` で返します（[実装規約](../CLAUDE.md#1a-実装規約)）。
 

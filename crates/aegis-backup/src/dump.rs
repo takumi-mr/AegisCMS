@@ -407,6 +407,15 @@ async fn dump_database_section<W: Write + Seek>(
         content_tags.len() as u64,
         &content_tags,
     )?;
+    let tag_translations = db.list_tag_translations(None, None).await?;
+    write_table_json(
+        zip,
+        tables,
+        aegis_db::TAG_TRANSLATION_TABLE,
+        "database/tag_translations.json",
+        tag_translations.len() as u64,
+        &tag_translations,
+    )?;
 
     // 9. Reviews (_aegis_reviews)
     let reviews = db

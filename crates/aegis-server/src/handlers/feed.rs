@@ -260,7 +260,7 @@ pub(crate) async fn build_feed(
         escape_html(&base_url)
     ));
     xml.push_str(&format!("  <title>{}</title>\n", escape_html(title)));
-    let description = &state.config.theme.site_description;
+    let description = &state.site().description;
     if !description.trim().is_empty() {
         xml.push_str(&format!(
             "  <subtitle>{}</subtitle>\n",

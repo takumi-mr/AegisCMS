@@ -7,9 +7,11 @@ import { SiteManager } from './SiteManager';
 const defaultSettings: SiteSettings = {
   title: 'AegisCMS Demo',
   favicon: '/favicon.svg',
+  translations: {},
   defaults: {
     title: 'AegisCMS Default',
     favicon: '/favicon.svg',
+    description: '',
   },
 };
 

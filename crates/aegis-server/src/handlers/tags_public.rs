@@ -21,12 +21,49 @@ use crate::handlers::public::{
 use crate::render;
 use crate::state::AppState;
 
+/// 公開ページのリンクの先頭（サイトの `base_path` に、言語の接頭辞 `/en` を足したもの）
 fn base_path(state: &AppState) -> String {
-    state
-        .config
-        .server
-        .normalized_base_path()
-        .unwrap_or_default()
+    format!(
+        "{}{}",
+        state
+            .config
+            .server
+            .normalized_base_path()
+            .unwrap_or_default(),
+        crate::i18n::prefix()
+    )
+}
+
+/// タグを引くときの鍵。翻訳版にタグは付かないので、原文の `id`（原文なら自分の `id`）
+pub(crate) fn tag_key(record: &ContentRecord) -> String {
+    record
+        .source_id
+        .clone()
+        .unwrap_or_else(|| record.id.clone())
+}
+
+/// 今の言語の名前と説明に差し替える（翻訳が無いタグは原文の言語のまま）
+pub(crate) async fn localize_tags(state: &AppState, tags: &mut [TagRecord]) {
+    let locale = crate::i18n::current();
+    if locale.is_empty() || tags.is_empty() {
+        return;
+    }
+    let ids: Vec<String> = tags.iter().map(|t| t.id.clone()).collect();
+    match state
+        .db
+        .list_tag_translations(Some(&ids), Some(&locale))
+        .await
+    {
+        Ok(translations) => {
+            for tag in tags.iter_mut() {
+                if let Some(tr) = translations.iter().find(|t| t.tag_id == tag.id) {
+                    tag.name = tr.name.clone();
+                    tag.description = tr.description.clone();
+                }
+            }
+        }
+        Err(e) => tracing::warn!("Could not read the tag translations: {}", e),
+    }
 }
 
 /// タグを付けて公開できる種類（タグのページに並ぶ）
@@ -77,6 +114,18 @@ impl TagLookup {
                     content_type,
                     e
                 ),
+            }
+        }
+        // 名前と説明は今の言語のもの（同じタグを何度も訳さないよう、種類の中でまとめて）
+        let mut all: Vec<TagRecord> = by_content.values().flatten().cloned().collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all.dedup_by(|a, b| a.id == b.id);
+        localize_tags(state, &mut all).await;
+        for tags in by_content.values_mut() {
+            for tag in tags.iter_mut() {
+                if let Some(localized) = all.iter().find(|t| t.id == tag.id) {
+                    *tag = localized.clone();
+                }
             }
         }
         Self {
@@ -180,19 +229,28 @@ pub(crate) async fn tags_in_use(state: &AppState) -> Vec<(TagRecord, usize)> {
             return Vec::new();
         }
     };
-    page.tags
+    let mut used: Vec<(TagRecord, usize)> = page
+        .tags
         .into_iter()
         .filter_map(|t| {
             let count = counts.get(&t.tag.id).copied().unwrap_or(0);
             (count > 0).then_some((t.tag, count))
         })
-        .collect()
+        .collect();
+    let mut records: Vec<TagRecord> = used.iter().map(|(t, _)| t.clone()).collect();
+    localize_tags(state, &mut records).await;
+    for ((tag, _), localized) in used.iter_mut().zip(records) {
+        *tag = localized;
+    }
+    used
 }
 
 /// `/tags/{slug}` のタグ。無い・タグを無効にしているときは `None`
 async fn find_tag(state: &AppState, slug: &str) -> Option<TagRecord> {
     state.tags.as_ref()?;
-    state.db.get_tag_by_slug(slug).await.ok().flatten()
+    let mut tag = state.db.get_tag_by_slug(slug).await.ok().flatten()?;
+    localize_tags(state, std::slice::from_mut(&mut tag)).await;
+    Some(tag)
 }
 
 fn summary_of(state: &AppState, base: &str, record: ContentRecord) -> ContentSummary {
@@ -240,7 +298,7 @@ pub async fn render_tag(
     }
 
     let mut cache_tags = CacheTags::new();
-    cache_tags.add_url(&format!("/tags/{}", tag.slug));
+    cache_tags.add_url(&format!("{}/tags/{}", crate::i18n::prefix(), tag.slug));
     cache_tags.add_dependency("site", "global");
     cache_tags.add_dependency("tag", &tag.id);
     cache_tags.add_dependency("tag", &tag.slug);

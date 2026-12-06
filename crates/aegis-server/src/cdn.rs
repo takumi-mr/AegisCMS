@@ -566,6 +566,7 @@ mod tests {
             Json(UpdateSiteSettings {
                 title: Some("New Site Title".to_string()),
                 favicon: None,
+                translations: None,
             }),
         )
         .await

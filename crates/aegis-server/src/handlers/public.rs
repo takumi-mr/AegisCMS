@@ -377,9 +377,17 @@ pub async fn render_category(
     let base_path = format!("{}{}", base_path, crate::i18n::prefix());
 
     let mut tags = crate::cdn::CacheTags::new();
-    tags.add_url(&format!("/category/{}", category.slug));
+    tags.add_url(&format!(
+        "{}/category/{}",
+        crate::i18n::prefix(),
+        category.slug
+    ));
     tags.add_dependency("category", &category.id);
     tags.add_dependency("category", &category.slug);
+    // 原文の更新で、全言語のページを消す
+    if let Some(source_id) = &category.source_id {
+        tags.add_dependency("category", source_id);
+    }
 
     let mut extra_head = render::site_page_context(&state).extra_head;
     extra_head.push_str(&crate::handlers::feed::feed_link_tag(
@@ -428,19 +436,27 @@ pub(crate) async fn find_category(
         (target_type == "category").then(|| (f.name.clone(), target_field.to_string()))
     })?;
 
-    let record = state
-        .db
-        .get_published_content(&category_schema, slug)
+    // 今の言語のカテゴリ（翻訳版）。記事は原文のカテゴリを指すので、絞り込みの値は原文のもの
+    let record = crate::i18n::published(state, &category_schema, slug)
         .await
         .ok()
         .flatten()
         .filter(|r| {
             is_currently_published(&r.status, r.unpublish_at.as_deref(), jiff::Timestamp::now())
         })?;
+    let source = match &record.source_id {
+        Some(source_id) => state
+            .db
+            .get_content(&category_schema, source_id)
+            .await
+            .ok()
+            .flatten()?,
+        None => record.clone(),
+    };
     let value = match target_field.as_str() {
-        "id" => record.id.clone(),
-        "slug" => record.slug.clone(),
-        other => record.custom_fields.get(other)?.as_str()?.to_string(),
+        "id" => source.id,
+        "slug" => source.slug,
+        other => source.custom_fields.get(other)?.as_str()?.to_string(),
     };
     Some((record, (field, value)))
 }
@@ -622,18 +638,28 @@ async fn summarize_records(
             .filter(|(_, r)| &r.content_type == content_type)
             .map(|(i, _)| i)
             .collect();
-        {
+        let resolved = {
             let schemas = state.schemas.read().await;
-            if let Some(schema) = schemas.get(content_type) {
-                let fields: Vec<_> = indexes.iter().map(|&i| &records[i].custom_fields).collect();
-                let resolved =
-                    resolve_relations_for_records(&*state.db, &schemas, schema, &fields).await;
-                for (&i, rel) in indexes.iter().zip(resolved) {
-                    relations[i] = rel;
+            match schemas.get(content_type) {
+                Some(schema) => {
+                    let fields: Vec<_> =
+                        indexes.iter().map(|&i| &records[i].custom_fields).collect();
+                    Some(resolve_relations_for_records(&*state.db, &schemas, schema, &fields).await)
                 }
+                None => None,
+            }
+        };
+        if let Some(mut resolved) = resolved {
+            // 言語の接頭辞の下では、カテゴリなどの名前を今の言語のものに
+            crate::i18n::localize_relations(state, &mut resolved).await;
+            for (&i, rel) in indexes.iter().zip(resolved) {
+                relations[i] = rel;
             }
         }
-        let ids: Vec<String> = indexes.iter().map(|&i| records[i].id.clone()).collect();
+        let ids: Vec<String> = indexes
+            .iter()
+            .map(|&i| crate::handlers::tags_public::tag_key(&records[i]))
+            .collect();
         tag_lookups.insert(
             content_type.clone(),
             TagLookup::load(state, content_type, &ids).await,
@@ -664,6 +690,7 @@ async fn summarize_records(
         tags.add_dependency(&r.content_type, &r.slug);
         crate::cdn::add_relation_tags(tags, &relations);
         let blocks: Vec<BlockNode> = serde_json::from_str(&r.blocks_json).unwrap_or_default();
+        let tag_key = crate::handlers::tags_public::tag_key(&r);
         let mut fields = r.custom_fields;
         fields.remove(aegis_schema::ACCESS_PASSWORD_FIELD);
         if let Some(names) = private_fields.get(&r.content_type) {
@@ -672,7 +699,7 @@ async fn summarize_records(
             }
         }
         if let Some(lookup) = tag_lookups.get(&r.content_type) {
-            lookup.attach(&r.id, &mut fields, tags);
+            lookup.attach(&tag_key, &mut fields, tags);
         }
         // テーマは `{{ item.fields.url }}` でリンクする（`base_path` 込み。URL の決まりはここで 1 か所）
         fields.insert(
@@ -951,10 +978,11 @@ async fn render_content_detail(
     } else {
         comments::page_section(state, content_type, &record.id).await
     };
+    let tag_key = crate::handlers::tags_public::tag_key(&record);
     let mut fields = record.custom_fields;
-    TagLookup::load(state, content_type, std::slice::from_ref(&record.id))
+    TagLookup::load(state, content_type, std::slice::from_ref(&tag_key))
         .await
-        .attach(&record.id, &mut fields, &mut tags);
+        .attach(&tag_key, &mut fields, &mut tags);
 
     let template = if is_article || state.theme.has_template(&format!("{}.html", content_type)) {
         format!("{}.html", if is_article { "article" } else { content_type })
@@ -1080,10 +1108,11 @@ async fn render_fixed_page(
     tags.add_dependency("comments", &record.id);
     crate::cdn::add_field_relation_tags(&mut tags, &schema, &record.custom_fields);
 
+    let tag_key = crate::handlers::tags_public::tag_key(&record);
     let mut fields = record.custom_fields;
-    TagLookup::load(state, "page", std::slice::from_ref(&record.id))
+    TagLookup::load(state, "page", std::slice::from_ref(&tag_key))
         .await
-        .attach(&record.id, &mut fields, &mut tags);
+        .attach(&tag_key, &mut fields, &mut tags);
     let page = render::PageInput {
         template,
         content_type: "page".to_string(),

@@ -622,11 +622,22 @@ export interface SiteSettings {
   /** Set in Admin Studio, or null to use the configuration file's value */
   title: string | null;
   favicon: string | null;
-  /** Values of the configuration file (`[theme].site_title` / `favicon`) */
+  /** Title and description per language (only the languages that have a value) */
+  translations: Record<string, { title?: string; description?: string }>;
+  /** Values of the configuration file (`[theme].site_title` / `favicon` / `site_description`) */
   defaults: {
     title: string;
     favicon: string | null;
+    description: string;
   };
+}
+
+/** The name and description of a tag in one language (`/api/v1/tags/{id}/translations`) */
+export interface TagTranslation {
+  locale: string;
+  name: string;
+  description: string | null;
+  updated_at: string;
 }
 
 /** Order of the previous / next articles */

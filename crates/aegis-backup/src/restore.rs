@@ -577,6 +577,15 @@ async fn restore_database_section<R: Read + Seek>(
         }
         summary.tables_restored += 1;
     }
+    if has_path("database/tag_translations.json") {
+        let translations: Vec<aegis_db::TagTranslation> =
+            read_json_entry(archive, "database/tag_translations.json")?;
+        for translation in &translations {
+            db.upsert_tag_translation(translation).await?;
+            summary.records_restored += 1;
+        }
+        summary.tables_restored += 1;
+    }
 
     *current = "reviews".to_string();
     // 9. Reviews (_aegis_reviews)

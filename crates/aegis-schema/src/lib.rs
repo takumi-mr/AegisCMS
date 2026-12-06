@@ -6,9 +6,10 @@ pub mod query;
 
 pub use codegen::{OpenApiGenerator, TypeScriptGenerator};
 pub use definition::{
-    is_reserved_public_name, is_standard_column, FieldDefinition, FieldType, RelationTarget,
-    SchemaDefinition, ACCESS_FIELD, ACCESS_PASSWORD_FIELD, I18N_COLUMNS, LOCALE_COLUMN,
-    PURCHASE_PRICE_FIELD, SOURCE_ID_COLUMN, SOURCE_REVISION_COLUMN, STANDARD_COLUMNS,
+    content_table_name, is_reserved_public_name, is_standard_column, FieldDefinition, FieldType,
+    RelationTarget, SchemaDefinition, ACCESS_FIELD, ACCESS_PASSWORD_FIELD, I18N_COLUMNS,
+    LOCALE_COLUMN, PURCHASE_PRICE_FIELD, SOURCE_ID_COLUMN, SOURCE_REVISION_COLUMN,
+    STANDARD_COLUMNS,
 };
 pub use loader::SchemaLoader;
 pub use migration::{SchemaMigration, SqlDialect};

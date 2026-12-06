@@ -259,7 +259,14 @@ pub async fn rebuild(state: &AppState) {
                 {
                     for r in crate::i18n::published_translations(state, &schema, locale, None).await
                     {
-                        docs.push(to_document(state, &r, Vec::new()));
+                        // 翻訳版にタグは付かない: 原文のタグ（slug と id なので言語に依らない）
+                        let tags = r
+                            .source_id
+                            .as_ref()
+                            .and_then(|id| tags_by_id.get(id))
+                            .cloned()
+                            .unwrap_or_default();
+                        docs.push(to_document(state, &r, tags));
                     }
                 }
             }
@@ -316,8 +323,10 @@ async fn change_for(
     };
     Some(match live {
         Some(record) => {
-            let tags = if state.tags.is_some() && !record.is_translation() {
-                match state.db.list_content_tags(content_type, id).await {
+            // 翻訳版にタグは付かない: 原文のタグを使う
+            let tag_owner = record.source_id.clone().unwrap_or_else(|| id.to_string());
+            let tags = if state.tags.is_some() {
+                match state.db.list_content_tags(content_type, &tag_owner).await {
                     Ok(tags) => tag_tokens(tags),
                     Err(e) => {
                         tracing::warn!(

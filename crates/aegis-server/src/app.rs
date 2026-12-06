@@ -80,6 +80,14 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
             put(handlers::update_tag).delete(handlers::delete_tag),
         )
         .route(
+            "/api/v1/tags/{id}/translations",
+            get(handlers::list_tag_translations),
+        )
+        .route(
+            "/api/v1/tags/{id}/translations/{locale}",
+            put(handlers::put_tag_translation).delete(handlers::delete_tag_translation),
+        )
+        .route(
             "/api/v1/contents/{content_type}/{slug}/tags",
             get(handlers::get_content_tags).put(handlers::set_content_tag_list),
         )

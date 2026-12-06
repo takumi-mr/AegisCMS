@@ -128,8 +128,8 @@ pub use subscription::{
     subscribe_page,
 };
 pub use tags::{
-    create_tag, delete_tag, get_content_tags, list_tags, set_content_tags as set_content_tag_list,
-    update_tag,
+    create_tag, delete_tag, delete_tag_translation, get_content_tags, list_tag_translations,
+    list_tags, put_tag_translation, set_content_tags as set_content_tag_list, update_tag,
 };
 pub use tags_public::{get_tag_feed, render_tag, render_tags_index};
 pub use theme::{

@@ -76,8 +76,8 @@ pub use subscriptions::{
     SUBSCRIPTION_COLUMNS, SUBSCRIPTION_PAST_DUE, SUBSCRIPTION_TABLE,
 };
 pub use tags::{
-    ContentTagRecord, TagListQuery, TagPage, TagRecord, TagStorage, TagWithUsage,
-    CONTENT_TAG_TABLE, TAG_TABLE,
+    ContentTagRecord, TagListQuery, TagPage, TagRecord, TagStorage, TagTranslation, TagWithUsage,
+    CONTENT_TAG_TABLE, TAG_TABLE, TAG_TRANSLATION_TABLE,
 };
 pub use variants::{ProductVariantRecord, ProductVariantStorage, PRODUCT_VARIANT_TABLE};
 
@@ -446,11 +446,22 @@ fn published_where(
         clause.push_str(&format!(" AND p.category_id = {}", bind(category)));
     }
     if let Some(tag_id) = tag_id {
-        clause.push_str(&format!(
-            " AND p.content_id IN (SELECT t.content_id FROM {} t              WHERE t.content_type = p.content_type AND t.tag_id = {})",
-            tags::CONTENT_TAG_TABLE,
-            bind(tag_id)
-        ));
+        if matches!(locale, LocaleFilter::Source) {
+            clause.push_str(&format!(
+                " AND p.content_id IN (SELECT t.content_id FROM {} t              WHERE t.content_type = p.content_type AND t.tag_id = {})",
+                tags::CONTENT_TAG_TABLE,
+                bind(tag_id)
+            ));
+        } else {
+            // 翻訳版にタグは付かない: 原文のタグを引き継ぐ（原文の行 `i18n_source_id` を通す）
+            let table = aegis_schema::content_table_name(content_type);
+            clause.push_str(&format!(
+                " AND p.content_id IN (SELECT c.id FROM {table} c WHERE COALESCE(c.{src}, c.id) IN                  (SELECT t.content_id FROM {links} t WHERE t.content_type = p.content_type AND t.tag_id = {}))",
+                bind(tag_id),
+                src = aegis_schema::SOURCE_ID_COLUMN,
+                links = tags::CONTENT_TAG_TABLE,
+            ));
+        }
     }
     clause
 }
@@ -1624,8 +1635,15 @@ pub fn build_content_list(
         let ct_ph = placeholder(binds.len());
         binds.push(tag_id.clone());
         let tag_ph = placeholder(binds.len());
+        // 翻訳版にタグは付かない: 翻訳版も含めて見るときは原文のタグを引き継ぐ
+        let id_expr = if matches!(query.locale, LocaleFilter::Source) {
+            "id".to_string()
+        } else {
+            format!("COALESCE({}, id)", aegis_schema::SOURCE_ID_COLUMN)
+        };
         conditions.push(format!(
-            "id IN (SELECT content_id FROM {} WHERE content_type = {} AND tag_id = {})",
+            "{} IN (SELECT content_id FROM {} WHERE content_type = {} AND tag_id = {})",
+            id_expr,
             crate::tags::CONTENT_TAG_TABLE,
             ct_ph,
             tag_ph,
