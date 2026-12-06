@@ -380,6 +380,61 @@ async fn source_changes_mark_translations_outdated_and_shared_values_follow() {
 }
 
 #[tokio::test]
+async fn restoring_a_translation_keeps_the_source_version_its_text_was_checked_against() {
+    let site = site(&["ja", "en"]).await;
+    site.source().await;
+    let (_, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en", "title": "Hello" })),
+        )
+        .await;
+    let id = created["id"].as_str().unwrap().to_string();
+    let path = format!("/api/v1/contents/article/{id}");
+
+    // 原文が進んで、翻訳版を確認し直す（版 2）
+    let (status, body) = site
+        .send(
+            "PUT",
+            "/api/v1/contents/article/hello",
+            Some(json!({
+                "title": "こんにちは", "slug": "hello",
+                "blocks": [{ "name": "core/paragraph", "text": "新しい本文" }],
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = site
+        .send(
+            "PUT",
+            &path,
+            Some(json!({
+                "title": "Hello", "slug": "hello",
+                "blocks": [{ "name": "core/paragraph", "text": "New body" }],
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["outdated"], false);
+
+    // 最新の版を戻しても、確認済みのまま
+    let (status, body) = site
+        .send("POST", &format!("{path}/versions/2/restore"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["outdated"], false, "{body}");
+
+    // 原文が進む前の版を戻すと、その文章は古い原文に対するものなので「訳が古い」と出る
+    let (status, body) = site
+        .send("POST", &format!("{path}/versions/1/restore"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["outdated"], true, "{body}");
+    assert_eq!(body["locale"], "en");
+}
+
+#[tokio::test]
 async fn translations_do_not_leak_into_public_pages_and_follow_the_source_on_delete() {
     let site = site(&["ja", "en"]).await;
     let source = site.source().await;
