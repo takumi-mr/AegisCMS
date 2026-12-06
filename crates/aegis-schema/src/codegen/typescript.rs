@@ -58,6 +58,9 @@ impl TypeScriptGenerator {
         out.push_str("  created_at: string;\n");
         out.push_str("  updated_at: string;\n");
         out.push_str("  comments_open?: boolean;\n");
+        out.push_str("  locale?: string;\n");
+        out.push_str("  source_id?: string | null;\n");
+        out.push_str("  outdated?: boolean;\n");
         out.push_str(
             "  /** The schema's custom fields (a type's own interface has the exact shape) */\n",
         );
@@ -111,6 +114,9 @@ impl TypeScriptGenerator {
             out.push_str("  created_at: string;\n");
             out.push_str("  updated_at: string;\n");
             out.push_str("  comments_open?: boolean;\n");
+            out.push_str("  locale?: string;\n");
+            out.push_str("  source_id?: string | null;\n");
+            out.push_str("  outdated?: boolean;\n");
             out.push_str(&format!("  fields?: {}Fields;\n", pascal));
             out.push_str("  relations?: Record<string, ResolvedRelation>;\n");
             out.push_str("}\n\n");

@@ -186,6 +186,22 @@ async fn translations_need_multilingual_support() {
 }
 
 #[tokio::test]
+async fn the_site_languages_are_listed_for_admin_studio() {
+    let off = site(&[]).await;
+    let (status, info) = off.send("GET", "/api/v1/i18n", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        info,
+        json!({ "enabled": false, "default_locale": "", "locales": [] })
+    );
+    let on = site(&["ja", "en", "fr"]).await;
+    let (_, info) = on.send("GET", "/api/v1/i18n", None).await;
+    assert_eq!(info["enabled"], true);
+    assert_eq!(info["default_locale"], "ja");
+    assert_eq!(info["locales"], json!(["en", "fr"]));
+}
+
+#[tokio::test]
 async fn creates_a_draft_translation_copied_from_the_source() {
     let site = site(&["ja", "en"]).await;
     let source = site.source().await;

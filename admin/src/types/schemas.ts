@@ -39,6 +39,9 @@ export interface BaseContentItem {
   created_at: string;
   updated_at: string;
   comments_open?: boolean;
+  locale?: string;
+  source_id?: string | null;
+  outdated?: boolean;
   /** The schema's custom fields (a type's own interface has the exact shape) */
   fields?: Record<string, any>;
   relations?: Record<string, ResolvedRelation>;
@@ -76,6 +79,9 @@ export interface ArticleContent {
   created_at: string;
   updated_at: string;
   comments_open?: boolean;
+  locale?: string;
+  source_id?: string | null;
+  outdated?: boolean;
   fields?: ArticleFields;
   relations?: Record<string, ResolvedRelation>;
 }
@@ -134,6 +140,9 @@ export interface CategoryContent {
   created_at: string;
   updated_at: string;
   comments_open?: boolean;
+  locale?: string;
+  source_id?: string | null;
+  outdated?: boolean;
   fields?: CategoryFields;
   relations?: Record<string, ResolvedRelation>;
 }
@@ -192,6 +201,9 @@ export interface PageContent {
   created_at: string;
   updated_at: string;
   comments_open?: boolean;
+  locale?: string;
+  source_id?: string | null;
+  outdated?: boolean;
   fields?: PageFields;
   relations?: Record<string, ResolvedRelation>;
 }
@@ -255,6 +267,9 @@ export interface ProductContent {
   created_at: string;
   updated_at: string;
   comments_open?: boolean;
+  locale?: string;
+  source_id?: string | null;
+  outdated?: boolean;
   fields?: ProductFields;
   relations?: Record<string, ResolvedRelation>;
 }

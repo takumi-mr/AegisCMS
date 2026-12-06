@@ -255,6 +255,35 @@ impl OpenApiGenerator {
         );
 
         paths.insert(
+            "/api/v1/i18n".to_string(),
+            json!({
+                "get": {
+                    "tags": ["Contents"],
+                    "summary": "Languages of the site",
+                    "description": "`enabled` is false (and the languages are empty) unless `[i18n].locales` is set",
+                    "responses": {
+                        "200": {
+                            "description": "The default language and the languages to translate into",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["enabled", "default_locale", "locales"],
+                                        "properties": {
+                                            "enabled": { "type": "boolean" },
+                                            "default_locale": { "type": "string" },
+                                            "locales": { "type": "array", "items": { "type": "string" } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
+        );
+
+        paths.insert(
             "/api/v1/contents/{content_type}/{slug}/translations".to_string(),
             json!({
                 "get": {

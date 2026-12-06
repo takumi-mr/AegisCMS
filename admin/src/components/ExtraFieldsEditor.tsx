@@ -12,6 +12,8 @@ interface ExtraFieldsEditorProps {
   /** The value that could not be saved, if any */
   error?: ExtraFieldError | null;
   disabled?: boolean;
+  /** A translation: fields that are not `translatable` are shared and edited on the source */
+  lockShared?: boolean;
   onChange: (name: string, value: ExtraValue) => void;
 }
 
@@ -24,6 +26,7 @@ export const ExtraFieldsEditor: React.FC<ExtraFieldsEditorProps> = ({
   values,
   error,
   disabled,
+  lockShared = false,
   onChange,
 }) => {
   const { t } = useTranslation();
@@ -37,9 +40,11 @@ export const ExtraFieldsEditor: React.FC<ExtraFieldsEditorProps> = ({
         const text = typeof value === 'string' ? value : '';
         const fieldError = error?.field === def.name ? error : null;
         const label = def.required ? `${def.name} *` : def.name;
+        const locked = lockShared && !def.translatable;
         const common = {
           id,
-          disabled,
+          disabled: disabled || locked,
+          title: locked ? t('translations.sharedLocked') : undefined,
           'aria-invalid': fieldError ? true : undefined,
         };
 

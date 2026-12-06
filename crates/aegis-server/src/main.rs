@@ -1102,11 +1102,6 @@ async fn run_server() -> anyhow::Result<()> {
                 }
             };
             config.i18n.check_public_paths(&schemas)?;
-            if config.i18n.enabled() {
-                tracing::warn!(
-                    "[i18n] is only validated in this version: translations cannot be created yet"
-                );
-            }
             // 上書きを当てたあとで検査する（Admin Studio で公開 URL を付けた型も `latest_types` に入れられる）
             handlers::public::validate_latest_types(&config.theme, &schemas)?;
             if db_adapter.list_users().await?.is_empty() {

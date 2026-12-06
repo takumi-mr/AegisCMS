@@ -9,7 +9,7 @@ use axum::{
     response::IntoResponse,
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
@@ -414,4 +414,36 @@ pub async fn list_translations(
             })
             .collect(),
     ))
+}
+
+/// `GET /api/v1/i18n` の応答
+#[derive(Debug, Serialize)]
+pub struct I18nInfoResponse {
+    pub enabled: bool,
+    /// 原文の言語（`enabled` でないときは空）
+    pub default_locale: String,
+    /// 翻訳先の言語（`default_locale` を除く）
+    pub locales: Vec<String>,
+}
+
+/// `GET /api/v1/i18n` — サイトが持つ言語（Admin Studio が翻訳の操作を出すかを決める）
+pub async fn get_i18n_info(
+    State(state): State<Arc<AppState>>,
+    _session: ViewerSession,
+) -> Json<I18nInfoResponse> {
+    let i18n = &state.config.i18n;
+    Json(I18nInfoResponse {
+        enabled: i18n.enabled(),
+        default_locale: if i18n.enabled() {
+            i18n.default_locale.clone()
+        } else {
+            String::new()
+        },
+        locales: i18n
+            .locales
+            .iter()
+            .filter(|l| **l != i18n.default_locale)
+            .cloned()
+            .collect(),
+    })
 }
