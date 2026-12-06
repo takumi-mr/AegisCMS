@@ -835,3 +835,343 @@ async fn product_translations_share_the_source_product_stock_and_orders() {
     let (_, _, page) = site.get("/en/products/mug-en").await;
     assert!(!page.contains("\"stock\":3"), "{page}");
 }
+
+// ---- 自動翻訳（docs/i18n.md の 6） ----
+
+mod auto {
+    use super::*;
+    use crate::i18n::{TranslationPublish, TranslationTrigger};
+    use aegis_core::{
+        PluginCapabilities, PluginManifest, TranslateError, TranslateRequest, TranslateResponse,
+        TranslatedSegment,
+    };
+    use aegis_runtime::AegisPlugin;
+    use async_trait::async_trait;
+
+    /// 先頭に `[<翻訳先>] ` を付けて返す翻訳プラグイン。`drop_marks` なら `**` を落として返す（検査に通らない訳）
+    struct Fake {
+        manifest: PluginManifest,
+        drop_marks: bool,
+    }
+
+    #[async_trait]
+    impl AegisPlugin for Fake {
+        fn manifest(&self) -> &PluginManifest {
+            &self.manifest
+        }
+
+        async fn translate(
+            &self,
+            request: TranslateRequest,
+        ) -> Result<TranslateResponse, TranslateError> {
+            Ok(TranslateResponse {
+                segments: request
+                    .segments
+                    .iter()
+                    .map(|s| {
+                        let text = if self.drop_marks {
+                            s.text.replace("**", "")
+                        } else {
+                            s.text.clone()
+                        };
+                        TranslatedSegment {
+                            id: s.id.clone(),
+                            text: format!("[{}] {}", request.target_locale, text),
+                        }
+                    })
+                    .collect(),
+            })
+        }
+    }
+
+    async fn translating_site(
+        publish: TranslationPublish,
+        trigger: TranslationTrigger,
+        drop_marks: bool,
+    ) -> Site {
+        let site = site_with(&["ja", "en"], |config| {
+            config.i18n.translation.provider = Some("plugin:deepl".to_string());
+            config.i18n.translation.publish = publish;
+            config.i18n.translation.trigger = trigger;
+        })
+        .await;
+        // `site_with` の状態に翻訳プラグインを足して作り直す（スキーマ・設定は同じ）
+        let mut state = Arc::try_unwrap(site.state).ok().expect("one owner");
+        {
+            let mut supervisor = state.supervisor.write().await;
+            supervisor.register(Arc::new(Fake {
+                manifest: PluginManifest {
+                    name: "deepl".to_string(),
+                    version: "1.0.0".to_string(),
+                    entrypoint: "plugin.wasm".to_string(),
+                    capabilities: PluginCapabilities {
+                        hooks: vec!["translate".to_string()],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                drop_marks,
+            }));
+        }
+        let translator =
+            crate::translator::PluginTranslator::checked("deepl", state.supervisor.clone())
+                .await
+                .unwrap();
+        state = state.with_translator(translator);
+        Site {
+            state: Arc::new(state),
+            editor: site.editor,
+        }
+    }
+
+    fn source_body(title: &str, text: &str, status: &str) -> Value {
+        json!({
+            "title": title,
+            "slug": "hello",
+            "status": status,
+            "blocks": [
+                { "name": "core/paragraph", "attributes": {}, "children": [], "text": text },
+                { "name": "core/code", "attributes": {}, "children": [], "text": "let x = 1;" }
+            ],
+            "fields": { "excerpt": "A summary" }
+        })
+    }
+
+    async fn run_jobs(site: &Site) -> usize {
+        super::super::content::auto_translate::run_due_jobs(&site.state)
+            .await
+            .unwrap()
+    }
+
+    async fn translation_of(site: &Site, id: &str) -> Value {
+        let (status, list) = site
+            .send(
+                "GET",
+                &format!("/api/v1/contents/article/{id}/translations"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let Some(first) = list.as_array().and_then(|l| l.first()) else {
+            return Value::Null;
+        };
+        let (_, one) = site
+            .send(
+                "GET",
+                &format!("/api/v1/contents/article/{}", first["id"].as_str().unwrap()),
+                None,
+            )
+            .await;
+        one
+    }
+
+    #[tokio::test]
+    async fn a_requested_translation_is_saved_as_a_draft_with_code_left_alone() {
+        let site =
+            translating_site(TranslationPublish::Draft, TranslationTrigger::Manual, false).await;
+        let (_, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(source_body("Hello", "Some **bold** text", "published")),
+            )
+            .await;
+        let id = source["id"].as_str().unwrap().to_string();
+        // 手動のトリガー: 公開しても仕事は入らない
+        assert_eq!(run_jobs(&site).await, 0);
+
+        let (status, jobs) = site
+            .send(
+                "POST",
+                &format!("/api/v1/contents/article/{id}/translate"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{jobs}");
+        assert_eq!(jobs[0]["locale"], "en");
+        assert_eq!(jobs[0]["status"], "pending");
+        assert_eq!(run_jobs(&site).await, 1);
+
+        let translation = translation_of(&site, &id).await;
+        assert_eq!(translation["status"], "draft", "{translation}");
+        assert_eq!(translation["locale"], "en");
+        assert_eq!(translation["title"], "[en] Hello");
+        assert_eq!(translation["slug"], "hello");
+        assert_eq!(translation["fields"]["excerpt"], "[en] A summary");
+        assert_eq!(translation["blocks"][0]["text"], "[en] Some **bold** text");
+        assert_eq!(translation["blocks"][1]["text"], "let x = 1;");
+        // 終わった仕事は残らない
+        let (_, jobs) = site
+            .send(
+                "GET",
+                &format!("/api/v1/contents/article/{id}/translate"),
+                None,
+            )
+            .await;
+        assert_eq!(jobs, json!([]));
+    }
+
+    #[tokio::test]
+    async fn hand_edited_text_is_never_overwritten_and_stays_flagged() {
+        let site = translating_site(
+            TranslationPublish::Draft,
+            TranslationTrigger::OnPublish,
+            false,
+        )
+        .await;
+        // 公開すると、トリガーで仕事が入る
+        let (_, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(source_body("Hello", "First text", "published")),
+            )
+            .await;
+        let id = source["id"].as_str().unwrap().to_string();
+        assert_eq!(run_jobs(&site).await, 1);
+        let translation = translation_of(&site, &id).await;
+        let translation_id = translation["id"].as_str().unwrap().to_string();
+
+        // 翻訳版の本文を手で直す
+        let (status, _) = site
+            .send(
+                "PUT",
+                &format!("/api/v1/contents/article/{translation_id}"),
+                Some(json!({
+                    "title": translation["title"], "slug": "hello",
+                    "blocks": [
+                        { "name": "core/paragraph", "attributes": {}, "children": [], "text": "手直しした文" },
+                        { "name": "core/code", "attributes": {}, "children": [], "text": "let x = 1;" }
+                    ],
+                    "fields": { "excerpt": translation["fields"]["excerpt"] }
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 原文のタイトルと本文を変えて公開し直す
+        let (status, _) = site
+            .send(
+                "PUT",
+                &format!("/api/v1/contents/article/{id}"),
+                Some(source_body("Hello again", "Second text", "published")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(run_jobs(&site).await, 1);
+
+        let after = translation_of(&site, &id).await;
+        // 手で直した本文はそのまま、手を入れていないタイトルは訳し直す
+        assert_eq!(after["blocks"][0]["text"], "手直しした文", "{after}");
+        assert_eq!(after["title"], "[en] Hello again");
+        // 手で直した文の原文が変わった: 確認が済むまで「原文が新しい」まま
+        assert_eq!(after["outdated"], true, "{after}");
+        assert_ne!(after["status"], "published");
+    }
+
+    #[tokio::test]
+    async fn auto_publish_needs_a_published_source_and_a_clean_result() {
+        // 公開する場合
+        let site = translating_site(
+            TranslationPublish::Auto,
+            TranslationTrigger::OnPublish,
+            false,
+        )
+        .await;
+        let (_, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(source_body("Hello", "Some text", "published")),
+            )
+            .await;
+        let id = source["id"].as_str().unwrap().to_string();
+        assert_eq!(run_jobs(&site).await, 1);
+        let translation = translation_of(&site, &id).await;
+        assert_eq!(translation["status"], "published", "{translation}");
+        let (status, _, page) = site.get("/en/articles/hello").await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert!(page.contains("[en] Some text"), "{page}");
+
+        // 原文が下書きなら、頼んでも下書きのまま
+        let (_, draft) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(json!({
+                    "title": "Draft", "slug": "draft", "status": "draft",
+                    "blocks": [{ "name": "core/paragraph", "attributes": {}, "children": [], "text": "x" }]
+                })),
+            )
+            .await;
+        let draft_id = draft["id"].as_str().unwrap().to_string();
+        let (status, _) = site
+            .send(
+                "POST",
+                &format!("/api/v1/contents/article/{draft_id}/translate"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(run_jobs(&site).await, 1);
+        assert_eq!(translation_of(&site, &draft_id).await["status"], "draft");
+
+        // 訳が検査に通らない（書式の記号が消えた）なら、公開しない
+        let site = translating_site(
+            TranslationPublish::Auto,
+            TranslationTrigger::OnPublish,
+            true,
+        )
+        .await;
+        let (_, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(source_body("Hello", "Some **bold** text", "published")),
+            )
+            .await;
+        let id = source["id"].as_str().unwrap().to_string();
+        assert_eq!(run_jobs(&site).await, 1);
+        assert_eq!(translation_of(&site, &id).await["status"], "draft");
+    }
+
+    #[tokio::test]
+    async fn requests_are_refused_without_a_provider_or_for_unknown_languages() {
+        let site = site(&["ja", "en"]).await;
+        let (_, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(source_body("Hello", "Text", "published")),
+            )
+            .await;
+        let id = source["id"].as_str().unwrap().to_string();
+        let (status, _) = site
+            .send(
+                "POST",
+                &format!("/api/v1/contents/article/{id}/translate"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let site =
+            translating_site(TranslationPublish::Draft, TranslationTrigger::Manual, false).await;
+        let (_, source) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(source_body("Hello", "Text", "published")),
+            )
+            .await;
+        let id = source["id"].as_str().unwrap().to_string();
+        let (status, _) = site
+            .send(
+                "POST",
+                &format!("/api/v1/contents/article/{id}/translate"),
+                Some(json!({ "locales": ["fr"] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}

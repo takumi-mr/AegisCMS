@@ -60,7 +60,8 @@ pub use comments::{
 pub use content::{
     create_content, create_translation, delete_content, delete_variant, get_content,
     get_content_version, get_i18n_info, list_content, list_content_versions, list_schedule,
-    list_translations, list_variants, restore_content_version, update_content, upsert_variant,
+    list_translation_jobs, list_translations, list_variants, request_translation,
+    restore_content_version, update_content, upsert_variant,
 };
 pub use feed::{get_category_feed, get_feed};
 pub use headers::{get_headers_settings, update_headers_settings};

@@ -38,6 +38,8 @@ pub const CLEANUP_TABLES: &[&str] = &[
     "_aegis_analytics",
     "_aegis_audit_logs",
     "_aegis_notification_queue",
+    "_aegis_translation_jobs",
+    "_aegis_translation_state",
     // 互換用の古い別名
     "_aegis_audit",
     "_aegis_user_links",
@@ -56,7 +58,7 @@ _aegis_newsletter_issues, _aegis_newsletter_subscribers, \
 _aegis_contact_messages, _aegis_reviews, _aegis_product_variants, \
 _aegis_orders, _aegis_api_tokens, _aegis_oauth_refresh_tokens, _aegis_subscriptions, _aegis_purchases, _aegis_members, _aegis_user_identities, \
 _aegis_users, _aegis_settings, _aegis_analytics, _aegis_audit_logs, \
-_aegis_notification_queue, _aegis_audit, _aegis_user_links, \
+_aegis_notification_queue, _aegis_translation_jobs, _aegis_translation_state, _aegis_audit, _aegis_user_links, \
 _sqlx_migrations CASCADE;";
 
 pub const MYSQL_CLEANUP_SQL: &str = "\
@@ -70,7 +72,7 @@ _aegis_newsletter_issues, _aegis_newsletter_subscribers, \
 _aegis_contact_messages, _aegis_reviews, _aegis_product_variants, \
 _aegis_orders, _aegis_api_tokens, _aegis_oauth_refresh_tokens, _aegis_subscriptions, _aegis_purchases, _aegis_members, _aegis_user_identities, \
 _aegis_users, _aegis_settings, _aegis_analytics, _aegis_audit_logs, \
-_aegis_notification_queue, _aegis_audit, _aegis_user_links, \
+_aegis_notification_queue, _aegis_translation_jobs, _aegis_translation_state, _aegis_audit, _aegis_user_links, \
 _sqlx_migrations;";
 
 /// 実機の PostgreSQL DB 内の全システムテーブルおよびマイグレーション記録を消去する

@@ -25,7 +25,9 @@ use aegis_db::{
 };
 use aegis_schema::{FieldType, SchemaDefinition};
 
+pub mod auto_translate;
 mod translations;
+pub use auto_translate::{list_translation_jobs, request_translation};
 pub use translations::{create_translation, get_i18n_info, list_translations};
 
 #[derive(Debug, Deserialize)]
@@ -892,6 +894,7 @@ pub async fn create_content(
             .await;
         #[cfg(feature = "search")]
         crate::search::announce_change(&state, &record.content_type, &record.id).await;
+        auto_translate::on_source_published(&state, &record).await;
     }
 
     Ok((
@@ -1117,6 +1120,9 @@ pub async fn update_content(
         .await;
         #[cfg(feature = "search")]
         crate::search::announce_change(&state, &record.content_type, &record.id).await;
+    }
+    if record.status == STATUS_PUBLISHED {
+        auto_translate::on_source_published(&state, &record).await;
     }
 
     // 公開中の URL（公開版の slug）が変わったら、旧 URL からの転送を残す
@@ -1370,6 +1376,10 @@ pub async fn delete_content(
         .await
         .map_err(db_error)?;
     let result = state.db.delete_content(&schema, &current.id).await;
+    if !current.is_translation() {
+        // 翻訳の仕事は要らなくなる（翻訳版の記録は、消した翻訳版の分も次の仕事で上書きされず残るだけ）
+        let _ = state.db.delete_translation_jobs(&current.id).await;
+    }
     let mut details = json!({
         "content_type": content_type,
         "slug": current.slug,

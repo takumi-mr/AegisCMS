@@ -51,6 +51,10 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
             get(handlers::list_translations).post(handlers::create_translation),
         )
         .route(
+            "/api/v1/contents/{content_type}/{slug}/translate",
+            get(handlers::list_translation_jobs).post(handlers::request_translation),
+        )
+        .route(
             "/api/v1/contents/{content_type}/{slug}/versions",
             get(handlers::list_content_versions),
         )

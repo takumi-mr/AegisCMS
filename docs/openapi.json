@@ -997,6 +997,135 @@
         ]
       }
     },
+    "/api/v1/contents/{content_type}/{slug}/translate": {
+      "get": {
+        "description": "Finished jobs are not kept: the result is the translation itself",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The slug or the id of the source item",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "properties": {
+                      "attempts": {
+                        "type": "integer"
+                      },
+                      "last_error": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "pending",
+                          "failed"
+                        ],
+                        "type": "string"
+                      },
+                      "updated_at": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Jobs ordered by locale"
+          },
+          "404": {
+            "description": "Schema or content not found"
+          }
+        },
+        "summary": "List the pending and failed automatic translations of a source item",
+        "tags": [
+          "Contents"
+        ]
+      },
+      "post": {
+        "description": "Queues a job per language and answers at once; a worker translates with the `[i18n.translation].provider` plugin and saves the translation (a draft, or published with `publish = \"auto\"` when it is safe). Asking again restarts a waiting or failed job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "content_type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The slug or the id of the source item",
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "locales": {
+                    "description": "Languages to translate into. Omitted: every language but the default",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "description": "Queued. The jobs of the item"
+          },
+          "400": {
+            "description": "An unknown language, or the item is itself a translation"
+          },
+          "404": {
+            "description": "Schema or content not found"
+          },
+          "409": {
+            "description": "Automatic translation is not configured"
+          }
+        },
+        "summary": "Ask for the automatic translation of a source item",
+        "tags": [
+          "Contents"
+        ]
+      }
+    },
     "/api/v1/contents/{content_type}/{slug}/translations": {
       "get": {
         "description": "Empty unless `[i18n].locales` is set",

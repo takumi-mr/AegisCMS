@@ -10,8 +10,6 @@ use aegis_core::{
 use aegis_runtime::PluginSupervisor;
 use tokio::sync::RwLock;
 
-use crate::i18n::TranslationConfig;
-
 const HOOK: &str = "translate";
 
 /// `translate` フックを持つプラグイン 1 つ
@@ -42,15 +40,7 @@ impl PluginTranslator {
         })
     }
 
-    // 自動翻訳のジョブ（docs/i18n.md の 6.4）が使う
-    #[allow(dead_code)]
-    pub fn name(&self) -> &str {
-        &self.plugin
-    }
-
     /// プラグインが `source` から `target` へ訳せるか（マニフェストの `capabilities.translate`）
-    // 自動翻訳のジョブ（docs/i18n.md の 6.4）が使う
-    #[allow(dead_code)]
     pub async fn supports(&self, source: &str, target: &str) -> bool {
         let loaded = self.supervisor.read().await;
         loaded.plugin(&self.plugin).is_some_and(|plugin| {
@@ -65,8 +55,6 @@ impl PluginTranslator {
 
     /// 文字列を訳す。対応外の言語の組は、プラグインを呼ばずに再試行しない失敗にする。
     /// 返ってきた文字列は `check_response` で、渡した `id` と過不足なく対応することを確かめる
-    // 自動翻訳のジョブ（docs/i18n.md の 6.4）が使う
-    #[allow(dead_code)]
     pub async fn translate(
         &self,
         request: TranslateRequest,
@@ -135,17 +123,6 @@ pub fn check_response(
         .filter_map(|s| by_id.remove(&s.id))
         .collect();
     Ok(TranslateResponse { segments })
-}
-
-/// `[i18n.translation].provider` のプラグインが読み込まれ、フックを宣言しているか（起動時の検査）
-pub async fn validate_provider(
-    config: &TranslationConfig,
-    supervisor: &Arc<RwLock<PluginSupervisor>>,
-) -> Result<()> {
-    if let Some(plugin) = config.plugin() {
-        PluginTranslator::checked(plugin, supervisor.clone()).await?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
