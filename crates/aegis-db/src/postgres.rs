@@ -206,6 +206,11 @@ super::notifications::impl_notification_queue_storage!(
     |i| format!("${}", i),
     "Postgres"
 );
+super::translation_jobs::impl_translation_job_storage!(
+    PostgresAdapter,
+    |i| format!("${}", i),
+    "Postgres"
+);
 super::forum::impl_forum_storage!(PostgresAdapter, |i| format!("${}", i), "Postgres");
 super::members::impl_member_storage!(PostgresAdapter, |i| format!("${}", i), "Postgres");
 super::purchases::impl_purchase_storage!(PostgresAdapter, |i| format!("${}", i), "Postgres");

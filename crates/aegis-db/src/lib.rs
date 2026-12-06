@@ -22,6 +22,7 @@ pub mod sqlx_compat;
 pub mod subscriptions;
 pub mod tags;
 pub mod test_support;
+pub mod translation_jobs;
 pub mod variants;
 
 use aegis_core::time::TimestampExt;
@@ -78,6 +79,10 @@ pub use subscriptions::{
 pub use tags::{
     ContentTagRecord, TagListQuery, TagPage, TagRecord, TagStorage, TagTranslation, TagWithUsage,
     CONTENT_TAG_TABLE, TAG_TABLE, TAG_TRANSLATION_TABLE,
+};
+pub use translation_jobs::{
+    TranslationJob, TranslationJobRelease, TranslationJobStorage, JOB_FAILED, JOB_PENDING,
+    TRANSLATION_JOB_TABLE, TRANSLATION_STATE_TABLE,
 };
 pub use variants::{ProductVariantRecord, ProductVariantStorage, PRODUCT_VARIANT_TABLE};
 
@@ -659,6 +664,7 @@ pub trait DatabaseAdapter:
     + CommentStorage
     + TagStorage
     + NotificationQueueStorage
+    + TranslationJobStorage
     + ForumStorage
     + MemberStorage
     + PurchaseStorage

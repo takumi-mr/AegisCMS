@@ -239,6 +239,11 @@ super::orders::impl_order_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite
 super::variants::impl_product_variant_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
 super::comments::impl_comment_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
 super::tags::impl_tag_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
+super::translation_jobs::impl_translation_job_storage!(
+    SqliteAdapter,
+    |i| format!("?{}", i),
+    "SQLite"
+);
 super::contact::impl_contact_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
 super::newsletter::impl_newsletter_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
 super::analytics::impl_analytics_storage!(
@@ -1526,7 +1531,8 @@ fields:
                 (7, true),
                 (8, true),
                 (9, true),
-                (10, true)
+                (10, true),
+                (11, true)
             ]
         );
         adapter.set_setting("site.title", "kept").await.unwrap();
@@ -1544,7 +1550,8 @@ fields:
                 (7, true),
                 (8, true),
                 (9, true),
-                (10, true)
+                (10, true),
+                (11, true)
             ]
         );
         assert_eq!(
@@ -1584,7 +1591,8 @@ fields:
                 (7, true),
                 (8, true),
                 (9, true),
-                (10, true)
+                (10, true),
+                (11, true)
             ]
         );
         assert_eq!(
