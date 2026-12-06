@@ -332,6 +332,13 @@
     "dark": "ダーク"
   },
   "contentList": {
+    "language": {
+      "missing": "未翻訳",
+      "draft": "下書き",
+      "published": "公開中",
+      "outdated": "原文が更新されました",
+      "other": "作業中"
+    },
     "title": "{{type}}（{{count}}）",
     "newTitle": "新しいコンテンツを作成",
     "new": "新規",

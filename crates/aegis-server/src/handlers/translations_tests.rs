@@ -54,10 +54,16 @@ fields:
 ",
     )
     .unwrap();
+    let page = aegis_schema::SchemaLoader::load_from_str(
+        "content_type: page
+label: Pages
+",
+    )
+    .unwrap();
     let state = crate::test_support::test_app_state(
         config,
         PluginSupervisor::new(),
-        vec![article, category],
+        vec![article, category, page],
     )
     .await;
     let state = if state.config.tags.enabled {
@@ -377,6 +383,148 @@ async fn source_changes_mark_translations_outdated_and_shared_values_follow() {
     assert_eq!(body["locale"], "en");
     assert_eq!(body["outdated"], false);
     assert_eq!(body["fields"]["custom_meta"], json!({ "color": "blue" }));
+}
+
+#[tokio::test]
+async fn the_list_shows_the_state_of_each_translation() {
+    let site = site(&["ja", "en", "fr"]).await;
+    site.source().await;
+    let (_, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en", "title": "Hello" })),
+        )
+        .await;
+    let id = created["id"].as_str().unwrap().to_string();
+    let states = |list: &Value| list["contents"][0]["translations"].clone();
+
+    let (status, list) = site
+        .send("GET", "/api/v1/contents/article?view=summary", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["contents"].as_array().unwrap().len(), 1);
+    // 翻訳の無い言語（fr）は含まない
+    assert_eq!(
+        states(&list),
+        json!([{ "locale": "en", "status": "draft", "outdated": false }])
+    );
+
+    // 原文が進むと、訳が古い
+    let (status, body) = site
+        .send(
+            "PUT",
+            "/api/v1/contents/article/hello",
+            Some(json!({
+                "title": "こんにちは", "slug": "hello",
+                "blocks": [{ "name": "core/paragraph", "text": "新しい本文" }],
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = site
+        .send("GET", "/api/v1/contents/article?view=summary", None)
+        .await;
+    assert_eq!(states(&list)[0]["outdated"], true, "{list}");
+
+    // 翻訳版の行には付かない
+    let (_, all) = site
+        .send(
+            "GET",
+            "/api/v1/contents/article?view=summary&locale=*",
+            None,
+        )
+        .await;
+    let translation = all["contents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id.as_str())
+        .unwrap();
+    assert!(translation.get("translations").is_none(), "{translation}");
+}
+
+#[tokio::test]
+async fn a_page_slug_cannot_be_a_language_prefix() {
+    let site = site(&["ja", "en"]).await;
+    for slug in ["en", "ja"] {
+        let (status, body) = site
+            .send(
+                "POST",
+                "/api/v1/contents/page",
+                Some(json!({ "title": "P", "slug": slug })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("language prefix"));
+    }
+    let (status, body) = site
+        .send(
+            "POST",
+            "/api/v1/contents/page",
+            Some(json!({ "title": "About", "slug": "about" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // 名前を言語の接頭辞にする更新も断る
+    let (status, _) = site
+        .send(
+            "PUT",
+            "/api/v1/contents/page/about",
+            Some(json!({ "title": "About", "slug": "en" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 言語を足す前からあるページは、起動の検査が見つける
+    let schemas = site.state.schemas.read().await.clone();
+    let mut later = site.state.config.i18n.clone();
+    assert!(later
+        .check_page_slugs(&*site.state.db, &schemas)
+        .await
+        .is_ok());
+    later.locales.push("about".to_string());
+    let err = later
+        .check_page_slugs(&*site.state.db, &schemas)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("'about'"), "{err}");
+}
+
+#[tokio::test]
+async fn changing_the_default_locale_is_refused_once_translations_exist() {
+    let site = site(&["ja", "en"]).await;
+    let schemas = site.state.schemas.read().await.clone();
+    let config = site.state.config.i18n.clone();
+    let db = &*site.state.db;
+    // 翻訳版が無いうちは変えてよい（記録を直す）
+    assert!(config.check_default_locale(db, &schemas).await.is_ok());
+    let mut en_first = config.clone();
+    en_first.default_locale = "en".to_string();
+    assert!(en_first.check_default_locale(db, &schemas).await.is_ok());
+    assert!(config.check_default_locale(db, &schemas).await.is_ok());
+
+    site.source().await;
+    site.send(
+        "POST",
+        "/api/v1/contents/article/hello/translations",
+        Some(json!({ "locale": "en", "title": "Hello" })),
+    )
+    .await;
+    assert!(config.check_default_locale(db, &schemas).await.is_ok());
+    // 翻訳版のある言語（en）を原文の言語にすると、止める
+    let err = en_first
+        .check_default_locale(db, &schemas)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("default_locale"), "{err}");
+    // 翻訳版の無い言語へ変えても、記録と違うので止める
+    let mut fr_first = config.clone();
+    fr_first.locales.push("fr".to_string());
+    fr_first.default_locale = "fr".to_string();
+    assert!(fr_first.check_default_locale(db, &schemas).await.is_err());
+    // 元に戻せば通る
+    assert!(config.check_default_locale(db, &schemas).await.is_ok());
 }
 
 #[tokio::test]

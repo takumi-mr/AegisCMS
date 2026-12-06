@@ -405,9 +405,74 @@ pub async fn list_translations(
                 updated_at: r.updated_at,
                 fields: super::mask_secret_fields(r.custom_fields),
                 relations: Default::default(),
+                translations: Vec::new(),
             })
             .collect(),
     ))
+}
+
+/// 一覧の 1 行にある、言語ごとの翻訳版の状態
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslationState {
+    pub locale: String,
+    pub status: String,
+    /// 訳したあとに原文が更新された
+    pub outdated: bool,
+}
+
+/// 一覧の原文の行ごとの翻訳版の状態（キーは原文の `id`）。多言語が無効なとき、翻訳版の行のとき、
+/// 翻訳の無い行は含まない。1 行につき 2 回引くので、管理画面の一覧（`view=summary`）だけで使う
+pub(super) async fn translation_states(
+    state: &AppState,
+    records: &[ContentRecord],
+) -> std::collections::HashMap<String, Vec<TranslationState>> {
+    let mut out = std::collections::HashMap::new();
+    if !state.config.i18n.enabled() {
+        return out;
+    }
+    let schemas = state.schemas.read().await;
+    for source in records.iter().filter(|r| !r.is_translation()) {
+        let Some(schema) = schemas.get(&source.content_type) else {
+            continue;
+        };
+        let Ok(page) = state
+            .db
+            .list_contents_page(
+                schema,
+                &ContentListQuery {
+                    locale: LocaleFilter::Translations,
+                    source_id: Some(source.id.clone()),
+                    ..Default::default()
+                },
+            )
+            .await
+        else {
+            continue;
+        };
+        if page.records.is_empty() {
+            continue;
+        }
+        let latest = match state
+            .db
+            .list_content_versions(&source.content_type, &source.id)
+            .await
+        {
+            Ok(versions) => versions.iter().map(|v| v.revision).max().unwrap_or(0),
+            Err(_) => continue,
+        };
+        let mut states: Vec<TranslationState> = page
+            .records
+            .into_iter()
+            .map(|t| TranslationState {
+                outdated: t.source_revision != Some(latest),
+                locale: t.locale,
+                status: t.status,
+            })
+            .collect();
+        states.sort_by(|a, b| a.locale.cmp(&b.locale));
+        out.insert(source.id.clone(), states);
+    }
+    out
 }
 
 /// `GET /api/v1/i18n` の応答

@@ -1393,6 +1393,7 @@ export const App: React.FC = () => {
                   onSelect={handleSelectSummary}
                   onNew={handleNew}
                   canCreate={canWrite(session) && session?.role !== 'reviewer'}
+                  locales={i18nInfo?.locales}
                   contentType={contentType}
                   onContentTypeChange={handleContentTypeChange}
                   pendingCount={canReview(session) ? pendingCount : 0}

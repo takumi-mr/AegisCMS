@@ -69,6 +69,8 @@ export type ContentItem = BaseContentItem;
  */
 export type ContentSummary = Omit<ContentItem, 'blocks' | 'rendered_html' | 'comments_open'> & {
   excerpt?: string;
+  /** A source item of a multilingual site: the state of each translation (a language without one is left out) */
+  translations?: { locale: string; status: string; outdated: boolean }[];
 };
 /** A managed tag (`/api/v1/tags`); `usage` (the number of contents it is on) is in lists only */
 export interface Tag {

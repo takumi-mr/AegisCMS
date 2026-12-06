@@ -370,6 +370,11 @@ mod tests {
         assert_eq!(full_resp_keys, base_item_keys);
 
         let summary_resp = ContentSummaryResponse {
+            translations: vec![crate::handlers::content::TranslationState {
+                locale: "en".to_string(),
+                status: "draft".to_string(),
+                outdated: false,
+            }],
             id: "id-1".to_string(),
             content_type: "article".to_string(),
             title: "T".to_string(),

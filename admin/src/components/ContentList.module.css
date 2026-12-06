@@ -243,6 +243,34 @@
   border-radius: 50%;
 }
 
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.language {
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.65rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.language_missing {
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+.language_published {
+  color: var(--text-teal);
+}
+
+.language_outdated {
+  color: var(--text-amber);
+}
+
 .layoutBadge {
   display: inline-flex;
   align-items: center;
