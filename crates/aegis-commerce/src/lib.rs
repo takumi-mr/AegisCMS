@@ -413,6 +413,20 @@ impl CommerceService {
                 .ok_or_else(|| {
                     CommerceError::NotFound(format!("Product '{}' is not available", prod_key))
                 })?;
+            // 翻訳版の `id` で指されても、在庫・価格・バリエーションは原文の商品のもの
+            let product = match product.source_id.clone() {
+                Some(source_id) => self
+                    .deps
+                    .db
+                    .get_content(&schema, &source_id)
+                    .await
+                    .map_err(|e| CommerceError::Internal(e.to_string()))?
+                    .filter(|p| p.status == "published")
+                    .ok_or_else(|| {
+                        CommerceError::NotFound(format!("Product '{}' is not available", prod_key))
+                    })?,
+                None => product,
+            };
 
             let (variant, unit_price, sku, title) = if let Some(ref vk) = var_key {
                 let v = self

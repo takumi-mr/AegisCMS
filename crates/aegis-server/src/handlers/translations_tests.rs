@@ -728,3 +728,110 @@ async fn categories_tags_and_the_site_name_follow_the_language() {
         "{tag_page}"
     );
 }
+
+/// 商品: 翻訳版の商品ページ・カート・注文は、原文の商品（ID・在庫）にそろう
+#[tokio::test]
+async fn product_translations_share_the_source_product_stock_and_orders() {
+    let mut config = AegisConfig::default();
+    config.i18n.default_locale = "ja".to_string();
+    config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+    config.commerce.enabled = true;
+    let product: aegis_schema::SchemaDefinition = serde_json::from_value(json!({
+        "content_type": "product",
+        "label": "Products",
+        "fields": [
+            { "name": "price", "type": "integer", "required": true },
+            { "name": "stock", "type": "integer", "nullable": true }
+        ]
+    }))
+    .unwrap();
+    let state =
+        crate::test_support::test_app_state(config, PluginSupervisor::new(), vec![product]).await;
+    let deps = state.commerce_deps();
+    let commerce =
+        aegis_commerce::CommerceService::new(state.config.commerce.clone(), deps).unwrap();
+    let state = Arc::new(state.with_commerce(commerce));
+    let admin = state
+        .sessions
+        .create_session("admin1", "admin", Default::default(), None)
+        .await
+        .unwrap()
+        .id;
+    let site = Site {
+        state,
+        editor: admin,
+    };
+
+    let (status, source) = site
+        .send(
+            "POST",
+            "/api/v1/contents/product",
+            Some(
+                json!({ "title": "マグ", "slug": "mug", "status": "published",
+                "fields": { "price": 1200, "stock": 3 } }),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{source}");
+    let source_id = source["id"].as_str().unwrap().to_string();
+    let (status, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/product/mug/translations",
+            Some(json!({ "locale": "en", "title": "Mug", "slug": "mug-en" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["fields"]["price"], 1200, "price is shared");
+    let translation_id = created["id"].as_str().unwrap().to_string();
+    let (status, _) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/contents/product/{translation_id}"),
+            Some(json!({ "title": "Mug", "slug": "mug-en", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 翻訳版の商品ページ: 翻訳版の名前で、カートに入れる ID は原文のもの
+    let (status, _, page) = site.get("/en/products/mug-en").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("Mug"), "{page}");
+    assert!(
+        page.contains(&source_id) && !page.contains(&translation_id),
+        "{page}"
+    );
+    assert_eq!(site.page("/products/mug-en").await, StatusCode::NOT_FOUND);
+    let (_, _, list) = site.get("/en/products").await;
+    assert!(list.contains("/en/products/mug-en"), "{list}");
+
+    // 翻訳版の ID で注文しても、原文の商品として注文され、在庫は原文の行から減る
+    let (status, order) = site
+        .send(
+            "POST",
+            "/api/v1/shop/checkout",
+            Some(json!({
+                "items": [{ "product": translation_id, "quantity": 2 }],
+                "email": "buyer@example.com",
+                "name": "Buyer",
+                "shipping_address": { "postal_code": "100-0001", "region": "Tokyo", "city": "Chiyoda", "line1": "1-1" }
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    assert_eq!(
+        order["order"]["lines"][0]["product_id"], source_id,
+        "{order}"
+    );
+    let (_, current) = site
+        .send(
+            "GET",
+            &format!("/api/v1/contents/product/{source_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(current["fields"]["stock"], 1);
+    // 翻訳版のページに出る在庫は、原文の今の値
+    let (_, _, page) = site.get("/en/products/mug-en").await;
+    assert!(!page.contains("\"stock\":3"), "{page}");
+}

@@ -897,6 +897,7 @@ async fn render_content_detail(
     };
 
     // 閲覧の制限（会員レベル）。見せない閲覧者には、本文を描画せず案内を出す
+    let entitlement = access::entitlement(state, &record).await;
     let gate = access::gate(
         state,
         headers,
@@ -904,8 +905,8 @@ async fn render_content_detail(
         &public_content_path(state, content_type, &record.slug),
         access::ContentRef {
             content_type: &record.content_type,
-            id: &record.id,
-            slug: &record.slug,
+            id: &entitlement.0,
+            slug: &entitlement.1,
         },
     )
     .await;
@@ -1051,6 +1052,7 @@ async fn render_fixed_page(
             is_currently_published(&r.status, r.unpublish_at.as_deref(), jiff::Timestamp::now())
         })?;
 
+    let entitlement = access::entitlement(state, &record).await;
     let gate = access::gate(
         state,
         headers,
@@ -1058,8 +1060,8 @@ async fn render_fixed_page(
         path,
         access::ContentRef {
             content_type: &record.content_type,
-            id: &record.id,
-            slug: &record.slug,
+            id: &entitlement.0,
+            slug: &entitlement.1,
         },
     )
     .await;
@@ -1161,6 +1163,7 @@ pub async fn render_page_or_slug(
     if let Some(schema) = article_schema {
         if let Ok(Some(record)) = crate::i18n::published(&state, &schema, &slug).await {
             if is_currently_published(&record.status, record.unpublish_at.as_deref(), now) {
+                let entitlement = access::entitlement(&state, &record).await;
                 let gate = access::gate(
                     &state,
                     &headers,
@@ -1168,8 +1171,8 @@ pub async fn render_page_or_slug(
                     &format!("/{}", record.slug),
                     access::ContentRef {
                         content_type: &record.content_type,
-                        id: &record.id,
-                        slug: &record.slug,
+                        id: &entitlement.0,
+                        slug: &entitlement.1,
                     },
                 )
                 .await;

@@ -62,6 +62,23 @@ fn default_limit() -> u64 {
     50
 }
 
+/// レビューは原文の商品に集める。翻訳版の `id` で指されたら、原文の `id` にそろえる（それ以外はそのまま）
+async fn source_product_id(state: &AppState, product_id: String) -> String {
+    let schema = state
+        .schemas
+        .read()
+        .await
+        .get(&state.config.commerce.product_type)
+        .cloned();
+    let Some(schema) = schema else {
+        return product_id;
+    };
+    match state.db.get_content(&schema, &product_id).await {
+        Ok(Some(record)) => record.source_id.unwrap_or(record.id),
+        _ => product_id,
+    }
+}
+
 /// `GET /api/v1/products/{product_id}/reviews` — 公開: 承認済みレビュー一覧と集計
 pub async fn list_product_reviews(
     State(state): State<Arc<AppState>>,
@@ -69,6 +86,7 @@ pub async fn list_product_reviews(
     Query(query): Query<PublicReviewListQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let service = reviews(&state)?;
+    let product_id = source_product_id(&state, product_id).await;
     let (mut items, stats) = service
         .list_public_reviews(&product_id, Some(query.limit), query.offset)
         .await
@@ -104,6 +122,7 @@ pub async fn submit_product_review(
     Json(submission): Json<ReviewSubmission>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let service = reviews(&state)?;
+    let product_id = source_product_id(&state, product_id).await;
     let user_agent = headers
         .get("user-agent")
         .and_then(|h| h.to_str().ok())
