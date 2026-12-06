@@ -271,6 +271,9 @@ async fn test_search_page_keyword_tracking() {
         unpublish_at: None,
         blocks_json: json!([{ "name": "core/paragraph", "text": "Rust guide" }]).to_string(),
         custom_fields: Default::default(),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     };
     site.state
         .db

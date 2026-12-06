@@ -544,7 +544,7 @@ macro_rules! impl_tag_storage {
             ) -> aegis_core::Result<Vec<(String, u64)>> {
                 let ph = $ph;
                 let sql = format!(
-                    "SELECT l2.content_id AS content_id, COUNT(*) AS shared                      FROM {links} l1                      JOIN {links} l2 ON l2.tag_id = l1.tag_id AND l2.content_type = l1.content_type                      JOIN _aegis_content_publications p ON p.content_type = l2.content_type                      AND p.content_id = l2.content_id AND p.status = 'published'                      WHERE l1.content_type = {t} AND l1.content_id = {i} AND l2.content_id <> l1.content_id                      GROUP BY l2.content_id ORDER BY shared DESC, l2.content_id ASC LIMIT {limit};",
+                    "SELECT l2.content_id AS content_id, COUNT(*) AS shared                      FROM {links} l1                      JOIN {links} l2 ON l2.tag_id = l1.tag_id AND l2.content_type = l1.content_type                      JOIN _aegis_content_publications p ON p.content_type = l2.content_type                      AND p.content_id = l2.content_id AND p.status = 'published' AND p.i18n_locale = ''                      WHERE l1.content_type = {t} AND l1.content_id = {i} AND l2.content_id <> l1.content_id                      GROUP BY l2.content_id ORDER BY shared DESC, l2.content_id ASC LIMIT {limit};",
                     links = $crate::tags::CONTENT_TAG_TABLE,
                     t = ph(1),
                     i = ph(2),

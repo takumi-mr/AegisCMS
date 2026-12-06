@@ -405,6 +405,9 @@ mod tests {
             created_at: String::new(),
             updated_at: String::new(),
             custom_fields: Default::default(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         }
     }
 

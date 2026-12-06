@@ -1,0 +1,314 @@
+//! 翻訳版のコンテンツ API（docs/i18n.md 3 と 8）の結合テスト（実際のルーターを通す）
+
+use std::sync::Arc;
+
+use aegis_runtime::PluginSupervisor;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use crate::config::AegisConfig;
+use crate::state::AppState;
+
+struct Site {
+    state: Arc<AppState>,
+    editor: String,
+}
+
+async fn site(locales: &[&str]) -> Site {
+    let mut config = AegisConfig::default();
+    config.i18n.default_locale = "ja".to_string();
+    config.i18n.locales = locales.iter().map(|l| l.to_string()).collect();
+    // 同梱の記事と同じ形: `excerpt` は訳す値、`custom_meta` は共通の値
+    let article = aegis_schema::SchemaLoader::load_from_str(
+        "content_type: article
+label: Articles
+fields:
+  - name: excerpt
+    type: string
+    translatable: true
+  - name: custom_meta
+    type: jsonb
+    nullable: true
+",
+    )
+    .unwrap();
+    let state = Arc::new(
+        crate::test_support::test_app_state(config, PluginSupervisor::new(), vec![article]).await,
+    );
+    let editor = state
+        .sessions
+        .create_session("editor1", "editor", Default::default(), None)
+        .await
+        .unwrap()
+        .id;
+    Site { state, editor }
+}
+
+impl Site {
+    async fn send(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.editor));
+        if body.is_some() {
+            request = request.header("content-type", "application/json");
+        }
+        let response = crate::app::router(&self.state.config, self.state.clone())
+            .oneshot(
+                request
+                    .body(Body::from(body.map(|b| b.to_string()).unwrap_or_default()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&bytes).to_string();
+        (
+            status,
+            serde_json::from_str(&text).unwrap_or(Value::String(text)),
+        )
+    }
+
+    async fn page(&self, path: &str) -> StatusCode {
+        let response = crate::app::router(&self.state.config, self.state.clone())
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        response.status()
+    }
+
+    /// 公開した原文の記事（`custom_meta` は共通の値、`excerpt` は訳す値）
+    async fn source(&self) -> Value {
+        let (status, body) = self
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(json!({
+                    "title": "こんにちは",
+                    "slug": "hello",
+                    "status": "published",
+                    "blocks": [{ "name": "core/paragraph", "text": "本文" }],
+                    "fields": { "excerpt": "要約", "custom_meta": { "color": "red" } },
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body
+    }
+}
+
+#[tokio::test]
+async fn translations_need_multilingual_support() {
+    let site = site(&[]).await;
+    site.source().await;
+    let (status, body) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, list) = site
+        .send("GET", "/api/v1/contents/article/hello/translations", None)
+        .await;
+    assert_eq!((status, list), (StatusCode::OK, json!([])));
+    // 多言語対応が無いと、応答に言語は出ない
+    let (_, item) = site
+        .send("GET", "/api/v1/contents/article/hello", None)
+        .await;
+    assert!(item.get("locale").is_none(), "{item}");
+}
+
+#[tokio::test]
+async fn creates_a_draft_translation_copied_from_the_source() {
+    let site = site(&["ja", "en"]).await;
+    let source = site.source().await;
+    assert_eq!(source["locale"], "ja");
+
+    let (status, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en", "title": "Hello", "fields": { "excerpt": "Summary" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["locale"], "en");
+    assert_eq!(created["source_id"], source["id"]);
+    assert_eq!(created["status"], "draft");
+    assert_eq!(created["title"], "Hello");
+    // slug と本文は原文のまま、共通の値は原文と同じ
+    assert_eq!(created["slug"], "hello");
+    assert_eq!(created["blocks"][0]["text"], "本文");
+    assert_eq!(created["fields"]["excerpt"], "Summary");
+    assert_eq!(created["fields"]["custom_meta"], json!({ "color": "red" }));
+    assert_eq!(created["outdated"], false);
+
+    // 同じ言語は 2 つ作れない。原文の言語・知らない言語・訳せない値も断る
+    for (body, expected) in [
+        (json!({ "locale": "en" }), StatusCode::CONFLICT),
+        (json!({ "locale": "ja" }), StatusCode::BAD_REQUEST),
+        (json!({ "locale": "fr" }), StatusCode::BAD_REQUEST),
+    ] {
+        let (status, reply) = site
+            .send(
+                "POST",
+                "/api/v1/contents/article/hello/translations",
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, expected, "{reply}");
+    }
+    let (status, _) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "ja", "fields": { "custom_meta": {} } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let id = created["id"].as_str().unwrap();
+    let (status, _) = site
+        .send(
+            "POST",
+            &format!("/api/v1/contents/article/{id}/translations"),
+            Some(json!({ "locale": "en" })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "translation of a translation"
+    );
+
+    // 一覧: 既定は原文だけ。`locale` で翻訳版、`*` で全部
+    let (_, list) = site.send("GET", "/api/v1/contents/article", None).await;
+    let items = |value: &Value| -> Vec<String> {
+        value["contents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["locale"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(items(&list), ["ja"]);
+    let (_, list) = site
+        .send("GET", "/api/v1/contents/article?locale=en", None)
+        .await;
+    assert_eq!(items(&list), ["en"]);
+    let (_, list) = site
+        .send("GET", "/api/v1/contents/article?locale=*", None)
+        .await;
+    assert_eq!(items(&list).len(), 2);
+    let (status, _) = site
+        .send("GET", "/api/v1/contents/article?locale=fr", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 取得: slug は言語を付けると翻訳版、付けなければ原文。一覧の API もある
+    let (_, item) = site
+        .send("GET", "/api/v1/contents/article/hello", None)
+        .await;
+    assert_eq!(item["locale"], "ja");
+    let (_, item) = site
+        .send("GET", "/api/v1/contents/article/hello?locale=en", None)
+        .await;
+    assert_eq!(item["title"], "Hello");
+    let (_, translations) = site
+        .send("GET", "/api/v1/contents/article/hello/translations", None)
+        .await;
+    assert_eq!(translations[0]["locale"], "en");
+}
+
+#[tokio::test]
+async fn source_changes_mark_translations_outdated_and_shared_values_follow() {
+    let site = site(&["ja", "en"]).await;
+    site.source().await;
+    let (_, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en", "title": "Hello" })),
+        )
+        .await;
+    let id = created["id"].as_str().unwrap().to_string();
+
+    // 原文の共通の値を変えると、翻訳版にも写る。原文が進んだので、翻訳版は古い
+    let (status, body) = site
+        .send(
+            "PUT",
+            "/api/v1/contents/article/hello",
+            Some(json!({
+                "title": "こんにちは", "slug": "hello",
+                "blocks": [{ "name": "core/paragraph", "text": "新しい本文" }],
+                "fields": { "excerpt": "要約", "custom_meta": { "color": "blue" } },
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, item) = site
+        .send("GET", &format!("/api/v1/contents/article/{id}"), None)
+        .await;
+    assert_eq!(item["fields"]["custom_meta"], json!({ "color": "blue" }));
+    assert_eq!(item["outdated"], true);
+
+    // 翻訳版を保存すると確認したことになり、共通の値は原文のまま（送った値は使わない）
+    let (status, body) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/contents/article/{id}"),
+            Some(json!({
+                "title": "Hello", "slug": "hello",
+                "blocks": [{ "name": "core/paragraph", "text": "New body" }],
+                "fields": { "custom_meta": { "color": "green" } },
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["locale"], "en");
+    assert_eq!(body["outdated"], false);
+    assert_eq!(body["fields"]["custom_meta"], json!({ "color": "blue" }));
+}
+
+#[tokio::test]
+async fn translations_do_not_leak_into_public_pages_and_follow_the_source_on_delete() {
+    let site = site(&["ja", "en"]).await;
+    let source = site.source().await;
+    let (_, created) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article/hello/translations",
+            Some(json!({ "locale": "en", "slug": "hello-en", "title": "Hello" })),
+        )
+        .await;
+    let id = created["id"].as_str().unwrap().to_string();
+    let (status, body) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/contents/article/{id}"),
+            Some(json!({ "title": "Hello", "slug": "hello-en", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // 公開した翻訳版でも、言語の URL ができるまでは、今の公開ページには出ない
+    assert_eq!(site.page("/articles/hello").await, StatusCode::OK);
+    assert_eq!(site.page("/articles/hello-en").await, StatusCode::NOT_FOUND);
+
+    // 原文を消すと、翻訳版も消える
+    let (status, body) = site
+        .send("DELETE", "/api/v1/contents/article/hello", None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _) = site
+        .send("GET", &format!("/api/v1/contents/article/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let _ = source;
+}

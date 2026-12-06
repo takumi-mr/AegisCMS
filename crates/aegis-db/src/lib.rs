@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+pub use aegis_schema::{LOCALE_COLUMN, SOURCE_ID_COLUMN, SOURCE_REVISION_COLUMN};
 pub use analytics::{AnalyticsCount, AnalyticsStorage, AnalyticsTotal, ANALYTICS_TABLE};
 pub use api_tokens::{ApiTokenRecord, ApiTokenStorage, API_TOKEN_COLUMNS, API_TOKEN_TABLE};
 pub use comments::{CommentListQuery, CommentPage, CommentRecord, CommentStorage, COMMENT_TABLE};
@@ -102,6 +103,56 @@ pub struct ContentRecord {
     pub created_at: String,
     pub updated_at: String,
     pub custom_fields: HashMap<String, serde_json::Value>,
+    /// 言語（docs/i18n.md 3.1）。原文（既定の言語）の行は空文字
+    #[serde(default)]
+    pub locale: String,
+    /// 翻訳版の、原文の行の `id`
+    #[serde(default)]
+    pub source_id: Option<String>,
+    /// 翻訳版を作ったとき（最後に訳し直したとき）の、原文の版番号
+    #[serde(default)]
+    pub source_revision: Option<i64>,
+}
+
+impl ContentRecord {
+    /// 翻訳版か（原文の行ではないか）
+    pub fn is_translation(&self) -> bool {
+        !self.locale.is_empty()
+    }
+}
+
+/// 一覧で見る言語。既定は原文だけ（翻訳版を知らない呼び出しに、翻訳版を見せない）
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum LocaleFilter {
+    /// 原文の行だけ
+    #[default]
+    Source,
+    /// この言語の行だけ（空文字は原文）
+    Only(String),
+    /// 翻訳版だけ（原文を除く）
+    Translations,
+    /// 原文も翻訳版も
+    All,
+}
+
+impl LocaleFilter {
+    /// 条件（`column` は言語の列）。値は `binds` に足す。全部を見るなら条件なし
+    fn condition(
+        &self,
+        column: &str,
+        placeholder: &impl Fn(usize) -> String,
+        binds: &mut Vec<String>,
+    ) -> Option<String> {
+        match self {
+            Self::Source => Some(format!("{column} = ''")),
+            Self::Translations => Some(format!("{column} <> ''")),
+            Self::Only(locale) => {
+                binds.push(locale.clone());
+                Some(format!("{column} = {}", placeholder(binds.len())))
+            }
+            Self::All => None,
+        }
+    }
 }
 
 /// 記事・ページの `access`（必要な会員レベル・保護方式）。未設定・空は `None`（docs/members.md 15）
@@ -369,6 +420,7 @@ fn published_where(
     status: Option<&str>,
     category: Option<&str>,
     tag_id: Option<&str>,
+    locale: &LocaleFilter,
     placeholder: &impl Fn(usize) -> String,
     binds: &mut Vec<String>,
 ) -> String {
@@ -377,6 +429,13 @@ fn published_where(
         placeholder(binds.len())
     };
     let mut clause = format!("WHERE p.content_type = {}", bind(content_type));
+    if let Some(condition) = locale.condition("p.i18n_locale", placeholder, binds) {
+        clause.push_str(&format!(" AND {condition}"));
+    }
+    let mut bind = |value: &str| {
+        binds.push(value.to_string());
+        placeholder(binds.len())
+    };
     if let Some(status) = status {
         clause.push_str(&format!(" AND p.status = {}", bind(status)));
     }
@@ -418,6 +477,7 @@ pub fn build_published_list(
             query.status.as_deref(),
             category_filter(query),
             query.tag_id.as_deref(),
+            &query.locale,
             &placeholder,
             &mut binds,
         )
@@ -451,6 +511,7 @@ pub fn build_published_count(
         query.status.as_deref(),
         category_filter(query),
         query.tag_id.as_deref(),
+        &query.locale,
         &placeholder,
         &mut binds,
     );
@@ -478,6 +539,7 @@ pub fn build_published_neighbors(
             Some("published"),
             query.category_id.as_deref(),
             None,
+            &LocaleFilter::Source,
             &placeholder,
             &mut binds,
         )
@@ -544,6 +606,12 @@ pub struct ContentListQuery {
     /// キーセットページネーション: 指定した作成日時・ID より古いレコードを取得する
     pub cursor_created_at: Option<String>,
     pub cursor_id: Option<String>,
+    /// 見る言語（既定は原文だけ）
+    pub locale: LocaleFilter,
+    /// この `id` の原文の翻訳版だけ
+    pub source_id: Option<String>,
+    /// この slug だけ（言語ごとに一意なので、`locale` と合わせて 1 件に決まる）
+    pub slug: Option<String>,
 }
 
 /// SQL に埋め込んでよい列名（英数字と `_`）
@@ -741,10 +809,89 @@ pub trait DatabaseAdapter:
         slug_or_id: &str,
     ) -> Result<Option<ContentRecord>>;
 
+    /// 言語と slug で 1 件（原文の `locale` は空文字）。下書きも返す
+    async fn get_content_by_slug(
+        &self,
+        schema: &SchemaDefinition,
+        slug: &str,
+        locale: &str,
+    ) -> Result<Option<ContentRecord>> {
+        Ok(self
+            .list_contents_page(
+                schema,
+                &ContentListQuery {
+                    slug: Some(slug.to_string()),
+                    locale: LocaleFilter::Only(locale.to_string()),
+                    limit: Some(1),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .records
+            .pop())
+    }
+
+    /// 原文の行の、翻訳しない値（`translatable` でないフィールド）を、翻訳版の行へ写す
+    /// （一覧の絞り込みと並べ替えのため。docs/i18n.md 3.2）。原文を保存したあとに呼ぶ。
+    /// 原文の保存とは別のトランザクションで、途中で止まっても、次の原文の保存で同じになる
+    async fn mirror_shared_fields(
+        &self,
+        schema: &SchemaDefinition,
+        source: &ContentRecord,
+    ) -> Result<()> {
+        let shared: Vec<&str> = schema
+            .fields
+            .iter()
+            // 一意のフィールド（SKU など）は、翻訳版に同じ値を持たせると一意制約に反するので写さない
+            // （翻訳版は値を持たず、読むときは原文の値を使う）
+            .filter(|f| !f.translatable && !f.unique && !is_standard_column(&f.name))
+            .map(|f| f.name.as_str())
+            .collect();
+        if shared.is_empty() || source.is_translation() {
+            return Ok(());
+        }
+        let translations = self
+            .list_contents_page(
+                schema,
+                &ContentListQuery {
+                    locale: LocaleFilter::Translations,
+                    source_id: Some(source.id.clone()),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .records;
+        for mut translation in translations {
+            let mut changed = false;
+            for name in &shared {
+                let value = source.custom_fields.get(*name);
+                if translation.custom_fields.get(*name) != value {
+                    match value {
+                        Some(value) => translation
+                            .custom_fields
+                            .insert(name.to_string(), value.clone()),
+                        None => translation.custom_fields.remove(*name),
+                    };
+                    changed = true;
+                }
+            }
+            if changed {
+                self.update_content(schema, &translation).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// List all content records ordered by creation date (newest first)
     async fn list_contents(&self, schema: &SchemaDefinition) -> Result<Vec<ContentRecord>> {
         Ok(self
-            .list_contents_page(schema, &ContentListQuery::default())
+            .list_contents_page(
+                schema,
+                &ContentListQuery {
+                    locale: LocaleFilter::All,
+                    ..Default::default()
+                },
+            )
             .await?
             .records)
     }
@@ -1122,7 +1269,12 @@ pub const CONTENT_UPDATE_COLUMNS: [&str; 8] = [
     "updated_at",
 ];
 
-/// コンテンツの UPDATE 文。バインド順は `CONTENT_UPDATE_COLUMNS` → `custom_columns` → id
+/// コンテンツの UPDATE 文。バインド順は `CONTENT_UPDATE_COLUMNS` → `custom_columns` → `i18n_source_revision` → id
+/// （言語と原文の `id` は作ったあとは変えない）
+/// `INSERT` に足す言語の列（標準の列のあと・`custom_columns` の前に並べ、同じ順で値をバインドする）
+pub const I18N_INSERT_COLUMNS: [&str; 3] =
+    [LOCALE_COLUMN, SOURCE_ID_COLUMN, SOURCE_REVISION_COLUMN];
+
 pub fn build_content_update(
     table: &str,
     custom_columns: &[String],
@@ -1132,6 +1284,7 @@ pub fn build_content_update(
         .iter()
         .map(|c| c.to_string())
         .chain(custom_columns.iter().cloned())
+        .chain(std::iter::once(SOURCE_REVISION_COLUMN.to_string()))
         .enumerate()
         .map(|(i, column)| format!("{} = {}", column, placeholder(i + 1)))
         .collect();
@@ -1435,6 +1588,23 @@ pub fn build_content_list(
         binds.push(status.clone());
         conditions.push(format!("status = {}", placeholder(binds.len())));
     }
+    conditions.extend(
+        query
+            .locale
+            .condition(crate::LOCALE_COLUMN, &placeholder, &mut binds),
+    );
+    if let Some(source_id) = &query.source_id {
+        binds.push(source_id.clone());
+        conditions.push(format!(
+            "{} = {}",
+            aegis_schema::SOURCE_ID_COLUMN,
+            placeholder(binds.len())
+        ));
+    }
+    if let Some(slug) = &query.slug {
+        binds.push(slug.clone());
+        conditions.push(format!("slug = {}", placeholder(binds.len())));
+    }
     if let Some(tag_id) = &query.tag_id {
         binds.push(content_type.to_string());
         let ct_ph = placeholder(binds.len());
@@ -1573,7 +1743,7 @@ pub fn build_published_relation_lookup(
     };
     let placeholders: Vec<String> = (2..count + 2).map(&placeholder).collect();
     Some(format!(
-        "SELECT content_id AS id, content_type, title, slug, {} AS ref_key FROM _aegis_content_publications WHERE content_type = {} AND status = 'published' AND {} IN ({});",
+        "SELECT content_id AS id, content_type, title, slug, {} AS ref_key FROM _aegis_content_publications WHERE content_type = {} AND status = 'published' AND i18n_locale = '' AND {} IN ({});",
         column,
         placeholder(1),
         column,
@@ -1742,8 +1912,8 @@ mod tests {
         assert_eq!(
             sql,
             "UPDATE content_product SET title = $1, slug = $2, status = $3, blocks_json = $4, \
-             author_id = $5, published_at = $6, unpublish_at = $7, updated_at = $8, price = $9, stock = $10 \
-             WHERE id = $11;"
+             author_id = $5, published_at = $6, unpublish_at = $7, updated_at = $8, price = $9, stock = $10, \
+             i18n_source_revision = $11 WHERE id = $12;"
         );
     }
 
@@ -1772,11 +1942,11 @@ mod tests {
         let plan = build_content_list("content_article", "article", &query, |i| format!("${}", i));
         assert_eq!(
             plan.select,
-            "SELECT * FROM content_article WHERE status = $1 ORDER BY created_at DESC, id DESC LIMIT 10 OFFSET 20;"
+            "SELECT * FROM content_article WHERE status = $1 AND i18n_locale = '' ORDER BY created_at DESC, id DESC LIMIT 10 OFFSET 20;"
         );
         assert_eq!(
             plan.count,
-            "SELECT COUNT(*) FROM content_article WHERE status = $1;"
+            "SELECT COUNT(*) FROM content_article WHERE status = $1 AND i18n_locale = '';"
         );
         assert_eq!(plan.select_binds, vec!["published"]);
         assert_eq!(plan.count_binds, vec!["published"]);
@@ -1789,9 +1959,12 @@ mod tests {
         );
         assert_eq!(
             plan.select,
-            "SELECT * FROM content_article ORDER BY created_at DESC, id DESC;"
+            "SELECT * FROM content_article WHERE i18n_locale = '' ORDER BY created_at DESC, id DESC;"
         );
-        assert_eq!(plan.count, "SELECT COUNT(*) FROM content_article;");
+        assert_eq!(
+            plan.count,
+            "SELECT COUNT(*) FROM content_article WHERE i18n_locale = '';"
+        );
         assert!(plan.select_binds.is_empty());
         assert!(plan.count_binds.is_empty());
 
@@ -1806,11 +1979,11 @@ mod tests {
         let plan = build_content_list("content_article", "article", &query, |i| format!("${}", i));
         assert_eq!(
             plan.select,
-            "SELECT * FROM content_article WHERE status = $1 AND (created_at < $2 OR (created_at = $3 AND id < $4)) ORDER BY created_at DESC, id DESC LIMIT 10;"
+            "SELECT * FROM content_article WHERE status = $1 AND i18n_locale = '' AND (created_at < $2 OR (created_at = $3 AND id < $4)) ORDER BY created_at DESC, id DESC LIMIT 10;"
         );
         assert_eq!(
             plan.count,
-            "SELECT COUNT(*) FROM content_article WHERE status = $1;"
+            "SELECT COUNT(*) FROM content_article WHERE status = $1 AND i18n_locale = '';"
         );
         assert_eq!(
             plan.select_binds,
@@ -1839,7 +2012,7 @@ mod tests {
         };
         let plan = build_content_list("content_article", "article", &query, |i| format!("${}", i));
         let where_clause =
-            "WHERE status = $1 AND category_id = $2 AND (brand_id IS NULL OR brand_id = '') \
+            "WHERE status = $1 AND i18n_locale = '' AND category_id = $2 AND (brand_id IS NULL OR brand_id = '') \
              AND (LOWER(title) LIKE $3 ESCAPE '!' OR LOWER(slug) LIKE $4 ESCAPE '!' \
              OR LOWER(excerpt) LIKE $5 ESCAPE '!')";
         assert_eq!(
@@ -1875,11 +2048,11 @@ mod tests {
         let plan = build_content_list("content_article", "article", &query, |i| format!("${}", i));
         assert_eq!(
             plan.select,
-            "SELECT * FROM content_article WHERE id IN (SELECT content_id FROM _aegis_content_tags WHERE content_type = $1 AND tag_id = $2) ORDER BY created_at DESC, id DESC;"
+            "SELECT * FROM content_article WHERE i18n_locale = '' AND id IN (SELECT content_id FROM _aegis_content_tags WHERE content_type = $1 AND tag_id = $2) ORDER BY created_at DESC, id DESC;"
         );
         assert_eq!(
             plan.count,
-            "SELECT COUNT(*) FROM content_article WHERE id IN (SELECT content_id FROM _aegis_content_tags WHERE content_type = $1 AND tag_id = $2);"
+            "SELECT COUNT(*) FROM content_article WHERE i18n_locale = '' AND id IN (SELECT content_id FROM _aegis_content_tags WHERE content_type = $1 AND tag_id = $2);"
         );
         assert_eq!(plan.select_binds, vec!["article", "tag-123"]);
         assert_eq!(plan.count_binds, vec!["article", "tag-123"]);
@@ -1889,7 +2062,7 @@ mod tests {
             ..Default::default()
         };
         let plan = build_content_list("content_article", "article", &query, |_| "?".into());
-        assert!(plan.select.contains("WHERE 1 = 0"), "{}", plan.select);
+        assert!(plan.select.contains("AND 1 = 0"), "{}", plan.select);
         assert!(plan.select_binds.is_empty());
         // 空の検索語は無視する
         let query = ContentListQuery {
@@ -1897,7 +2070,7 @@ mod tests {
             ..Default::default()
         };
         let plan = build_content_list("content_article", "article", &query, |_| "?".into());
-        assert!(!plan.select.contains("WHERE"), "{}", plan.select);
+        assert!(!plan.select.contains("LIKE"), "{}", plan.select);
 
         assert_eq!(
             build_relation_lookup("content_category", "id", 3, |_| "?".into()),
@@ -1905,7 +2078,7 @@ mod tests {
         );
         assert_eq!(
             build_published_relation_lookup("slug", 2, |i| format!("${}", i)).unwrap(),
-            "SELECT content_id AS id, content_type, title, slug, slug AS ref_key FROM _aegis_content_publications WHERE content_type = $1 AND status = 'published' AND slug IN ($2, $3);"
+            "SELECT content_id AS id, content_type, title, slug, slug AS ref_key FROM _aegis_content_publications WHERE content_type = $1 AND status = 'published' AND i18n_locale = '' AND slug IN ($2, $3);"
         );
         // id / slug 以外は引かない（列名を SQL に埋め込まない）
         assert!(
@@ -2002,7 +2175,7 @@ mod tests {
     fn published_list_sql_binds_in_the_order_the_placeholders_appear() {
         let dollar = build_published_list("article", &list_query(), |i| format!("${}", i));
         assert!(dollar.sql.contains(
-            "WHERE p.content_type = $1 AND p.status = $2 AND p.category_id = $3 AND (p.created_at < $4 OR (p.created_at = $5 AND p.content_id < $6)) ORDER BY p.created_at DESC, p.content_id DESC LIMIT 10 OFFSET 20"
+            "WHERE p.content_type = $1 AND p.i18n_locale = '' AND p.status = $2 AND p.category_id = $3 AND (p.created_at < $4 OR (p.created_at = $5 AND p.content_id < $6)) ORDER BY p.created_at DESC, p.content_id DESC LIMIT 10 OFFSET 20"
         ));
         let expected = [
             "article",
@@ -2022,7 +2195,7 @@ mod tests {
         let count = build_published_count("article", &list_query(), |i| format!("${}", i));
         assert_eq!(
             count.sql,
-            "SELECT COUNT(*) FROM _aegis_content_publications p WHERE p.content_type = $1 AND p.status = $2 AND p.category_id = $3"
+            "SELECT COUNT(*) FROM _aegis_content_publications p WHERE p.content_type = $1 AND p.i18n_locale = '' AND p.status = $2 AND p.category_id = $3"
         );
         assert_eq!(count.binds, ["article", "published", "cat-1"]);
 
@@ -2055,7 +2228,7 @@ mod tests {
                 format!("${}", i)
             });
         assert!(older.sql.contains(
-            "WHERE p.content_type = $1 AND p.status = $2 AND p.category_id = $3 AND (p.sort_at < $4 OR (p.sort_at = $5 AND p.content_id < $6)) ORDER BY p.sort_at DESC, p.content_id DESC LIMIT 3"
+            "WHERE p.content_type = $1 AND p.i18n_locale = '' AND p.status = $2 AND p.category_id = $3 AND (p.sort_at < $4 OR (p.sort_at = $5 AND p.content_id < $6)) ORDER BY p.sort_at DESC, p.content_id DESC LIMIT 3"
         ));
         assert_eq!(older.binds, ["article", "published", "cat", "K", "K", "I"]);
         let newer =

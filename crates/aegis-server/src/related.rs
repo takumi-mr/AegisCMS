@@ -293,6 +293,9 @@ mod tests {
             created_at: "2026-10-01T00:00:00Z".to_string(),
             updated_at: "2026-10-01T00:00:00Z".to_string(),
             custom_fields: Default::default(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
 
         let related = state
@@ -380,6 +383,9 @@ mod tests {
                             created_at: date.clone(),
                             updated_at: date,
                             custom_fields,
+                            locale: String::new(),
+                            source_id: None,
+                            source_revision: None,
                         },
                     )
                     .await

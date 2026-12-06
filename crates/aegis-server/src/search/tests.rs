@@ -93,6 +93,9 @@ fn record(
         created_at: "2026-10-01T00:00:00Z".to_string(),
         updated_at: "2026-10-01T00:00:00Z".to_string(),
         custom_fields: Default::default(),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     }
 }
 

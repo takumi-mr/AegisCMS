@@ -55,6 +55,9 @@ where
             ("price".to_string(), json!(1200)),
             ("stock".to_string(), json!(5)),
         ]),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     };
     adapter.insert_content(&schema, &coffee).await?;
 
@@ -72,6 +75,9 @@ where
         created_at: "2026-10-25T00:00:00Z".to_string(),
         updated_at: "2026-10-25T00:00:00Z".to_string(),
         custom_fields: HashMap::from([("price".to_string(), json!(2000))]),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     };
     adapter.insert_content(&schema, &infinite).await?;
 
@@ -92,6 +98,9 @@ where
             ("price".to_string(), json!(10000)),
             ("stock".to_string(), json!(1)),
         ]),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     };
     adapter.insert_content(&schema, &rare).await?;
 

@@ -25,6 +25,9 @@ use aegis_db::{
 };
 use aegis_schema::{FieldType, SchemaDefinition};
 
+mod translations;
+pub use translations::{create_translation, list_translations};
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateContentRequest {
@@ -88,13 +91,18 @@ async fn ensure_slug_free(
     content_type: &str,
     slug: &str,
     own_id: Option<&str>,
+    locale: &str,
 ) -> Result<(), ApiError> {
-    let existing = state.db.get_content(schema, slug).await.map_err(|e| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Database error: {}", e),
-        )
-    })?;
+    let existing = state
+        .db
+        .get_content_by_slug(schema, slug, locale)
+        .await
+        .map_err(|e| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Database error: {}", e),
+            )
+        })?;
     match existing {
         Some(other) if other.slug == slug && Some(other.id.as_str()) != own_id => Err(api_error(
             StatusCode::CONFLICT,
@@ -227,6 +235,15 @@ pub struct ContentResponse {
     pub fields: HashMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relations: HashMap<String, ResolvedRelation>,
+    /// 言語（`[i18n]` が有効なとき。原文は `default_locale`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    /// 翻訳版の、原文の `id`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    /// 翻訳版が、今の原文より古い版を訳したものか（単体の取得だけで調べる）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outdated: Option<bool>,
 }
 
 async fn resolve_relations_for_item(
@@ -269,6 +286,8 @@ pub struct ListContentParams {
     /// キーセットページネーション用のカーソル（コンテンツID）
     #[serde(alias = "before_id")]
     pub cursor_id: Option<String>,
+    /// 見る言語。省略は原文だけ。言語コードならその言語の翻訳版、`*` なら原文も翻訳版も
+    pub locale: Option<String>,
 }
 
 /// `q` に使う文字数の上限
@@ -296,6 +315,12 @@ pub struct ContentSummaryResponse {
     pub fields: HashMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub relations: HashMap<String, ResolvedRelation>,
+    /// 言語（`[i18n]` が有効なとき。原文は `default_locale`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    /// 翻訳版の、原文の `id`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
 }
 
 fn bad_request(message: String) -> (StatusCode, Json<serde_json::Value>) {
@@ -736,7 +761,12 @@ async fn content_response(
     };
     let comments_open =
         resolve_comments_open_for_item(state, &record.content_type, &record.id).await;
+    let outdated = translations::is_outdated(state, &record).await;
+    let locale = translations::locale_field(&state.config.i18n, &record.locale);
     ContentResponse {
+        locale,
+        source_id: record.source_id.clone(),
+        outdated,
         id: record.id,
         content_type: record.content_type,
         title: record.title,
@@ -813,7 +843,7 @@ pub async fn create_content(
     )
     .await?;
 
-    ensure_slug_free(&state, &schema, &content_type, &saved.slug, None).await?;
+    ensure_slug_free(&state, &schema, &content_type, &saved.slug, None, "").await?;
 
     // 4. ContentRecord 作成および DatabaseAdapter による永続化
     let record = ContentRecord {
@@ -829,6 +859,9 @@ pub async fn create_content(
         created_at: now.clone(),
         updated_at: now,
         custom_fields: saved.custom_fields,
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     };
     let version = content_version_snapshot(&record, Some(&session.user_id), review_note.clone())?;
     let publication = if record.status == STATUS_PUBLISHED {
@@ -987,6 +1020,7 @@ pub async fn update_content(
             &content_type,
             &saved.slug,
             Some(&current.id),
+            &current.locale,
         )
         .await?;
     }
@@ -1016,7 +1050,12 @@ pub async fn update_content(
         created_at: current.created_at,
         updated_at: now,
         custom_fields: saved.custom_fields,
+        locale: current.locale,
+        source_id: current.source_id,
+        source_revision: current.source_revision,
     };
+    // 翻訳版: 共通の値は原文のものにそろえ、保存したら今の原文の版を確認したことにする
+    let record = translations::sync_translation_with_source(&state, &schema, record).await?;
     versions.push(content_version_snapshot(
         &record,
         Some(&session.user_id),
@@ -1052,6 +1091,7 @@ pub async fn update_content(
         Err(e) => Err(e),
     };
     record_store_result(&state, &audit, AuditAction::ContentUpdate, &record, result).await?;
+    translations::mirror_after_save(&state, &schema, &record).await;
     if let Some(decision) = ReviewDecision::of(Some(&previous_status), &record, &session.user_id) {
         review::record(
             &state,
@@ -1246,6 +1286,9 @@ pub async fn restore_content_version(
     // Editorial rollback restores content fields only; publication state and timestamps stay current.
     restored.id = current.id.clone();
     restored.content_type = current.content_type.clone();
+    restored.locale = current.locale.clone();
+    restored.source_id = current.source_id.clone();
+    restored.source_revision = current.source_revision;
     restored.status = current.status.clone();
     restored.author_id = current.author_id.clone();
     restored.published_at = current.published_at.clone();
@@ -1270,6 +1313,7 @@ pub async fn restore_content_version(
     {
         return Err(api_error(StatusCode::NOT_FOUND, "Content not found"));
     }
+    translations::mirror_after_save(&state, &schema, &restored).await;
     state
         .audit
         .record(
@@ -1321,12 +1365,19 @@ pub async fn delete_content(
             )
         })?;
     review::ensure_may_change(&session, &current)?;
+    // 原文を消すと翻訳版も消える（残すと、原文の無い翻訳版が残る）
+    let deleted_translations = translations::delete_translations(&state, &schema, &current)
+        .await
+        .map_err(db_error)?;
     let result = state.db.delete_content(&schema, &current.id).await;
     let mut details = json!({
         "content_type": content_type,
         "slug": current.slug,
         "title": current.title,
     });
+    if deleted_translations > 0 {
+        details["deleted_translations"] = json!(deleted_translations);
+    }
     // コメントも消す（コメントを無効にしていても、以前のコメントが残らないように）
     if result.is_ok() {
         match state
@@ -1514,6 +1565,8 @@ pub async fn list_content(
         offset: params.offset,
         cursor_created_at: params.cursor_created_at.filter(|s| !s.is_empty()),
         cursor_id: params.cursor_id.filter(|s| !s.is_empty()),
+        locale: translations::list_locale_filter(&state, params.locale.as_deref())?,
+        ..Default::default()
     };
     let page = state
         .db
@@ -1539,6 +1592,8 @@ pub async fn list_content(
             .zip(relations)
             .map(|(r, relations)| ContentSummaryResponse {
                 excerpt: summary_excerpt(&r),
+                locale: translations::locale_field(&state.config.i18n, &r.locale),
+                source_id: r.source_id.clone(),
                 id: r.id,
                 content_type: r.content_type,
                 title: r.title,
@@ -1592,6 +1647,9 @@ pub async fn list_content(
                     .map(|closed| !closed)
             });
             ContentResponse {
+                locale: translations::locale_field(&state.config.i18n, &r.locale),
+                source_id: r.source_id.clone(),
+                outdated: None,
                 id: r.id,
                 content_type: r.content_type,
                 title: r.title,
@@ -1631,68 +1689,47 @@ pub async fn list_content(
     })))
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct GetContentParams {
+    /// 言語コード。指定すると、`slug_or_id` を slug として、その言語の行を引く（`id` は言語に依らない）
+    pub locale: Option<String>,
+}
+
 pub async fn get_content(
     State(state): State<Arc<AppState>>,
     _session: ViewerSession,
     Path((content_type, slug_or_id)): Path<(String, String)>,
+    Query(params): Query<GetContentParams>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
-    let schema_clone = {
-        let schemas = state.schemas.read().await;
-        let schema = schemas.get(&content_type).ok_or_else(|| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "error": format!("Schema '{}' not found", content_type) })),
-            )
-        })?;
-        schema.clone()
+    let schema = find_schema(&state, &content_type).await?;
+    let db_error = |e: AegisError| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Database error: {}", e),
+        )
     };
-
-    let maybe_record = state
-        .db
-        .get_content(&schema_clone, &slug_or_id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": format!("Database error: {}", e) })),
-            )
-        })?;
-
-    match maybe_record {
-        Some(r) => {
-            let blocks: Vec<BlockNode> = serde_json::from_str(&r.blocks_json).unwrap_or_default();
-            let rendered_html = render::render_content_html_for_api(&state, &blocks).await;
-            let relations = {
-                let schemas = state.schemas.read().await;
-                resolve_relations_for_item(&*state.db, &schemas, &schema_clone, &r.custom_fields)
-                    .await
-            };
-            let comments_open =
-                resolve_comments_open_for_item(&state, &r.content_type, &r.id).await;
-
-            Ok(Json(ContentResponse {
-                id: r.id,
-                content_type: r.content_type,
-                title: r.title,
-                slug: r.slug,
-                status: r.status,
-                blocks,
-                rendered_html,
-                author_id: r.author_id,
-                published_at: r.published_at,
-                unpublish_at: r.unpublish_at,
-                created_at: r.created_at,
-                updated_at: r.updated_at,
-                comments_open,
-                fields: mask_secret_fields(r.custom_fields),
-                relations,
-            }))
+    let found = match params.locale.as_deref().filter(|l| !l.is_empty()) {
+        Some(locale) => {
+            let locale = translations::normalize_locale(&state, locale)?;
+            state
+                .db
+                .get_content_by_slug(&schema, &slug_or_id, &locale)
+                .await
         }
-        None => Err((
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": format!("Content '{}' not found", slug_or_id) })),
-        )),
+        None => state.db.get_content(&schema, &slug_or_id).await,
     }
+    .map_err(db_error)?;
+    let record = found.ok_or_else(|| {
+        api_error(
+            StatusCode::NOT_FOUND,
+            format!("Content '{}' not found", slug_or_id),
+        )
+    })?;
+    let blocks: Vec<BlockNode> = serde_json::from_str(&record.blocks_json).unwrap_or_default();
+    let rendered_html = render::render_content_html_for_api(&state, &blocks).await;
+    Ok(Json(
+        content_response(&state, &schema, record, blocks, rendered_html).await,
+    ))
 }
 
 /// コンテンツが現在公開中であるか（status == "published" かつ unpublish_at を迎えていない）を判定する
@@ -2057,6 +2094,9 @@ mod tests {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields: HashMap::new(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         adapter
             .insert_content(&category_schema, &cat_record)
@@ -2183,6 +2223,9 @@ mod tests {
                         created_at: format!("2026-10-22T00:00:0{}Z", n),
                         updated_at: format!("2026-10-22T00:00:0{}Z", n),
                         custom_fields: HashMap::new(),
+                        locale: String::new(),
+                        source_id: None,
+                        source_revision: None,
                     },
                 )
                 .await
@@ -2375,6 +2418,9 @@ mod tests {
                         created_at: format!("2026-10-22T00:00:0{}Z", n + 1),
                         updated_at: format!("2026-10-22T00:00:0{}Z", n + 1),
                         custom_fields: fields,
+                        locale: String::new(),
+                        source_id: None,
+                        source_revision: None,
                     },
                 )
                 .await

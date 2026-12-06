@@ -164,6 +164,9 @@ impl Site {
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields,
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         self.state
             .db
@@ -634,6 +637,9 @@ async fn test_password_protected_content_unlocks_per_article_and_never_leaks_has
             created_at: "2026-10-22T00:00:00Z".to_string(),
             updated_at: "2026-10-22T00:00:00Z".to_string(),
             custom_fields,
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         };
         site.state
             .db

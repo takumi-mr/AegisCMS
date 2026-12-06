@@ -72,10 +72,10 @@ async fn apply_publication_change(
         .ok_or_else(|| AegisError::Database("Publication revision index is out of range".into()))?;
     let record = super::record_from_content_version(version)?;
     let (category_id, sort_at) = super::publication_columns(&record);
-    sqlx::query("INSERT INTO _aegis_content_publications (content_type, content_id, revision, slug, title, status, published_at, unpublish_at, created_at, updated_at, category_id, sort_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT(content_type, content_id) DO UPDATE SET revision = excluded.revision, slug = excluded.slug, title = excluded.title, status = excluded.status, published_at = excluded.published_at, unpublish_at = excluded.unpublish_at, created_at = excluded.created_at, updated_at = excluded.updated_at, category_id = excluded.category_id, sort_at = excluded.sort_at")
+    sqlx::query("INSERT INTO _aegis_content_publications (content_type, content_id, revision, slug, title, status, published_at, unpublish_at, created_at, updated_at, category_id, sort_at, i18n_locale) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(content_type, content_id) DO UPDATE SET revision = excluded.revision, slug = excluded.slug, title = excluded.title, status = excluded.status, published_at = excluded.published_at, unpublish_at = excluded.unpublish_at, created_at = excluded.created_at, updated_at = excluded.updated_at, category_id = excluded.category_id, sort_at = excluded.sort_at")
         .bind(&version.content_type).bind(&version.content_id).bind(revision).bind(&record.slug).bind(&record.title)
         .bind(&record.status).bind(&record.published_at).bind(&record.unpublish_at).bind(&record.created_at).bind(&record.updated_at)
-        .bind(&category_id).bind(&sort_at)
+        .bind(&category_id).bind(&sort_at).bind(&record.locale)
         .execute(&mut *connection).await.map_err(|e| AegisError::Database(e.to_string()))?;
     SqliteAdapter::write_published_row(connection, plan, &record).await?;
     Ok(())
@@ -175,6 +175,9 @@ fn record_from_row(schema: &SchemaDefinition, r: &SqliteRow) -> ContentRecord {
         created_at: r.get("created_at"),
         updated_at: r.get("updated_at"),
         custom_fields: custom_fields_from_row(schema, r),
+        locale: r.get(crate::LOCALE_COLUMN),
+        source_id: r.get(crate::SOURCE_ID_COLUMN),
+        source_revision: r.get(crate::SOURCE_REVISION_COLUMN),
     }
 }
 
@@ -500,6 +503,7 @@ impl DatabaseAdapter for SqliteAdapter {
             "created_at".to_string(),
             "updated_at".to_string(),
         ];
+        columns.extend(crate::I18N_INSERT_COLUMNS.iter().map(|c| c.to_string()));
         columns.extend(custom_columns(schema));
         let custom_values = custom_values(schema, record);
 
@@ -522,7 +526,10 @@ impl DatabaseAdapter for SqliteAdapter {
             .bind(&record.published_at)
             .bind(&record.unpublish_at)
             .bind(&record.created_at)
-            .bind(&record.updated_at);
+            .bind(&record.updated_at)
+            .bind(&record.locale)
+            .bind(&record.source_id)
+            .bind(record.source_revision);
 
         for val in &custom_values {
             query = query.bind(val);
@@ -565,6 +572,7 @@ impl DatabaseAdapter for SqliteAdapter {
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();
+        columns.extend(crate::I18N_INSERT_COLUMNS.iter().map(|c| c.to_string()));
         columns.extend(custom_columns(schema));
         let placeholders: Vec<String> = (1..=columns.len()).map(|i| format!("?{}", i)).collect();
         let sql = format!(
@@ -584,7 +592,10 @@ impl DatabaseAdapter for SqliteAdapter {
             .bind(&record.published_at)
             .bind(&record.unpublish_at)
             .bind(&record.created_at)
-            .bind(&record.updated_at);
+            .bind(&record.updated_at)
+            .bind(&record.locale)
+            .bind(&record.source_id)
+            .bind(record.source_revision);
         for value in custom_values(schema, record) {
             query = query.bind(value);
         }
@@ -637,6 +648,7 @@ impl DatabaseAdapter for SqliteAdapter {
             query = query.bind(val);
         }
         let result = query
+            .bind(record.source_revision)
             .bind(&record.id)
             .execute(&self.pool)
             .await
@@ -676,6 +688,7 @@ impl DatabaseAdapter for SqliteAdapter {
             query = query.bind(value);
         }
         let result = query
+            .bind(record.source_revision)
             .bind(&record.id)
             .execute(&mut *tx)
             .await
@@ -774,7 +787,7 @@ impl DatabaseAdapter for SqliteAdapter {
         schema: &SchemaDefinition,
         slug_or_id: &str,
     ) -> Result<Option<ContentRecord>> {
-        let row = sqlx::query("SELECT v.snapshot_json, p.status, p.published_at, p.unpublish_at, p.updated_at FROM _aegis_content_publications p JOIN _aegis_content_versions v ON v.content_type = p.content_type AND v.content_id = p.content_id AND v.revision = p.revision WHERE p.content_type = ?1 AND (p.slug = ?2 OR p.content_id = ?2) LIMIT 1")
+        let row = sqlx::query("SELECT v.snapshot_json, p.status, p.published_at, p.unpublish_at, p.updated_at FROM _aegis_content_publications p JOIN _aegis_content_versions v ON v.content_type = p.content_type AND v.content_id = p.content_id AND v.revision = p.revision WHERE p.content_type = ?1 AND (p.content_id = ?2 OR (p.slug = ?2 AND p.i18n_locale = '')) LIMIT 1")
             .bind(&schema.content_type).bind(slug_or_id).fetch_optional(&self.pool).await
             .map_err(|e| AegisError::Database(e.to_string()))?;
         if let Some(row) = row {
@@ -1031,7 +1044,7 @@ impl DatabaseAdapter for SqliteAdapter {
     ) -> Result<Option<ContentRecord>> {
         let table = schema.table_name();
         let query = format!(
-            "SELECT * FROM {} WHERE slug = ?1 OR id = ?1 LIMIT 1;",
+            "SELECT * FROM {} WHERE id = ?1 OR (slug = ?1 AND i18n_locale = '') LIMIT 1;",
             table
         );
 
@@ -1826,6 +1839,9 @@ fields:
             created_at: format!("2026-10-22T00:00:{:02}Z", n),
             updated_at: format!("2026-10-22T00:00:{:02}Z", n),
             custom_fields: serde_json::from_value(custom_fields).unwrap(),
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         }
     }
 

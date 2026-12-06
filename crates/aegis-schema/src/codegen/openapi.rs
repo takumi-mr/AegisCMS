@@ -178,6 +178,13 @@ impl OpenApiGenerator {
                             "required": false,
                             "description": "Keyset pagination cursor: id of the last record from the previous page. Must be used with cursor_created_at",
                             "schema": { "type": "string" }
+                        },
+                        {
+                            "name": "locale",
+                            "in": "query",
+                            "required": false,
+                            "description": "Language to list (only with `[i18n].locales`). Omitted: source items only. A locale code: that language's translations. `*`: sources and translations",
+                            "schema": { "type": "string" }
                         }
                     ],
                     "responses": {
@@ -248,6 +255,63 @@ impl OpenApiGenerator {
         );
 
         paths.insert(
+            "/api/v1/contents/{content_type}/{slug}/translations".to_string(),
+            json!({
+                "get": {
+                    "tags": ["Contents"],
+                    "summary": "List the translations of a source item",
+                    "description": "Empty unless `[i18n].locales` is set",
+                    "parameters": [
+                        { "name": "content_type", "in": "path", "required": true, "schema": { "type": "string" } },
+                        { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug or the id of the source item" }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Translations, ordered by locale",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ContentSummary" } }
+                                }
+                            }
+                        },
+                        "400": { "description": "The item is itself a translation" },
+                        "404": { "description": "Schema or content not found" }
+                    }
+                },
+                "post": {
+                    "tags": ["Contents"],
+                    "summary": "Create a translation of a source item",
+                    "description": "Creates a draft copied from the source. Fields that are not `translatable` always follow the source",
+                    "parameters": [
+                        { "name": "content_type", "in": "path", "required": true, "schema": { "type": "string" } },
+                        { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The slug or the id of the source item" }
+                    ],
+                    "requestBody": {
+                        "required": true,
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/CreateTranslationPayload" }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "201": {
+                            "description": "Translation created as a draft",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/BaseContentItem" }
+                                }
+                            }
+                        },
+                        "400": { "description": "Multilingual support is off, an unknown locale or the default locale, a non-translatable field, or a translation of a translation" },
+                        "404": { "description": "Schema or content not found" },
+                        "409": { "description": "The locale already has a translation, or the slug is used in that language" }
+                    }
+                }
+            }),
+        );
+
+        paths.insert(
             "/api/v1/contents/{content_type}/{slug}".to_string(),
             json!({
                 "get": {
@@ -264,6 +328,13 @@ impl OpenApiGenerator {
                             "name": "slug",
                             "in": "path",
                             "required": true,
+                            "schema": { "type": "string" }
+                        },
+                        {
+                            "name": "locale",
+                            "in": "query",
+                            "required": false,
+                            "description": "A locale code: look the slug up in that language's translations (an id works without it)",
                             "schema": { "type": "string" }
                         }
                     ],
@@ -462,6 +533,9 @@ impl OpenApiGenerator {
                     "created_at": { "type": "string", "format": "date-time" },
                     "updated_at": { "type": "string", "format": "date-time" },
                     "comments_open": { "type": "boolean", "description": "Whether the content accepts comments (only with comments enabled)" },
+                    "locale": { "type": "string", "description": "Language of the item (only with `[i18n].locales`; a source item has `default_locale`)" },
+                    "source_id": { "type": "string", "description": "For a translation, the id of its source item" },
+                    "outdated": { "type": "boolean", "description": "For a translation: whether the source changed after it was translated (single-item responses only)" },
                     "fields": { "type": "object", "description": "The schema's custom fields (a type's own `{Type}Content` has the exact shape)", "additionalProperties": true },
                     "relations": {
                         "type": "object",
@@ -470,6 +544,25 @@ impl OpenApiGenerator {
                     }
                 },
                 "required": ["id", "content_type", "title", "slug", "status", "blocks", "rendered_html", "created_at", "updated_at"]
+            }),
+        );
+
+        component_schemas.insert(
+            "CreateTranslationPayload".to_string(),
+            json!({
+                "type": "object",
+                "properties": {
+                    "locale": { "type": "string", "description": "Target language: one of `[i18n].locales` other than `default_locale`" },
+                    "title": { "type": "string", "description": "Defaults to the source title" },
+                    "slug": { "type": "string", "description": "Defaults to the source slug" },
+                    "blocks": {
+                        "type": "array",
+                        "description": "Defaults to the source body",
+                        "items": { "$ref": "#/components/schemas/BlockNode" }
+                    },
+                    "fields": { "type": "object", "description": "Values of `translatable` fields (others are refused)", "additionalProperties": true }
+                },
+                "required": ["locale"]
             }),
         );
 
@@ -495,7 +588,9 @@ impl OpenApiGenerator {
                         "type": "object",
                         "description": "Resolved relations by field name",
                         "additionalProperties": { "$ref": "#/components/schemas/ResolvedRelation" }
-                    }
+                    },
+                    "locale": { "type": "string", "description": "Language of the item (only with `[i18n].locales`)" },
+                    "source_id": { "type": "string", "description": "For a translation, the id of its source item" }
                 },
                 "required": ["id", "content_type", "title", "slug", "status", "excerpt", "created_at", "updated_at"]
             }),
@@ -700,6 +795,7 @@ mod tests {
             "view",
             "cursor_created_at",
             "cursor_id",
+            "locale",
         ] {
             assert!(list_params.iter().any(|p| p["name"] == name), "{}", name);
         }

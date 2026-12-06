@@ -65,6 +65,9 @@ async fn site_with_db_adapter(
                     created_at: "2026-10-01T00:00:00Z".to_string(),
                     updated_at: "2026-10-01T00:00:00Z".to_string(),
                     custom_fields: Default::default(),
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -132,6 +135,9 @@ async fn site_with_cdn(
                     created_at: "2026-10-01T00:00:00Z".to_string(),
                     updated_at: "2026-10-01T00:00:00Z".to_string(),
                     custom_fields: Default::default(),
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -478,6 +484,9 @@ async fn add_content(site: &Site) {
                     created_at: published_at.to_string(),
                     updated_at: published_at.to_string(),
                     custom_fields: Default::default(),
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await
@@ -746,6 +755,9 @@ async fn verify_list_contents_filter_by_tag(site: Site) {
                     created_at: "2026-10-01T00:00:00Z".to_string(),
                     updated_at: "2026-10-01T00:00:00Z".to_string(),
                     custom_fields: Default::default(),
+                    locale: String::new(),
+                    source_id: None,
+                    source_revision: None,
                 },
             )
             .await

@@ -41,6 +41,9 @@ fn record(id: &str, day: u32, status: &str, unpublish_at: Option<&str>) -> Conte
         created_at: format!("2026-10-{day:02}T00:00:00Z"),
         updated_at: format!("2026-10-{day:02}T00:00:00Z"),
         custom_fields: Default::default(),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     }
 }
 

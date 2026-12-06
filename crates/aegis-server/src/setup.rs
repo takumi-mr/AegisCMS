@@ -224,6 +224,9 @@ pub async fn initialize(
                 created_at: now.clone(),
                 updated_at: now.clone(),
                 custom_fields,
+                locale: String::new(),
+                source_id: None,
+                source_revision: None,
             };
 
             if let Err(e) = db_adapter.insert_content(article_schema, &record).await {
@@ -256,6 +259,9 @@ pub async fn initialize(
                 created_at: now.clone(),
                 updated_at: now,
                 custom_fields: HashMap::new(),
+                locale: String::new(),
+                source_id: None,
+                source_revision: None,
             };
 
             if let Err(e) = db_adapter.insert_content(page_schema, &page_record).await {

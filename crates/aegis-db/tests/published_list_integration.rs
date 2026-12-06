@@ -50,6 +50,9 @@ fn record(
         created_at: format!("2026-10-{day:02}T00:00:00Z"),
         updated_at: format!("2026-10-{day:02}T00:00:00Z"),
         custom_fields,
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     }
 }
 

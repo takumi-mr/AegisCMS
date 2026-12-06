@@ -212,7 +212,8 @@ impl PublishedTable {
     /// 公開版のレコードから、副表の 1 行の値（`content_id` を除く）を求める。
     /// `access` が空でないレコードは副表に入れない（`None`）
     pub fn values_for(&self, record: &ContentRecord) -> Option<Vec<PubValue>> {
-        if record.is_restricted() {
+        // 翻訳版は、宣言的クエリの集計に入れない（クエリの言語の扱いは、公開側の実装で足す）
+        if record.is_restricted() || record.is_translation() {
             return None;
         }
         Some(
@@ -679,6 +680,9 @@ mod tests {
             created_at: "2026-03-01T00:00:00Z".into(),
             updated_at: "2026-03-01T00:00:00Z".into(),
             custom_fields: custom,
+            locale: String::new(),
+            source_id: None,
+            source_revision: None,
         }
     }
 

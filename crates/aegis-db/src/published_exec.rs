@@ -161,7 +161,7 @@ macro_rules! impl_published_columns {
                         "SELECT v.snapshot_json, p.status, p.published_at, p.unpublish_at, p.updated_at \
                          FROM _aegis_content_publications p \
                          JOIN _aegis_content_versions v ON v.content_type = p.content_type AND v.content_id = p.content_id AND v.revision = p.revision \
-                         WHERE p.content_type = {} AND p.status = 'published'",
+                         WHERE p.content_type = {} AND p.status = 'published' AND p.i18n_locale = ''",
                         $crate::published_columns::placeholder($dialect, 1)
                     ))
                     .bind(table.content_type.clone())

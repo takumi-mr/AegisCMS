@@ -350,6 +350,9 @@ mod tests {
             comments_open: Some(true),
             fields: HashMap::from([("excerpt".to_string(), json!("E"))]),
             relations: HashMap::from([("r".to_string(), sample_relation.clone())]),
+            locale: Some("ja".to_string()),
+            source_id: Some("id-0".to_string()),
+            outdated: Some(false),
         };
         let full_resp_keys: BTreeSet<String> = serde_json::to_value(&full_resp)
             .unwrap()
@@ -380,6 +383,8 @@ mod tests {
             updated_at: "2026-01-01T00:00:00Z".to_string(),
             fields: HashMap::from([("excerpt".to_string(), json!("E"))]),
             relations: HashMap::from([("r".to_string(), sample_relation)]),
+            locale: Some("ja".to_string()),
+            source_id: Some("id-0".to_string()),
         };
         let summary_resp_keys: BTreeSet<String> = serde_json::to_value(&summary_resp)
             .unwrap()

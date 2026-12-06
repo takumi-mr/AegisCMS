@@ -33,6 +33,9 @@ fn product(id: &str, brand: &str, price: i64, on_sale: bool, day: u32) -> Conten
             ("price".to_string(), json!(price)),
             ("on_sale".to_string(), json!(on_sale)),
         ]),
+        locale: String::new(),
+        source_id: None,
+        source_revision: None,
     }
 }
 
