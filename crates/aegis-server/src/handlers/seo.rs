@@ -325,7 +325,7 @@ pub async fn get_sitemap_xml(State(state): State<Arc<AppState>>, headers: Header
             offset: 0,
             ..Default::default()
         };
-        if let Ok(page) = state.db.list_published_contents_page(schema, &query).await {
+        if let Ok(page) = crate::i18n::list_published(&state, schema, &query).await {
             let now = jiff::Timestamp::now();
             for item in page.records {
                 if !super::content::is_currently_published(
@@ -393,7 +393,7 @@ pub async fn get_sitemap_xml(State(state): State<Arc<AppState>>, headers: Header
             offset: 0,
             ..Default::default()
         };
-        let Ok(page) = state.db.list_published_contents_page(schema, &query).await else {
+        let Ok(page) = crate::i18n::list_published(&state, schema, &query).await else {
             continue;
         };
         let now = jiff::Timestamp::now();
@@ -431,7 +431,7 @@ pub async fn get_sitemap_xml(State(state): State<Arc<AppState>>, headers: Header
             offset: 0,
             ..Default::default()
         };
-        if let Ok(page) = state.db.list_published_contents_page(schema, &query).await {
+        if let Ok(page) = crate::i18n::list_published(&state, schema, &query).await {
             let now = jiff::Timestamp::now();
             for item in page.records {
                 if !super::content::is_currently_published(
@@ -493,7 +493,7 @@ pub async fn get_sitemap_xml(State(state): State<Arc<AppState>>, headers: Header
                 offset: 0,
                 ..Default::default()
             };
-            if let Ok(page) = state.db.list_published_contents_page(schema, &query).await {
+            if let Ok(page) = crate::i18n::list_published(&state, schema, &query).await {
                 let now = jiff::Timestamp::now();
                 for item in page.records {
                     if !super::content::is_currently_published(
@@ -530,7 +530,7 @@ pub async fn get_sitemap_xml(State(state): State<Arc<AppState>>, headers: Header
             offset: 0,
             ..Default::default()
         };
-        if let Ok(page) = state.db.list_published_contents_page(schema, &query).await {
+        if let Ok(page) = crate::i18n::list_published(&state, schema, &query).await {
             let now = jiff::Timestamp::now();
             for item in page.records {
                 if !super::content::is_currently_published(
@@ -554,6 +554,67 @@ pub async fn get_sitemap_xml(State(state): State<Arc<AppState>>, headers: Header
                 xml.push_str("    <changefreq>monthly</changefreq>\n");
                 xml.push_str("    <priority>0.6</priority>\n");
                 xml.push_str("  </url>\n");
+            }
+        }
+    }
+
+    // 3. 翻訳版（言語ごとのトップページと一覧、公開中の翻訳版の詳細ページ）
+    if state.config.i18n.enabled() {
+        let mut types: Vec<String> = vec!["article".to_string(), "page".to_string()];
+        types.extend(
+            state
+                .public_paths
+                .keys()
+                .filter(|t| t.as_str() != "article")
+                .cloned(),
+        );
+        for locale in state
+            .config
+            .i18n
+            .locales
+            .iter()
+            .filter(|l| **l != state.config.i18n.default_locale)
+        {
+            for path in ["/".to_string(), state.article_prefix().to_string()] {
+                xml.push_str(&format!(
+                    "  <url>\n    <loc>{}/{}{}</loc>\n    <changefreq>daily</changefreq>\n  </url>\n",
+                    escape_html(&base_url),
+                    escape_html(locale),
+                    if path == "/" { String::new() } else { escape_html(&path) }
+                ));
+            }
+            for content_type in &types {
+                let Some(schema) = schemas.get(content_type) else {
+                    continue;
+                };
+                for item in
+                    crate::i18n::published_translations(&state, schema, locale, Some(1000)).await
+                {
+                    let path = crate::handlers::public::public_content_path(
+                        &state,
+                        content_type,
+                        &item.slug,
+                    );
+                    xml.push_str("  <url>\n");
+                    xml.push_str(&format!(
+                        "    <loc>{}/{}{}</loc>\n",
+                        escape_html(&base_url),
+                        escape_html(locale),
+                        if path == "/" {
+                            String::new()
+                        } else {
+                            escape_html(&path)
+                        }
+                    ));
+                    if let Some(lm) = format_lastmod(Some(&item.updated_at))
+                        .or_else(|| format_lastmod(item.published_at.as_deref()))
+                    {
+                        xml.push_str(&format!("    <lastmod>{}</lastmod>\n", lm));
+                    }
+                    xml.push_str("    <changefreq>monthly</changefreq>\n");
+                    xml.push_str("    <priority>0.6</priority>\n");
+                    xml.push_str("  </url>\n");
+                }
             }
         }
     }

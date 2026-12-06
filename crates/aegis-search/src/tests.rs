@@ -11,6 +11,7 @@ fn doc(content_type: &str, id: &str, title: &str, body: &str) -> SearchDocument 
         published_at: Some("2026-10-01T00:00:00Z".into()),
         category_id: None,
         tags: Vec::new(),
+        locale: String::new(),
     }
 }
 

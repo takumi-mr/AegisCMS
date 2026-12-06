@@ -283,6 +283,15 @@ pub fn build_extra_head(
 ) -> String {
     let site = state.site();
     let seo = state.seo();
+    // 言語の接頭辞（`/en`）の付いた URL を正とする。翻訳が無く既定の言語の内容を出したときは、その URL を正とする
+    let localized_path = path.map(|p| {
+        if crate::i18n::fell_back() {
+            p.to_string()
+        } else {
+            format!("{}{}", crate::i18n::prefix(), p)
+        }
+    });
+    let path = localized_path.as_deref();
     let head_params = crate::seo::PageHeadParams {
         site_title: &site.title,
         theme_description: &state.config.theme.site_description,
@@ -314,8 +323,10 @@ pub fn build_extra_head(
         .server
         .normalized_base_path()
         .unwrap_or_default();
-    let feed_link =
-        crate::handlers::feed::feed_link_tag(&site.title, &format!("{}/feed.xml", base_path));
+    let feed_link = crate::handlers::feed::feed_link_tag(
+        &site.title,
+        &format!("{}{}/feed.xml", base_path, crate::i18n::prefix()),
+    );
     extra_head.push_str("\n  ");
     extra_head.push_str(&feed_link);
     // oEmbed の発見用リンク（コンテンツのページだけ。絶対 URL が分かる `canonical_base_url` が要る）
@@ -367,9 +378,11 @@ pub(crate) fn set_public_url(state: &AppState, item: &mut aegis_core::ContentSum
         .normalized_base_path()
         .unwrap_or_default();
     let path = crate::handlers::public::public_content_path(state, &item.content_type, &item.slug);
+    // 翻訳版の一覧では、リンクも同じ言語の接頭辞にする
+    let prefix = crate::i18n::prefix();
     item.fields.insert(
         "url".to_string(),
-        serde_json::Value::String(format!("{base}{path}")),
+        serde_json::Value::String(format!("{base}{prefix}{path}")),
     );
 }
 
@@ -418,7 +431,12 @@ pub async fn render_page(
         set_public_url(state, item);
     }
 
+    // 言語の切り替えと、検索エンジンへの `hreflang`（ほかの言語のページがあるときだけ）
+    let languages =
+        crate::i18n::page_languages(state, schema, &page.content_type, &page.slug, &path).await;
+    extra_head.push_str(&crate::i18n::hreflang_tags(state, &languages));
     let mut ctx = PageRenderContext {
+        languages: crate::i18n::language_links(state, &languages),
         template: page.template,
         content_type: page.content_type,
         title: page.title,
@@ -455,7 +473,7 @@ pub async fn render_page(
 
     state
         .theme
-        .render(&ctx.template, &ctx)
+        .render_in(&crate::i18n::current(), &ctx.template, &ctx)
         .map_err(|e| e.to_string())
 }
 

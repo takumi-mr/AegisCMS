@@ -122,7 +122,7 @@ async fn published_records(state: &AppState, tag_id: Option<&str>) -> Vec<Conten
             tag_id: tag_id.map(str::to_string),
             ..Default::default()
         };
-        match state.db.list_published_contents_page(&schema, &query).await {
+        match crate::i18n::list_published(state, &schema, &query).await {
             Ok(page) => out.extend(
                 page.records
                     .into_iter()
@@ -306,7 +306,7 @@ pub async fn render_tag(
     let resp = themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     );
     crate::cdn::apply_cache_tags(&state, resp, &cache_tags)
@@ -368,7 +368,7 @@ pub async fn render_tags_index(State(state): State<Arc<AppState>>) -> Response {
     let resp = themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     );
     crate::cdn::apply_cache_tags(&state, resp, &cache_tags)

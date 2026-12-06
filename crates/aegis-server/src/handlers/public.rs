@@ -67,6 +67,7 @@ async fn nearest_published(
                     id: id.clone(),
                     category_id: category.map(str::to_string),
                     limit: BATCH,
+                    locale: crate::i18n::list_filter(),
                 },
             )
             .await
@@ -165,7 +166,7 @@ pub async fn render_not_found(state: &AppState, message: &str) -> Response {
 
     let rendered = state
         .theme
-        .render(&final_ctx.template, &final_ctx)
+        .render_in(&crate::i18n::current(), &final_ctx.template, &final_ctx)
         .unwrap_or_else(|_| "<h1>404 Not Found</h1>".to_string());
 
     (StatusCode::NOT_FOUND, Html(rendered)).into_response()
@@ -326,6 +327,8 @@ pub async fn render_custom_list(
         .server
         .normalized_base_path()
         .unwrap_or_default();
+    // 言語の接頭辞（`/en`）の下のページは、リンクも同じ言語の URL にする
+    let base_path = format!("{}{}", base_path, crate::i18n::prefix());
     let mut tags = crate::cdn::CacheTags::new();
     tags.add_url(&prefix);
     let mut extra_head = render::site_page_context(&state).extra_head;
@@ -370,6 +373,8 @@ pub async fn render_category(
         .server
         .normalized_base_path()
         .unwrap_or_default();
+    // 言語の接頭辞（`/en`）の下のページは、リンクも同じ言語の URL にする
+    let base_path = format!("{}{}", base_path, crate::i18n::prefix());
 
     let mut tags = crate::cdn::CacheTags::new();
     tags.add_url(&format!("/category/{}", category.slug));
@@ -457,7 +462,7 @@ pub(crate) async fn list_published_articles(
             offset,
             ..Default::default()
         };
-        return state.db.list_published_contents_page(schema, &query).await;
+        return crate::i18n::list_published(state, schema, &query).await;
     };
     // タグの絞り込みは、結びつきのテーブルを引いて DB が行う
     if let ArticleFilter::Tag(tag_id) = filter {
@@ -468,7 +473,7 @@ pub(crate) async fn list_published_articles(
             offset,
             ..Default::default()
         };
-        return state.db.list_published_contents_page(schema, &query).await;
+        return crate::i18n::list_published(state, schema, &query).await;
     }
     // カテゴリの絞り込みは、公開の記録の列で DB が行う（ページ送りも含めて全件を読まない）
     if let ArticleFilter::Field(field, value) = filter {
@@ -480,7 +485,7 @@ pub(crate) async fn list_published_articles(
                 offset,
                 ..Default::default()
             };
-            return state.db.list_published_contents_page(schema, &query).await;
+            return crate::i18n::list_published(state, schema, &query).await;
         }
     }
     // それ以外の絞り込みは、公開版を全件読んでから行う
@@ -488,10 +493,7 @@ pub(crate) async fn list_published_articles(
         status,
         ..ContentListQuery::default()
     };
-    let all = state
-        .db
-        .list_published_contents_page(schema, &query)
-        .await?;
+    let all = crate::i18n::list_published(state, schema, &query).await?;
     let matching: Vec<_> = all
         .records
         .into_iter()
@@ -602,6 +604,8 @@ async fn summarize_records(
         .server
         .normalized_base_path()
         .unwrap_or_default();
+    // 言語の接頭辞（`/en`）の下のページは、リンクも同じ言語の URL にする
+    let base_path = format!("{}{}", base_path, crate::i18n::prefix());
     let mut content_types: Vec<String> = Vec::new();
     for r in &records {
         if !content_types.contains(&r.content_type) {
@@ -736,6 +740,8 @@ async fn render_article_list(state: &AppState, view: ArticleListView) -> Respons
         .server
         .normalized_base_path()
         .unwrap_or_default();
+    // 言語の接頭辞（`/en`）の下のページは、リンクも同じ言語の URL にする
+    let base_path = format!("{}{}", base_path, crate::i18n::prefix());
     let page_url = |n: u64| {
         if n <= 1 {
             format!("{}{}", base_path, view.path)
@@ -776,7 +782,7 @@ async fn render_article_list(state: &AppState, view: ArticleListView) -> Respons
     let resp = themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     );
     crate::cdn::apply_cache_tags(state, resp, &tags)
@@ -849,7 +855,7 @@ async fn render_content_detail(
         None => return render_not_found(state, "Content schema not found").await,
     };
 
-    let maybe_record = match state.db.get_published_content(&schema, &slug).await {
+    let maybe_record = match crate::i18n::published(state, &schema, &slug).await {
         Ok(rec) => rec,
         Err(e) => {
             tracing::error!("Database error fetching article '{}': {}", slug, e);
@@ -896,7 +902,16 @@ async fn render_content_detail(
     };
 
     let mut tags = crate::cdn::CacheTags::new();
-    tags.add_url(&public_content_path(state, content_type, &record.slug));
+    // 言語ごとの URL のタグ。原文の `id` のタグも付け、原文の更新で全言語のページを無効にする
+    tags.add_url(&format!(
+        "{}{}",
+        crate::i18n::prefix(),
+        public_content_path(state, content_type, &record.slug)
+    ));
+    tags.add_dependency(
+        content_type,
+        record.source_id.as_deref().unwrap_or(&record.id),
+    );
     tags.add_dependency("site", "global");
     tags.add_dependency(content_type, &record.id);
     tags.add_dependency(content_type, &record.slug);
@@ -1000,9 +1015,7 @@ async fn render_fixed_page(
         let schemas = state.schemas.read().await;
         schemas.get("page").cloned()
     }?;
-    let record = state
-        .db
-        .get_published_content(&schema, slug)
+    let record = crate::i18n::published(state, &schema, slug)
         .await
         .ok()
         .flatten()
@@ -1057,8 +1070,10 @@ async fn render_fixed_page(
         _ => "page.html".to_string(),
     };
     let mut tags = crate::cdn::CacheTags::new();
-    tags.add_url(&format!("/{}", record.slug));
-    tags.add_url(path);
+    let prefix = crate::i18n::prefix();
+    tags.add_url(&format!("{prefix}/{}", record.slug));
+    tags.add_url(&format!("{prefix}{path}"));
+    tags.add_dependency("page", record.source_id.as_deref().unwrap_or(&record.id));
     tags.add_dependency("site", "global");
     tags.add_dependency("page", &record.id);
     tags.add_dependency("page", &record.slug);
@@ -1115,7 +1130,7 @@ pub async fn render_page_or_slug(
 
     let now = jiff::Timestamp::now();
     if let Some(schema) = article_schema {
-        if let Ok(Some(record)) = state.db.get_published_content(&schema, &slug).await {
+        if let Ok(Some(record)) = crate::i18n::published(&state, &schema, &slug).await {
             if is_currently_published(&record.status, record.unpublish_at.as_deref(), now) {
                 let gate = access::gate(
                     &state,
@@ -1147,8 +1162,14 @@ pub async fn render_page_or_slug(
                 };
 
                 let mut tags = crate::cdn::CacheTags::new();
-                tags.add_url(&format!("/{}", record.slug));
-                tags.add_url(&format!("{}/{}", state.article_prefix(), record.slug));
+                let prefix = crate::i18n::prefix();
+                tags.add_url(&format!("{prefix}/{}", record.slug));
+                tags.add_url(&format!(
+                    "{prefix}{}/{}",
+                    state.article_prefix(),
+                    record.slug
+                ));
+                tags.add_dependency("article", record.source_id.as_deref().unwrap_or(&record.id));
                 tags.add_dependency("site", "global");
                 tags.add_dependency("article", &record.id);
                 tags.add_dependency("article", &record.slug);

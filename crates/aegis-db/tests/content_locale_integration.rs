@@ -156,6 +156,83 @@ where
         .unwrap();
     assert_eq!(en.source_revision, Some(7));
 
+    // 公開版: 同じ slug を言語ごとに公開でき、言語を指定して引ける
+    let publish = |mut record: ContentRecord, locale: &str, source: Option<&str>| {
+        record.status = "published".to_string();
+        record.published_at = Some("2026-01-03T00:00:00Z".to_string());
+        record.locale = locale.to_string();
+        record.source_id = source.map(str::to_string);
+        record
+    };
+    for record in [
+        publish(record("p1", "pub"), "", None),
+        publish(record("p2", "pub"), "en", Some("p1")),
+    ] {
+        let version = aegis_db::ContentVersionRecord {
+            content_type: record.content_type.clone(),
+            content_id: record.id.clone(),
+            revision: 0,
+            snapshot_json: serde_json::to_string(&record).unwrap(),
+            created_at: "2026-01-03T00:00:00Z".to_string(),
+            created_by: None,
+            change_note: None,
+        };
+        adapter
+            .insert_content_with_versions(
+                &schema,
+                &record,
+                &[version],
+                aegis_db::ContentPublicationChange::PublishVersion(0),
+            )
+            .await
+            .unwrap();
+    }
+    let published = |locale: &'static str| {
+        let (adapter, schema) = (&adapter, &schema);
+        async move {
+            adapter
+                .get_published_content_in(schema, "pub", locale)
+                .await
+                .unwrap()
+                .map(|r| (r.id, r.locale))
+        }
+    };
+    assert_eq!(published("").await, Some(("p1".into(), "".into())));
+    assert_eq!(published("en").await, Some(("p2".into(), "en".into())));
+    assert_eq!(published("fr").await, None);
+    // 公開の一覧も言語で分かれ、`id` なら言語を問わない
+    let published_ids = |filter: LocaleFilter| {
+        let (adapter, schema) = (&adapter, &schema);
+        async move {
+            adapter
+                .list_published_contents_page(
+                    schema,
+                    &ContentListQuery {
+                        status: Some("published".to_string()),
+                        locale: filter,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap()
+                .records
+                .into_iter()
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(published_ids(LocaleFilter::Source).await, ["p1"]);
+    assert_eq!(published_ids(LocaleFilter::Only("en".into())).await, ["p2"]);
+    assert_eq!(published_ids(LocaleFilter::All).await.len(), 2);
+    assert_eq!(
+        adapter
+            .get_published_content_in(&schema, "p2", "")
+            .await
+            .unwrap()
+            .map(|r| r.locale),
+        Some("en".to_string())
+    );
+
     let columns = adapter.content_columns(&schema).await.unwrap();
     let column = |name: &str| columns.iter().find(|c| c.name == name).cloned().unwrap();
     assert!(!column("slug").unique);

@@ -153,6 +153,10 @@ pub(crate) async fn build_feed(
     filter: Option<&ArticleFilter>,
     mut tags: CacheTags,
 ) -> Response {
+    // 言語の接頭辞（`/en`）の付いたフィードは、リンクも同じ言語の URL にする
+    let prefix = crate::i18n::prefix();
+    let self_path = &format!("{prefix}{self_path}");
+    let alternate_path = &format!("{prefix}{alternate_path}");
     tags.add_dependency("site", "global");
     for content_type in content_types {
         tags.add_dependency("collection", content_type);
@@ -210,8 +214,9 @@ pub(crate) async fn build_feed(
             escape_html(&record.title)
         ));
         entries.push_str(&format!(
-            "    <link rel=\"alternate\" type=\"text/html\" href=\"{}{}\"/>\n",
+            "    <link rel=\"alternate\" type=\"text/html\" href=\"{}{}{}\"/>\n",
             escape_html(&base_url),
+            escape_html(&prefix),
             escape_html(&crate::handlers::public::public_content_path(
                 state,
                 content_type,
@@ -220,8 +225,9 @@ pub(crate) async fn build_feed(
         ));
         // スラッグを変えても同じ記事とわかるよう、ID は記事の ID の URL（<接頭辞>/{id} でも開ける）
         entries.push_str(&format!(
-            "    <id>{}{}</id>\n",
+            "    <id>{}{}{}</id>\n",
             escape_html(&base_url),
+            escape_html(&prefix),
             escape_html(&crate::handlers::public::public_content_path(
                 state,
                 content_type,

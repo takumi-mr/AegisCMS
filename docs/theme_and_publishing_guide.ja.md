@@ -122,7 +122,8 @@ AegisCMS では Jinja2 / Django 互換で高速・軽量・堅牢なテンプレ
 
 - `base_path`: サイトを公開しているパス（`[server].base_path`、例: `/cms`。ルートで公開している場合は空文字）。サイト内へのリンクやテーマアセットは `{{ base_path }}/articles/{{ item.slug }}`、`{{ base_path }}/theme/assets/style.css` のように先頭に付けてください。付けなくてもルート公開では動きますが、サブパス配下（[設定リファレンス](./configuration.ja.md#42-サブパスで公開する)）ではリンク切れになります。
 - `admin_url`: Admin Studio へのリンクの URL（`base_path` と `[server].admin_path` 込み、例: `/cms/admin/`）。**出さない設定のときは空文字**なので、`{% if admin_url %}<a href="{{ admin_url }}">...</a>{% endif %}` のように囲んでください（`/admin/` を直接書くと、`admin_path` を変えたサイトでリンク切れになるうえ、隠したいパスを公開してしまいます）。出す条件は `[theme].show_admin_link`。
-- `locale`: 表示言語（`[theme].locale`、`en` / `ja`。`<html lang="{{ locale }}">` に使う）。
+- `locale`: 表示言語（`[theme].locale`、`en` / `ja`。`<html lang="{{ locale }}">` に使う）。[言語の接頭辞のページ](i18n.ja.md)（`/en/...`）ではその言語で、`base_path` と `articles_url` に接頭辞が入ります。
+- `languages`: そのページのほかの言語の版（`{ locale, url, current }`。[多言語対応](i18n.ja.md)が無効なら空）。言語の切り替えに使います。
 - `t("キー", n=件数, 名前=値)`: 組み込みの文言を表示言語で返す関数（例: `{{ t("nav.home") }}` → `Home` / `ホーム`）。キーは `crates/aegis-theme/src/messages.rs` の表にある。`n` を渡すと単数・複数（`キー.one` / `キー.other`）を選び、`{名前}` の位置に値を（HTML エスケープして）差し込む。結果はエスケープ済みの文字列で、`<strong>` などを含むものがある。独自の文言はテーマの中に直接書く。
 - `show_powered_by`: フッターに「Powered by AegisCMS」などの表記を出すか（`[theme].show_powered_by`、既定は `true`）。独自テーマでも表記は `{% if show_powered_by %}...{% endif %}` で囲んでください。
 - `pagination`（`index.html` のみ）: `page`（1 始まり）、`per_page`、`total_items`、`total_pages`、`prev_url` / `next_url`（`base_path` 込み。無ければ空）。例:

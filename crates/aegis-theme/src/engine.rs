@@ -87,6 +87,8 @@ struct Globals {
     admin_url: Option<String>,
     show_powered_by: bool,
     locale: String,
+    /// 公開 URL の言語の接頭辞（`en`。原文の言語は空）。`base_path` と `locale` に反映する
+    url_locale: String,
     /// アクティブなテーマの文言（`locales/`）。`t()` が組み込みの文言より先に探す
     theme_messages: Arc<crate::messages::ThemeMessages>,
 }
@@ -112,7 +114,8 @@ struct ThemeEngineInner {
     /// テンプレートをリクエストごとに読み直す（`[theme].reload_templates`、テーマ開発用）
     reload_templates: bool,
     /// コンパイル済みテンプレートを保持する環境。テーマ・テンプレート・ベースパスの変更で破棄する
-    environment: Option<Arc<Environment<'static>>>,
+    /// 言語の接頭辞（空は原文の言語）ごとの環境。接頭辞の言語は `base_path` に入る
+    environments: HashMap<String, Arc<Environment<'static>>>,
 }
 
 #[derive(Clone)]
@@ -167,7 +170,7 @@ impl ThemeEngine {
                 show_powered_by: true,
                 locale: "en".to_string(),
                 reload_templates: false,
-                environment: None,
+                environments: HashMap::new(),
             })),
         }
     }
@@ -178,7 +181,7 @@ impl ThemeEngine {
         {
             let mut inner = self.inner.write().unwrap();
             inner.base_path = base_path.to_string();
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -190,7 +193,7 @@ impl ThemeEngine {
         {
             let mut inner = self.inner.write().unwrap();
             inner.articles_path = articles_path.to_string();
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -201,7 +204,7 @@ impl ThemeEngine {
         {
             let mut inner = self.inner.write().unwrap();
             inner.queries = queries;
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -213,7 +216,7 @@ impl ThemeEngine {
         {
             let mut inner = self.inner.write().unwrap();
             inner.admin_url = Some(url.to_string());
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -224,7 +227,7 @@ impl ThemeEngine {
         {
             let mut inner = self.inner.write().unwrap();
             inner.show_powered_by = show;
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -240,7 +243,7 @@ impl ThemeEngine {
             } else {
                 "en".to_string()
             };
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -251,7 +254,7 @@ impl ThemeEngine {
         {
             let mut inner = self.inner.write().unwrap();
             inner.reload_templates = reload;
-            inner.environment = None;
+            inner.environments.clear();
         }
         self
     }
@@ -316,7 +319,7 @@ impl ThemeEngine {
         inner.active_theme = target_id.to_string();
         inner.active_csp = active_csp;
         inner.theme_templates_dir = theme_templates_dir;
-        inner.environment = None;
+        inner.environments.clear();
 
         tracing::info!("AegisCMS active theme switched to '{}'", target_id);
         Ok(())
@@ -549,14 +552,14 @@ impl ThemeEngine {
         inner
             .dynamic_templates
             .insert(name.to_string(), content.to_string());
-        inner.environment = None;
+        inner.environments.clear();
     }
 
     /// 登録済みの動的テンプレートを削除する
     pub fn unregister_template(&self, name: &str) {
         let mut inner = self.inner.write().unwrap();
         inner.dynamic_templates.remove(name);
-        inner.environment = None;
+        inner.environments.clear();
     }
 
     /// この名前のテンプレートがあるか（テーマのもの、組み込み、登録済みの動的なもの）
@@ -566,7 +569,18 @@ impl ThemeEngine {
 
     /// テンプレートと PageRenderContext から HTML を描画する
     pub fn render(&self, template_name: &str, ctx: &PageRenderContext) -> Result<String> {
-        let env = self.environment();
+        self.render_in("", template_name, ctx)
+    }
+
+    /// `render` を、言語の接頭辞 `url_locale`（`en`。原文の言語は空）の公開ページとして描画する。
+    /// テンプレートの `base_path` と `articles_url` に接頭辞が入り、`locale` がその言語になる
+    pub fn render_in(
+        &self,
+        url_locale: &str,
+        template_name: &str,
+        ctx: &PageRenderContext,
+    ) -> Result<String> {
+        let env = self.environment_in(url_locale);
 
         let template = env.get_template(template_name).map_err(|e| {
             AegisError::Theme(format!("Template error for '{}': {}", template_name, e))
@@ -708,11 +722,16 @@ impl ThemeEngine {
 
     /// 描画に使う環境（キャッシュがあれば再利用し、無ければ作ってキャッシュする）
     fn environment(&self) -> Arc<Environment<'static>> {
-        if let Some(env) = &self.inner.read().unwrap().environment {
+        self.environment_in("")
+    }
+
+    /// 言語の接頭辞 `url_locale` の公開ページ用の環境（空なら原文の言語）
+    fn environment_in(&self, url_locale: &str) -> Arc<Environment<'static>> {
+        if let Some(env) = self.inner.read().unwrap().environments.get(url_locale) {
             return env.clone();
         }
         let mut inner = self.inner.write().unwrap();
-        if let Some(env) = &inner.environment {
+        if let Some(env) = inner.environments.get(url_locale) {
             return env.clone();
         }
         let env = Arc::new(Self::build_environment(
@@ -725,19 +744,29 @@ impl ThemeEngine {
                 admin_url: inner.admin_url.clone(),
                 show_powered_by: inner.show_powered_by,
                 locale: inner.locale.clone(),
+                url_locale: url_locale.to_string(),
                 // `templates/` の親がテーマのディレクトリ。組み込みのテーマには文言のファイルが無い
                 theme_messages: Arc::new(
                     inner
                         .theme_templates_dir
                         .as_deref()
                         .and_then(Path::parent)
-                        .map(|dir| crate::messages::ThemeMessages::load(dir, &inner.locale))
+                        .map(|dir| {
+                            let messages_locale = if crate::messages::is_supported(url_locale) {
+                                url_locale
+                            } else {
+                                inner.locale.as_str()
+                            };
+                            crate::messages::ThemeMessages::load(dir, messages_locale)
+                        })
                         .unwrap_or_default(),
                 ),
             },
         ));
         if !inner.reload_templates {
-            inner.environment = Some(env.clone());
+            inner
+                .environments
+                .insert(url_locale.to_string(), env.clone());
         }
         env
     }
@@ -755,9 +784,23 @@ impl ThemeEngine {
             articles_path,
             admin_url,
             show_powered_by,
-            locale,
+            locale: site_locale,
+            url_locale,
             theme_messages,
         } = globals;
+        // 言語の接頭辞の付いた公開ページ: 内部のリンクは `{base_path}/{言語}/...` になる。管理画面へのリンクと
+        // 文言の言語は、接頭辞に依らない（文言は、その言語の文言があれば、その言語）
+        let site_base_path = base_path.clone();
+        let base_path = if url_locale.is_empty() {
+            base_path
+        } else {
+            format!("{}/{}", base_path, url_locale)
+        };
+        let locale = if !url_locale.is_empty() && crate::messages::is_supported(&url_locale) {
+            url_locale.clone()
+        } else {
+            site_locale
+        };
         let mut env = Environment::new();
 
         env.add_filter("date_short", |val: minijinja::Value| -> String {
@@ -813,7 +856,7 @@ impl ThemeEngine {
 
         // `[server].base_path` の正規化済みの値（URL で安全な文字のみ）なので自動エスケープ（`/` → `&#x2f;`）しない
         // `base_path` と `[server].admin_path` の検証済みの値から作る URL（URL で安全な文字のみ）
-        let admin_url = admin_url.unwrap_or_else(|| format!("{}/admin/", base_path));
+        let admin_url = admin_url.unwrap_or_else(|| format!("{}/admin/", site_base_path));
         env.add_global(
             "queries",
             minijinja::Value::from_object(QueriesObject(queries)),
@@ -828,7 +871,15 @@ impl ThemeEngine {
         env.add_global("show_powered_by", show_powered_by);
         // テーマの文言（`locales/`）→ 組み込みの文言。値は HTML エスケープして差し込み、結果は安全な文字列として
         // 返す（文言はテンプレートと同じく信頼する。`<strong>` のようなマークアップを含むものがある）
-        env.add_global("locale", locale.clone());
+        // `<html lang>` 用。接頭辞の言語があればそれ、無ければ文言の言語
+        env.add_global(
+            "locale",
+            if url_locale.is_empty() {
+                locale.clone()
+            } else {
+                url_locale
+            },
+        );
         env.add_function(
             "t",
             move |key: &str, kwargs: minijinja::value::Kwargs| -> minijinja::Value {
@@ -1608,6 +1659,7 @@ mod tests {
                 admin_url: None,
                 show_powered_by: true,
                 locale: "en".to_string(),
+                url_locale: String::new(),
                 theme_messages: Default::default(),
             },
         );

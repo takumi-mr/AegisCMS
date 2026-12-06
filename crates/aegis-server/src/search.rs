@@ -67,6 +67,8 @@ pub struct SearchRequest {
     pub category: Option<String>,
     /// このタグ（slug または ID）のものだけ
     pub tag: Option<String>,
+    /// この言語のものだけ（空文字は原文の言語）
+    pub locale: String,
     pub sort: SearchSort,
     pub limit: usize,
     pub offset: usize,
@@ -122,6 +124,7 @@ impl SiteSearch {
                 content_types: &request.content_types,
                 category: request.category.as_deref(),
                 tag: request.tag.as_deref(),
+                locale: Some(request.locale.as_str()),
                 sort: request.sort,
                 limit: request.limit,
                 offset: request.offset,
@@ -162,11 +165,20 @@ fn to_document(state: &AppState, record: &ContentRecord, tags: Vec<String>) -> S
         slug: record.slug.clone(),
         title: record.title.clone(),
         body: body.trim().to_string(),
-        url: crate::handlers::public::public_content_path(
-            state,
-            &record.content_type,
-            &record.slug,
-        ),
+        // 翻訳版のページは、言語の接頭辞の付いた URL
+        url: if record.locale.is_empty() {
+            crate::handlers::public::public_content_path(state, &record.content_type, &record.slug)
+        } else {
+            format!(
+                "/{}{}",
+                record.locale,
+                crate::handlers::public::public_content_path(
+                    state,
+                    &record.content_type,
+                    &record.slug,
+                )
+            )
+        },
         published_at: record.published_at.clone(),
         category_id: record
             .custom_fields
@@ -175,6 +187,7 @@ fn to_document(state: &AppState, record: &ContentRecord, tags: Vec<String>) -> S
             .filter(|c| !c.is_empty())
             .map(str::to_string),
         tags,
+        locale: record.locale.clone(),
     }
 }
 
@@ -195,7 +208,7 @@ pub async fn rebuild(state: &AppState) {
             status: Some(STATUS_PUBLISHED.to_string()),
             ..ContentListQuery::default()
         };
-        match state.db.list_published_contents_page(&schema, &query).await {
+        match crate::i18n::list_published(state, &schema, &query).await {
             Ok(page) => {
                 let published: Vec<_> = page
                     .records
@@ -236,6 +249,19 @@ pub async fn rebuild(state: &AppState) {
                     let tags = tags_by_id.get(&r.id).cloned().unwrap_or_default();
                     to_document(state, &r, tags)
                 }));
+                // 翻訳版（原文も公開中のもの）
+                for locale in state
+                    .config
+                    .i18n
+                    .locales
+                    .iter()
+                    .filter(|l| **l != state.config.i18n.default_locale)
+                {
+                    for r in crate::i18n::published_translations(state, &schema, locale, None).await
+                    {
+                        docs.push(to_document(state, &r, Vec::new()));
+                    }
+                }
             }
             Err(e) => {
                 tracing::error!(
@@ -256,7 +282,67 @@ pub async fn rebuild(state: &AppState) {
     }
 }
 
-/// 1 件を DB から読み直して索引に反映する（公開中なら追加・置き換え、そうでなければ除く）
+/// 1 件の索引への変更（公開中なら追加・置き換え、そうでなければ除く）。読めなければ `None`
+async fn change_for(
+    state: &AppState,
+    schema: &aegis_schema::SchemaDefinition,
+    content_type: &str,
+    id: &str,
+) -> Option<SearchChange> {
+    let record = match state.db.get_published_content(schema, id).await {
+        Ok(record) => record,
+        Err(e) => {
+            tracing::warn!(
+                "Could not read {} {} for the search index: {}",
+                content_type,
+                id,
+                e
+            );
+            return None;
+        }
+    };
+    let now = jiff::Timestamp::now();
+    let live = record
+        .filter(|r| r.id == id)
+        .filter(|r| is_currently_published(&r.status, r.unpublish_at.as_deref(), now));
+    // 翻訳版は、原文も公開中のときだけ索引に入れる
+    let live = match live {
+        Some(mut record) if record.is_translation() => {
+            crate::i18n::show_translation(state, schema, &mut record)
+                .await
+                .then_some(record)
+        }
+        other => other,
+    };
+    Some(match live {
+        Some(record) => {
+            let tags = if state.tags.is_some() && !record.is_translation() {
+                match state.db.list_content_tags(content_type, id).await {
+                    Ok(tags) => tag_tokens(tags),
+                    Err(e) => {
+                        tracing::warn!(
+                            "Could not read tags for {} {} for search index: {}",
+                            content_type,
+                            id,
+                            e
+                        );
+                        Vec::new()
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            SearchChange::Upsert(to_document(state, &record, tags))
+        }
+        None => SearchChange::Remove {
+            content_type: content_type.to_string(),
+            id: id.to_string(),
+        },
+    })
+}
+
+/// 1 件を DB から読み直して索引に反映する（公開中なら追加・置き換え、そうでなければ除く）。
+/// 原文なら、翻訳版も読み直す（原文の公開・非公開で、翻訳版の見え方も変わる）
 pub async fn refresh(state: &AppState, content_type: &str, id: &str) {
     let Some(search) = state.search.clone() else {
         return;
@@ -265,54 +351,36 @@ pub async fn refresh(state: &AppState, content_type: &str, id: &str) {
         return;
     }
     let _turn = search.write.lock().await;
-    let schema = state.schemas.read().await.get(content_type).cloned();
-    let record = match &schema {
-        Some(schema) => match state.db.get_published_content(schema, id).await {
-            Ok(record) => record,
-            Err(e) => {
-                tracing::warn!(
-                    "Could not read {} {} for the search index: {}",
-                    content_type,
-                    id,
-                    e
-                );
-                return;
-            }
-        },
-        None => None,
+    let Some(schema) = state.schemas.read().await.get(content_type).cloned() else {
+        return;
     };
-    let now = jiff::Timestamp::now();
-    let is_pub = record
-        .as_ref()
-        .filter(|r| r.id == id)
-        .is_some_and(|r| is_currently_published(&r.status, r.unpublish_at.as_deref(), now));
-    let change = if is_pub {
-        let record = record.unwrap();
-        let tags = if state.tags.is_some() {
-            match state.db.list_content_tags(content_type, id).await {
-                Ok(tags) => tag_tokens(tags),
-                Err(e) => {
-                    tracing::warn!(
-                        "Could not read tags for {} {} for search index: {}",
-                        content_type,
-                        id,
-                        e
-                    );
-                    Vec::new()
-                }
-            }
-        } else {
-            Vec::new()
-        };
-        SearchChange::Upsert(to_document(state, &record, tags))
-    } else {
-        SearchChange::Remove {
-            content_type: content_type.to_string(),
-            id: id.to_string(),
+    let mut ids = vec![id.to_string()];
+    if state.config.i18n.enabled() {
+        let translations = state
+            .db
+            .list_contents_page(
+                &schema,
+                &ContentListQuery {
+                    locale: aegis_db::LocaleFilter::Translations,
+                    source_id: Some(id.to_string()),
+                    ..Default::default()
+                },
+            )
+            .await;
+        if let Ok(page) = translations {
+            ids.extend(page.records.into_iter().map(|r| r.id));
         }
-    };
+    }
+    let mut changes = Vec::new();
+    for id in &ids {
+        match change_for(state, &schema, content_type, id).await {
+            Some(change) => changes.push(change),
+            // 読めなかったら、何も変えない
+            None => return,
+        }
+    }
     let index = search.index.clone();
-    match tokio::task::spawn_blocking(move || index.apply(&[change])).await {
+    match tokio::task::spawn_blocking(move || index.apply(&changes)).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => tracing::error!("Could not update the search index: {}", e),
         Err(e) => tracing::error!("Could not update the search index: {}", e),
@@ -453,6 +521,7 @@ pub async fn search_api(
         content_types: types,
         category: requested_category(params.category.as_deref()),
         tag: requested_tag(params.tag.as_deref()),
+        locale: crate::i18n::current(),
         sort,
         limit: params.limit.unwrap_or(10).clamp(1, MAX_API_LIMIT),
         offset: params.offset.unwrap_or(0),
@@ -519,6 +588,7 @@ pub async fn render_search_page(
             content_types: types,
             category: category.clone(),
             tag: tag.clone(),
+            locale: crate::i18n::current(),
             sort,
             limit: per_page as usize,
             offset: offset as usize,
@@ -644,7 +714,7 @@ pub async fn render_search_page(
     let mut resp = crate::handlers::public::themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     );
     // 検索結果のページは検索エンジンに載せない

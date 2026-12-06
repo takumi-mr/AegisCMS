@@ -293,7 +293,7 @@ pub async fn unsubscribe_page(
     let mut response = themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     );
     // トークンを外部に送らない

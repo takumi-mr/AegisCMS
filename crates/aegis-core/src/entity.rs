@@ -133,6 +133,20 @@ pub struct PageRenderContext {
     /// マニフェストの `capabilities.render_page.queries` に書いた名前の分だけ渡る（読み取り専用）
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub queries: serde_json::Map<String, serde_json::Value>,
+    /// 言語の切り替え（`[i18n]` が有効で、ほかの言語のページがあるときだけ。docs/i18n.md 4.3）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<LanguageLink>,
+}
+
+/// 言語の切り替えの 1 件（テンプレートの `languages`）
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LanguageLink {
+    /// 言語コード（`ja`、`en`）
+    pub locale: String,
+    /// その言語のページの URL（`[server].base_path` と言語の接頭辞込み）
+    pub url: String,
+    /// 今見ている言語か
+    pub current: bool,
 }
 
 /// 一覧ページのページ送り情報（テンプレートの `pagination`）

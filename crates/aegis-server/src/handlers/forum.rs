@@ -114,7 +114,7 @@ async fn render_forum_page(state: &AppState, mut ctx: PageRenderContext) -> Resp
     themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     )
 }

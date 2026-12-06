@@ -782,13 +782,14 @@ impl DatabaseAdapter for SqliteAdapter {
         }))
     }
 
-    async fn get_published_content(
+    async fn get_published_content_in(
         &self,
         schema: &SchemaDefinition,
         slug_or_id: &str,
+        locale: &str,
     ) -> Result<Option<ContentRecord>> {
-        let row = sqlx::query("SELECT v.snapshot_json, p.status, p.published_at, p.unpublish_at, p.updated_at FROM _aegis_content_publications p JOIN _aegis_content_versions v ON v.content_type = p.content_type AND v.content_id = p.content_id AND v.revision = p.revision WHERE p.content_type = ?1 AND (p.content_id = ?2 OR (p.slug = ?2 AND p.i18n_locale = '')) LIMIT 1")
-            .bind(&schema.content_type).bind(slug_or_id).fetch_optional(&self.pool).await
+        let row = sqlx::query("SELECT v.snapshot_json, p.status, p.published_at, p.unpublish_at, p.updated_at FROM _aegis_content_publications p JOIN _aegis_content_versions v ON v.content_type = p.content_type AND v.content_id = p.content_id AND v.revision = p.revision WHERE p.content_type = ?1 AND (p.content_id = ?2 OR (p.slug = ?2 AND p.i18n_locale = ?3)) LIMIT 1")
+            .bind(&schema.content_type).bind(slug_or_id).bind(locale).fetch_optional(&self.pool).await
             .map_err(|e| AegisError::Database(e.to_string()))?;
         if let Some(row) = row {
             return super::published_record_from_snapshot(
@@ -799,6 +800,9 @@ impl DatabaseAdapter for SqliteAdapter {
                 row.get("updated_at"),
             )
             .map(Some);
+        }
+        if !locale.is_empty() {
+            return Ok(None);
         }
         Ok(self
             .get_content(schema, slug_or_id)

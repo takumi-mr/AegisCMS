@@ -779,12 +779,13 @@ order_by = "published_at"
 
 ### 2.30 `[i18n]` — multilingual content
 
-See the [multilingual design](i18n.md). **This version only validates the settings; translations cannot be created yet.**
+See the [multilingual design](i18n.md). Translations can be created through the content API, and the public site serves them under a language prefix (`/en/...`). Admin Studio does not edit them yet.
 
-| Key              | Default | Description                                                                                |
-| ---------------- | ------- | ------------------------------------------------------------------------------------------ |
-| `default_locale` | `"en"`  | Language of the source content. Must be listed in `locales`                                |
-| `locales`        | `[]`    | Languages of the site (`ja`, `pt-br`, ...). Empty means multilingual support is turned off |
+| Key              | Default  | Description                                                                                                                                                               |
+| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default_locale` | `"en"`   | Language of the source content. Must be listed in `locales`                                                                                                               |
+| `locales`        | `[]`     | Languages of the site (`ja`, `pt-br`, ...). Empty means multilingual support is turned off                                                                                |
+| `fallback`       | `"hide"` | Missing translation: `"hide"` (404 on detail pages, left out of lists and feeds) or `"default"` (show the default-language content, with `canonical` pointing to its URL) |
 
 The server does not start if a locale code collides with a URL name the server already uses or with a type's `public_path`.
 

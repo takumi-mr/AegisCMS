@@ -349,6 +349,8 @@ pub struct PublishedNeighborQuery {
     /// この `category_id` の記事だけ
     pub category_id: Option<String>,
     pub limit: u64,
+    /// 見る言語（既定は原文だけ）
+    pub locale: LocaleFilter,
 }
 
 /// 公開版の前後を全件の一覧から探す（公開の記録に載らない行があるときと、既定の実装）
@@ -362,6 +364,7 @@ pub async fn published_neighbors_from_list<D: DatabaseAdapter + ?Sized>(
             schema,
             &ContentListQuery {
                 status: Some("published".into()),
+                locale: query.locale.clone(),
                 ..Default::default()
             },
         )
@@ -539,7 +542,7 @@ pub fn build_published_neighbors(
             Some("published"),
             query.category_id.as_deref(),
             None,
-            &LocaleFilter::Source,
+            &query.locale,
             &placeholder,
             &mut binds,
         )
@@ -749,6 +752,17 @@ pub trait DatabaseAdapter:
         &self,
         schema: &SchemaDefinition,
         slug_or_id: &str,
+    ) -> Result<Option<ContentRecord>> {
+        self.get_published_content_in(schema, slug_or_id, "").await
+    }
+
+    /// `get_published_content` の言語を指定する版。`slug_or_id` が slug のときは、その言語の行（空文字は原文）
+    /// だけを引く。`id` なら言語に依らない
+    async fn get_published_content_in(
+        &self,
+        schema: &SchemaDefinition,
+        slug_or_id: &str,
+        locale: &str,
     ) -> Result<Option<ContentRecord>>;
 
     /// List published snapshots with the standard content paging rules.
@@ -2222,6 +2236,7 @@ mod tests {
             id: "I".into(),
             category_id: Some("cat".into()),
             limit: 3,
+            locale: LocaleFilter::Source,
         };
         let older =
             build_published_neighbors("article", &query(PublishedOrder::PublishedAt, false), |i| {
