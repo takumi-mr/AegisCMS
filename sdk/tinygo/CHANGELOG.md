@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/takumi-mr/AegisCMS/compare/sdk/tinygo/v0.5.0...sdk/tinygo/v0.6.0) (2026-12-06)
+
+
+### Features
+
+* **plugin:** add the translate hook, SDKs and [i18n.translation] settings ([#485](https://github.com/takumi-mr/AegisCMS/issues/485)) ([2cc14fc](https://github.com/takumi-mr/AegisCMS/commit/2cc14fcad056971d324f79c37d874bb7d379df32))
+
 ## [0.5.0](https://github.com/takumi-mr/AegisCMS/compare/sdk/tinygo/v0.4.0...sdk/tinygo/v0.5.0) (2026-11-27)
 
 
