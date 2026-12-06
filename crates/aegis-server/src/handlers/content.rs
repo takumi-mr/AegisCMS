@@ -1980,6 +1980,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
                 FieldDefinition {
                     name: "slug".to_string(),
@@ -1992,6 +1993,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
             ],
         };
@@ -2013,6 +2015,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
                 FieldDefinition {
                     name: "category_id".to_string(),
@@ -2025,6 +2028,7 @@ mod tests {
                     target: Some("category.id".to_string()),
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
             ],
         };

@@ -247,6 +247,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
                 FieldDefinition {
                     name: "excerpt".to_string(),
@@ -259,6 +260,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
                 FieldDefinition {
                     name: "custom_meta".to_string(),
@@ -271,6 +273,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
             ],
         };

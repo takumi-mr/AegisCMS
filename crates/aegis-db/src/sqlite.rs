@@ -266,6 +266,81 @@ crate::published_exec::impl_published_columns!(
     i64
 );
 
+impl SqliteAdapter {
+    /// 以前の版が作った `slug` だけの一意制約を外す。SQLite は列の制約を外せないので、同じ列と行の表を
+    /// 作り直して入れ替える（1 つのトランザクション。索引とトリガーは作り直す）
+    async fn drop_slug_only_unique(&self, table: &str) -> Result<()> {
+        const LEGACY: &str = "SELECT COUNT(*) FROM pragma_index_list(?1) l WHERE l.origin = 'u' \
+             AND (SELECT COUNT(*) FROM pragma_index_info(l.name)) = 1 \
+             AND (SELECT name FROM pragma_index_info(l.name)) = 'slug'";
+        let db_err = |e: sqlx::Error| {
+            AegisError::Database(format!("Rebuilding SQLite table {table} failed: {e}"))
+        };
+        let legacy: i64 = sqlx::query_scalar(LEGACY)
+            .bind(table)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db_err)?;
+        if legacy == 0 {
+            return Ok(());
+        }
+        // 書き込みの鍵を先に取り、同時に起動したほかのプロセスが先に作り直していないかを確かめる
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(db_err)?;
+        let legacy: i64 = sqlx::query_scalar(LEGACY)
+            .bind(table)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        if legacy == 0 {
+            return Ok(());
+        }
+        tracing::info!("Rebuilding {table} so that slugs are unique per language (SQLite)");
+        let create: String =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1")
+                .bind(table)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        let relaxed = create.replacen("slug TEXT NOT NULL UNIQUE", "slug TEXT NOT NULL", 1);
+        let body = match relaxed.find('(') {
+            Some(open) if relaxed != create => &relaxed[open..],
+            _ => {
+                return Err(AegisError::Database(format!(
+                    "Cannot remove the unique constraint on {table}.slug: \
+                     the table definition is not the one AegisCMS creates"
+                )))
+            }
+        };
+        let extras: Vec<String> = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master WHERE tbl_name = ?1 \
+             AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+        )
+        .bind(table)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        let rebuilt = format!("{table}__rebuild");
+        let mut statements = vec![
+            format!("CREATE TABLE {rebuilt} {body}"),
+            format!("INSERT INTO {rebuilt} SELECT * FROM {table}"),
+            format!("DROP TABLE {table}"),
+            format!("ALTER TABLE {rebuilt} RENAME TO {table}"),
+        ];
+        statements.extend(extras);
+        for statement in &statements {
+            sqlx::query(statement)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        }
+        tx.commit().await.map_err(db_err)
+    }
+}
+
 #[async_trait]
 impl DatabaseAdapter for SqliteAdapter {
     async fn init(&self) -> Result<()> {
@@ -326,6 +401,23 @@ impl DatabaseAdapter for SqliteAdapter {
                 .map(|r| r.get::<String, _>("name"))
                 .collect();
 
+            for (name, definition) in SchemaMigration::i18n_columns(SqlDialect::Sqlite) {
+                if !existing_columns.contains(name) {
+                    let alter_sql =
+                        format!("ALTER TABLE {} ADD COLUMN {} {};", table, name, definition);
+                    tracing::info!("Adding language column (SQLite): {}", alter_sql);
+                    sqlx::query(&alter_sql)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(|e| {
+                            AegisError::Database(format!(
+                                "SQLite alter table failed: {} - SQL: {}",
+                                e, alter_sql
+                            ))
+                        })?;
+                }
+            }
+
             for field in &schema.fields {
                 if !existing_columns.contains(&field.name) {
                     let sql_type =
@@ -359,6 +451,9 @@ impl DatabaseAdapter for SqliteAdapter {
                         ))
                     })?;
             }
+
+            // 4. 以前の `slug` だけの一意制約を外す（言語との複合の索引は、上で作った）
+            self.drop_slug_only_unique(&table).await?;
         }
         Ok(())
     }
@@ -1412,7 +1507,8 @@ fields:
                 (5, true),
                 (6, true),
                 (7, true),
-                (8, true)
+                (8, true),
+                (9, true)
             ]
         );
         adapter.set_setting("site.title", "kept").await.unwrap();
@@ -1428,7 +1524,8 @@ fields:
                 (5, true),
                 (6, true),
                 (7, true),
-                (8, true)
+                (8, true),
+                (9, true)
             ]
         );
         assert_eq!(
@@ -1466,13 +1563,47 @@ fields:
                 (5, true),
                 (6, true),
                 (7, true),
-                (8, true)
+                (8, true),
+                (9, true)
             ]
         );
         assert_eq!(
             adapter.list_settings().await.unwrap().get("site.title"),
             Some(&"kept".to_string())
         );
+    }
+
+    /// 0009 は公開の記録の表を作り直す。公開中の行を残し、slug の一意を言語ごとにする
+    #[tokio::test]
+    async fn test_publication_locale_migration_keeps_the_published_rows() {
+        let adapter = SqliteAdapter::connect("sqlite::memory:", 1).await.unwrap();
+        let run = |sql: &str| {
+            ::sqlx::raw_sql(::sqlx::AssertSqlSafe(sql.to_string())).execute(&adapter.pool)
+        };
+        for migration in MIGRATOR.iter().filter(|m| m.version < 9) {
+            run(migration.sql.as_str()).await.unwrap();
+        }
+        let insert = |id: &str| {
+            format!(
+                "INSERT INTO _aegis_content_publications (content_type, content_id, revision, slug, title, status, created_at, updated_at)                  VALUES ('page', '{id}', 1, 'about', 'About', 'published', 'c', 'u')"
+            )
+        };
+        run(&insert("1")).await.unwrap();
+        let migration = MIGRATOR.iter().find(|m| m.version == 9).unwrap();
+        run(migration.sql.as_str()).await.unwrap();
+
+        let rows: Vec<(String, String)> =
+            ::sqlx::query_as("SELECT content_id, i18n_locale FROM _aegis_content_publications")
+                .fetch_all(&adapter.pool)
+                .await
+                .unwrap();
+        assert_eq!(rows, vec![("1".to_string(), String::new())]);
+        assert!(run(&insert("2")).await.is_err());
+        run(&insert("2")
+            .replace("updated_at)", "updated_at, i18n_locale)")
+            .replace("'u')", "'u', 'en')"))
+        .await
+        .unwrap();
     }
 
     /// 新しい版が適用した手順を、古い版が知らないとき（新しい版で更新した DB を古い版で開く）は、

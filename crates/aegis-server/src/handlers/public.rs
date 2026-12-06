@@ -1286,6 +1286,7 @@ mod tests {
                 target: None,
                 indexed_paths: vec![],
                 public: true,
+                translatable: false,
             }],
         };
 
@@ -1305,6 +1306,7 @@ mod tests {
                 target: None,
                 indexed_paths: vec![],
                 public: true,
+                translatable: false,
             }],
         };
 

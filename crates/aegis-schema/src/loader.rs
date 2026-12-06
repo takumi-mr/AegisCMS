@@ -12,6 +12,7 @@ impl SchemaLoader {
             .map(SchemaDefinition::with_builtin_fields)
             .map(SchemaDefinition::resolve_public_path)
             .map_err(|e| AegisError::Schema(format!("Failed to parse schema YAML: {}", e)))?;
+        schema.validate_fields().map_err(AegisError::Schema)?;
         schema.validate_public_path().map_err(AegisError::Schema)?;
         Ok(schema)
     }
@@ -141,6 +142,28 @@ mod tests {
         assert_eq!(schema.fields[1].field_type, FieldType::String);
         assert!(!schema.fields[2].public);
         assert_eq!(schema.fields[3].field_type, FieldType::Integer);
+    }
+
+    #[test]
+    fn translatable_defaults_to_false_and_is_validated() {
+        let yaml = "content_type: article\nlabel: A\nfields:\n  - name: excerpt\n    type: string\n    translatable: true\n  - name: sku\n    type: string\n";
+        let schema = SchemaLoader::load_from_str(yaml).unwrap();
+        let translatable: Vec<&str> = schema
+            .fields
+            .iter()
+            .filter(|f| f.translatable)
+            .map(|f| f.name.as_str())
+            .collect();
+        assert_eq!(translatable, vec!["excerpt"]);
+
+        for invalid in [
+            "  - name: author\n    type: relation\n    target: author.id\n    translatable: true\n",
+            "  - name: i18n_locale\n    type: string\n",
+            "  - name: I18N_Source_Id\n    type: string\n",
+        ] {
+            let yaml = format!("content_type: article\nlabel: A\nfields:\n{invalid}");
+            assert!(SchemaLoader::load_from_str(&yaml).is_err(), "{invalid}");
+        }
     }
 
     #[test]

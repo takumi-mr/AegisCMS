@@ -139,6 +139,15 @@ pub async fn update_public_path(
         ));
     }
     let next = normalize_input(&content_type, payload.public_path.as_deref());
+    if next
+        .as_deref()
+        .is_some_and(|path| state.config.i18n.uses_path(path))
+    {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "This path is a language prefix of [i18n].locales",
+        ));
+    }
     let settings = load_settings(&state).await?;
 
     // 再起動後の各型の値（ほかの型は、いまの上書きかスキーマファイルの値）で検査する

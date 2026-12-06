@@ -561,7 +561,9 @@ async fn check_contents(
     let unique_keys = |record: &ContentRecord| -> Vec<String> {
         columns
             .iter()
-            .filter(|c| c.unique)
+            // slug の一意の索引は言語の列との複合なので、単独の一意の列には出ない。復元するのは原文だけなので、
+            // slug は型の中で一意
+            .filter(|c| c.unique || c.name == "slug")
             .filter_map(|c| {
                 written_value(schema, record, &c.name)
                     .map(|value| format!("{} '{}'", c.name, value))

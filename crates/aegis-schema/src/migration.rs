@@ -1,4 +1,6 @@
-use crate::definition::{FieldType, SchemaDefinition};
+use crate::definition::{
+    FieldType, SchemaDefinition, LOCALE_COLUMN, SOURCE_ID_COLUMN, SOURCE_REVISION_COLUMN,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SqlDialect {
@@ -22,7 +24,7 @@ impl SchemaMigration {
                 "id TEXT PRIMARY KEY".to_string(),
                 "content_type TEXT NOT NULL".to_string(),
                 "title TEXT NOT NULL".to_string(),
-                "slug TEXT NOT NULL UNIQUE".to_string(),
+                "slug TEXT NOT NULL".to_string(),
                 "status TEXT NOT NULL DEFAULT 'draft'".to_string(),
                 "blocks_json TEXT NOT NULL DEFAULT '[]'".to_string(),
                 "author_id TEXT".to_string(),
@@ -35,7 +37,7 @@ impl SchemaMigration {
                 "id VARCHAR(64) PRIMARY KEY".to_string(),
                 "content_type VARCHAR(64) NOT NULL".to_string(),
                 "title VARCHAR(255) NOT NULL".to_string(),
-                "slug VARCHAR(255) NOT NULL UNIQUE".to_string(),
+                "slug VARCHAR(255) NOT NULL".to_string(),
                 "status VARCHAR(32) NOT NULL DEFAULT 'draft'".to_string(),
                 "blocks_json TEXT NOT NULL DEFAULT '[]'".to_string(),
                 "author_id VARCHAR(64)".to_string(),
@@ -48,7 +50,7 @@ impl SchemaMigration {
                 "id VARCHAR(64) PRIMARY KEY".to_string(),
                 "content_type VARCHAR(64) NOT NULL".to_string(),
                 "title VARCHAR(255) NOT NULL".to_string(),
-                "slug VARCHAR(255) NOT NULL UNIQUE".to_string(),
+                "slug VARCHAR(255) NOT NULL".to_string(),
                 "status VARCHAR(32) NOT NULL DEFAULT 'draft'".to_string(),
                 "blocks_json LONGTEXT NOT NULL".to_string(),
                 "author_id VARCHAR(64)".to_string(),
@@ -59,6 +61,12 @@ impl SchemaMigration {
             ],
         };
 
+        col_defs.extend(
+            Self::i18n_columns(dialect)
+                .iter()
+                .map(|(name, definition)| format!("{name} {definition}")),
+        );
+
         // 一覧（作成日の新しい順、公開状態での絞り込み）のページングで並べ替えを避けるため、
         // `ORDER BY created_at DESC, id DESC` と同じ並びのインデックスを作る
         let standard_indices = [
@@ -66,6 +74,7 @@ impl SchemaMigration {
             ("status", "status"),
             ("created", "created_at, id"),
             ("status_created", "status, created_at, id"),
+            ("i18n_source", SOURCE_ID_COLUMN),
         ];
         let mut indices: Vec<String> = standard_indices
             .iter()
@@ -80,6 +89,18 @@ impl SchemaMigration {
                 ),
             })
             .collect();
+
+        // slug は言語ごとに一意（docs/i18n.md 3.1）。以前の `slug` だけの一意制約は、各アダプタの
+        // `run_migrations` が、この索引を作ったあとで外す
+        let slug_index = format!("{}_locale_slug", table);
+        indices.push(match dialect {
+            SqlDialect::Sqlite | SqlDialect::Postgres => format!(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_{slug_index} ON {table} ({LOCALE_COLUMN}, slug);"
+            ),
+            SqlDialect::MySql => {
+                format!("CREATE UNIQUE INDEX uq_{slug_index} ON {table} ({LOCALE_COLUMN}, slug);")
+            }
+        });
 
         for field in &schema.fields {
             // 予約語やデフォルトカラムと被らない場合のみ追加
@@ -127,6 +148,21 @@ impl SchemaMigration {
         );
 
         (create_table_sql, indices)
+    }
+
+    /// 言語の列の名前と定義。`CREATE TABLE` と、既存の表への `ALTER TABLE ADD COLUMN` が使う
+    pub fn i18n_columns(dialect: SqlDialect) -> [(&'static str, &'static str); 3] {
+        let (locale, source_id, revision) = match dialect {
+            SqlDialect::Sqlite => ("TEXT NOT NULL DEFAULT ''", "TEXT", "INTEGER"),
+            SqlDialect::Postgres | SqlDialect::MySql => {
+                ("VARCHAR(16) NOT NULL DEFAULT ''", "VARCHAR(64)", "BIGINT")
+            }
+        };
+        [
+            (LOCALE_COLUMN, locale),
+            (SOURCE_ID_COLUMN, source_id),
+            (SOURCE_REVISION_COLUMN, revision),
+        ]
     }
 
     /// フィールドの型に対応する列の型。`CREATE TABLE` も、後から足す `ALTER TABLE ADD COLUMN` も

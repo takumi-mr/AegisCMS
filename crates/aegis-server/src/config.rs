@@ -68,6 +68,9 @@ pub struct AegisConfig {
     pub auth: AuthConfig,
     #[serde(default)]
     pub theme: ThemeConfig,
+    /// コンテンツの多言語対応（`[i18n]`。docs/i18n.md）
+    #[serde(default)]
+    pub i18n: crate::i18n::I18nConfig,
     #[serde(default)]
     pub commerce: CommerceConfig,
     /// 会員アカウント（`[members]`。ショップ・掲示板が共通で使う）

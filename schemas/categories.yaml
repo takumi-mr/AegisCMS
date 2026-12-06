@@ -4,6 +4,7 @@ description: "記事やコンテンツを分類するためのカテゴリ定義
 fields:
   - name: description
     type: text
+    translatable: true
     nullable: true
   - name: color
     type: string

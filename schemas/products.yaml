@@ -23,6 +23,7 @@ fields:
     nullable: true
   - name: excerpt
     type: string
+    translatable: true
     nullable: true
     max_length: 500
   # 外部の決済リンク（Stripe Payment Links など）。[commerce] を使わずに販売する場合

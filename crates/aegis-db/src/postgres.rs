@@ -227,6 +227,41 @@ crate::published_exec::impl_published_columns!(
     bool
 );
 
+impl PostgresAdapter {
+    /// 以前の版が作った `slug` だけの一意制約を外す（言語との複合の一意索引に置き換えた）
+    async fn drop_slug_only_unique(&self, table: &str) -> Result<()> {
+        let db_err = |e: sqlx::Error| {
+            AegisError::Database(format!(
+                "Removing the unique constraint on {table}.slug failed: {e}"
+            ))
+        };
+        let constraints: Vec<String> = sqlx::query_scalar(
+            "SELECT c.conname::text FROM pg_constraint c \
+             JOIN pg_class t ON t.oid = c.conrelid \
+             JOIN pg_namespace n ON n.oid = t.relnamespace \
+             JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = c.conkey[1] \
+             WHERE c.contype = 'u' AND array_length(c.conkey, 1) = 1 AND a.attname = 'slug' \
+             AND t.relname = $1 AND n.nspname = current_schema()",
+        )
+        .bind(table.to_ascii_lowercase())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_err)?;
+        for constraint in constraints {
+            let sql = format!(
+                "ALTER TABLE {table} DROP CONSTRAINT IF EXISTS \"{}\";",
+                constraint.replace('"', "\"\"")
+            );
+            tracing::info!("Making slugs unique per language (Postgres): {}", sql);
+            sqlx::query(&sql)
+                .execute(&self.pool)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl DatabaseAdapter for PostgresAdapter {
     async fn init(&self) -> Result<()> {
@@ -290,6 +325,25 @@ impl DatabaseAdapter for PostgresAdapter {
                 .map(|r| r.get::<String, _>("column_name"))
                 .collect();
 
+            for (name, definition) in SchemaMigration::i18n_columns(SqlDialect::Postgres) {
+                if !existing_columns.contains(name) {
+                    let alter_sql = format!(
+                        "ALTER TABLE {} ADD COLUMN IF NOT EXISTS {} {};",
+                        table, name, definition
+                    );
+                    tracing::info!("Adding language column (Postgres): {}", alter_sql);
+                    sqlx::query(&alter_sql)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(|e| {
+                            AegisError::Database(format!(
+                                "Postgres alter table failed: {} - SQL: {}",
+                                e, alter_sql
+                            ))
+                        })?;
+                }
+            }
+
             for field in &schema.fields {
                 if !existing_columns.contains(&field.name) {
                     let sql_type =
@@ -323,6 +377,9 @@ impl DatabaseAdapter for PostgresAdapter {
                         ))
                     })?;
             }
+
+            // 4. 以前の `slug` だけの一意制約を外す（言語との複合の索引は、上で作った）
+            self.drop_slug_only_unique(&table).await?;
         }
         Ok(())
     }
