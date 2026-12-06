@@ -342,6 +342,32 @@ type NotificationMessage struct {
 	Data map[string]interface{} `json:"data,omitempty"`
 }
 
+// TranslationSegment は翻訳する 1 つの文字列 (translate)。Format は "plain" か "html" (タグを残して、
+// テキストだけを訳す)。ID はそのまま返す
+type TranslationSegment struct {
+	ID     string `json:"id"`
+	Text   string `json:"text"`
+	Format string `json:"format,omitempty"`
+}
+
+// TranslateRequest は translate フックの入力
+type TranslateRequest struct {
+	SourceLocale string               `json:"source_locale"`
+	TargetLocale string               `json:"target_locale"`
+	Segments     []TranslationSegment `json:"segments"`
+}
+
+// TranslatedSegment は訳された 1 つの文字列 (translate)
+type TranslatedSegment struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// TranslateResponse は translate フックの出力。受け取った Segments と同じ ID を 1 つずつ返す
+type TranslateResponse struct {
+	Segments []TranslatedSegment `json:"segments"`
+}
+
 // Delivery は通知の配信結果 (send-notification)
 type Delivery int
 

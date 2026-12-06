@@ -863,6 +863,14 @@ fn fixtures() -> Value {
             "body": "Thank you for your order A-1001.",
             "data": { "order_number": "A-1001" }
         },
+        "translate": {
+            "source_locale": "en",
+            "target_locale": "ja",
+            "segments": [
+                { "id": "title", "text": "Hello, world", "format": "plain" },
+                { "id": "b0", "text": "A <strong>bold</strong> claim.", "format": "html" }
+            ]
+        },
         "on-user-authenticated": {
             "provider": "oidc",
             "user_id": "user-123",
@@ -1874,9 +1882,10 @@ mod tests {
         load::<PublishedContent>("on-content-published");
         load::<CommentSubmission>("check-comment");
         load::<NotificationMessage>("send-notification");
+        load::<aegis_core::TranslateRequest>("translate");
         load::<UserAuthContext>("on-user-authenticated");
         // every hook has a fixture
-        assert_eq!(fixtures().as_object().unwrap().len(), 10);
+        assert_eq!(fixtures().as_object().unwrap().len(), 11);
     }
 
     #[tokio::test]

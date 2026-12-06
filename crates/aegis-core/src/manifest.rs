@@ -725,6 +725,38 @@ pub struct PluginCapabilities {
     /// ホストはそのスクリプトを捨てる。ほかのプラグインのアセット（`/plugins/<別の名前>/`）は宣言があっても読めない
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local_scripts: bool,
+    /// `translate` フックが訳せる言語（docs/i18n.md の 6）。無ければ制限なし
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translate: Option<TranslateCapability>,
+}
+
+/// `translate` フックの対応言語の宣言。サーバーは、言語の組が対応外なら呼ばずに断る
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslateCapability {
+    /// 原文として受け付ける言語（BCP 47。空なら制限なし）
+    #[serde(default)]
+    pub source_languages: Vec<String>,
+    /// 訳せる言語（空なら制限なし）
+    #[serde(default)]
+    pub target_languages: Vec<String>,
+}
+
+impl TranslateCapability {
+    /// `source` から `target` へ訳せるか。言語は大小文字と `-`/`_` の違いを無視して、
+    /// 先頭の言語コード（`en-US` は `en`）でも照合する
+    pub fn supports(&self, source: &str, target: &str) -> bool {
+        fn matches(list: &[String], locale: &str) -> bool {
+            let norm = |s: &str| s.trim().to_ascii_lowercase().replace('_', "-");
+            let locale = norm(locale);
+            let primary = locale.split('-').next().unwrap_or("").to_string();
+            list.is_empty()
+                || list.iter().any(|l| {
+                    let l = norm(l);
+                    l == locale || l == primary
+                })
+        }
+        matches(&self.source_languages, source) && matches(&self.target_languages, target)
+    }
 }
 
 /// `on-render-page` の入力の宣言。Wasm への書き込み・JSON の読み書きは渡す量に比例するので、

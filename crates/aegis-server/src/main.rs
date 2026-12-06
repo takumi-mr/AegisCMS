@@ -68,6 +68,7 @@ mod system;
 mod test_support;
 mod theme_dev;
 mod theme_import_wordpress;
+mod translator;
 
 use aegis_runtime::PluginSupervisor;
 use aegis_schema::{OpenApiGenerator, SchemaLoader, TypeScriptGenerator};
@@ -1296,6 +1297,9 @@ async fn run_server() -> anyhow::Result<()> {
                 Some(saml) => app_state.with_saml(saml),
                 None => app_state,
             };
+
+            // 自動翻訳（[i18n.translation]）のプラグインが読み込まれ、`translate` を宣言していること
+            translator::validate_provider(&config.i18n.translation, &app_state.supervisor).await?;
 
             // 6.6 通知（[notifications]）。EC が注文の通知に使うので先に設定する
             let app_state = if config.notifications.enabled {

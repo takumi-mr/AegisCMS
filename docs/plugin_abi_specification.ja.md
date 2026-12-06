@@ -208,6 +208,7 @@ packed_result (i64) = ((ptr as i64) << 32) | ((len as u32) as i64)
 | `send-notification`       | `send_notification`       | `(ptr: i32, len: i32)` | `i64`  | 通知の配信チャネル（Slack・SMS など）                      |
 | `on-content-published`    | `on_content_published`    | `(ptr: i32, len: i32)` | `i64`  | 予約公開などコンテンツ公開時の通知                         |
 | `check-comment`           | `check_comment`           | `(ptr: i32, len: i32)` | `i64`  | コメントの審査（[4.8.1](#481-check_comment)）              |
+| `translate`               | `translate`               | `(ptr: i32, len: i32)` | `i64`  | コンテンツの自動翻訳（[4.10](#410-translate)）             |
 | `render-blocks`           | `render_blocks`           | `(ptr: i32, len: i32)` | `i64`  | 本文のカスタムブロックの HTML（[4.9](#49-render_blocks)）  |
 
 ### 4.1 `on_before_save`
@@ -317,6 +318,14 @@ EC のカートの見積もり・注文の確定時に呼び出されます（[�
 - **戻り値**: `{"html": [string | null, ...]}`（入力と同じ順。`null` や足りない分は表示しない）。長さ 0（何も返さない）は全部表示しない
 - **失敗**: エラーエンベロープ `{"error": "..."}`。そのプラグインのブロックは表示されない
 - 返した HTML はホストがサニタイズします（`<script>`・`on*` 属性・`javascript:` の URL などを除去）。
+
+### 4.10 `translate`
+
+`[i18n.translation].provider` に `"plugin:<名前>"` と書いたプラグインが、ホストが文字列をまとめて訳すたびに呼び出されます（[プラグインフック 1.11](plugin_hooks.ja.md#111-translate)）。
+
+- **入力**: `{"source_locale": "en", "target_locale": "ja", "segments": [{"id": "title", "text": "...", "format": "plain" | "html"}]}`
+- **戻り値**: `{"segments": [{"id": "title", "text": "..."}]}`（`id` は同じもの。順は問わないが、足りない・余る・重なる `id` は失敗）
+- **失敗**: `{"error": "...", "permanent": false}` はホストが再試行する一時的な失敗、`{"error": "...", "permanent": true}` は再試行しない失敗（未対応の言語の組・キーの拒否など）。何も返さないのは、再試行しない失敗
 
 ## 5. データ構造仕様 (JSON Schemas)
 

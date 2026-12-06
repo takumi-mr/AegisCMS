@@ -88,6 +88,20 @@ func RunDeliveryHook(ptr int32, length int32, f func(*NotificationMessage) (Deli
 	return 0
 }
 
+// RunTranslateHook は翻訳フック (translate) の共通処理。失敗は {"error": ..., "permanent": ...}
+// (Reject は再試行しない失敗。未対応の言語の組などに使う)
+func RunTranslateHook(ptr int32, length int32, f func(*TranslateRequest) (*TranslateResponse, error)) int64 {
+	var request TranslateRequest
+	if err := json.Unmarshal(ReadBytes(uintptr(ptr), length), &request); err != nil {
+		return writeDeliveryError("Invalid TranslateRequest: "+err.Error(), true)
+	}
+	response, err := f(&request)
+	if err != nil {
+		return writeDeliveryError(err.Error(), IsPermanent(err))
+	}
+	return WriteJSON(response)
+}
+
 func writeDeliveryError(message string, permanent bool) int64 {
 	return WriteJSON(&struct {
 		Error     string `json:"error"`

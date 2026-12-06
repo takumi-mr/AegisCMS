@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use aegis_core::{
     AegisError, CommentSubmission, CommentVerdict, Delivered, InjectedScript, NotificationMessage,
     OrderContext, OrderStatusChange, PageRenderContext, PluginManifest, PluginResourceLimits,
-    PublishedContent, Recipient, ScriptSource,
+    PublishedContent, Recipient, ScriptSource, Segment, SegmentFormat, TranslateRequest,
 };
 use aegis_runtime::{
     AegisPlugin, HostServices, HttpRequest, HttpResponse, PluginSupervisor, WasmEngine,
@@ -241,6 +241,40 @@ async fn check_hooks(dir: PathBuf, plugin_name: &str, calculated_by: &str) {
         .await
         .unwrap_err();
     assert!(!transient.permanent, "{}: {:?}", name, transient);
+
+    // translate: 同じ id で、訳した文字列を返す。未対応の言語の組は再試行しない失敗
+    let translated = plugin
+        .translate(TranslateRequest {
+            source_locale: "en".to_string(),
+            target_locale: "ja".to_string(),
+            segments: vec![
+                Segment {
+                    id: "title".to_string(),
+                    text: "Hello".to_string(),
+                    format: SegmentFormat::Plain,
+                },
+                Segment {
+                    id: "b0".to_string(),
+                    text: "<p>World</p>".to_string(),
+                    format: SegmentFormat::Html,
+                },
+            ],
+        })
+        .await
+        .unwrap();
+    assert_eq!(translated.segments.len(), 2, "{}", name);
+    assert_eq!(translated.segments[0].id, "title", "{}", name);
+    assert_eq!(translated.segments[0].text, "[ja] Hello", "{}", name);
+    assert_eq!(translated.segments[1].text, "[ja] <p>World</p>", "{}", name);
+    let unsupported = plugin
+        .translate(TranslateRequest {
+            source_locale: "en".to_string(),
+            target_locale: "xx".to_string(),
+            segments: Vec::new(),
+        })
+        .await
+        .unwrap_err();
+    assert!(unsupported.permanent, "{}: {:?}", name, unsupported);
 
     // on-content-published
     plugin

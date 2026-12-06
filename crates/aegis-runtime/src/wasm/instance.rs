@@ -6,7 +6,7 @@ use aegis_ast::BlockNode;
 use aegis_core::{
     AegisError, CommentSubmission, CommentVerdict, Delivered, NotificationMessage, OrderContext,
     OrderStatusChange, PageRenderContext, PluginManifest, PostContext, PublishedContent, Result,
-    SendError, UserAuthContext,
+    SendError, TranslateError, TranslateRequest, TranslateResponse, UserAuthContext,
 };
 
 use super::engine::WasmEngine;
@@ -622,6 +622,21 @@ impl AegisPlugin for WasmPluginInstance {
         parse_delivery_output(&self.manifest.name, out.as_deref())
     }
 
+    async fn translate(
+        &self,
+        request: TranslateRequest,
+    ) -> std::result::Result<TranslateResponse, TranslateError> {
+        let input = to_json(&request).map_err(|e| TranslateError::permanent(e.to_string()))?;
+        let out = self
+            .call_hook("translate", "translate", &input)
+            .await
+            .map_err(|e| match e {
+                AegisError::PermissionDenied(_) => TranslateError::permanent(e.to_string()),
+                other => TranslateError::temporary(other.to_string()),
+            })?;
+        parse_translate_output(&self.manifest.name, out.as_deref())
+    }
+
     async fn on_user_authenticated(&self, ctx: UserAuthContext) -> Result<UserAuthContext> {
         match self
             .call_hook(
@@ -665,6 +680,39 @@ fn parse_verdict_output(plugin: &str, out: &[u8]) -> Result<CommentVerdict> {
         return Ok(CommentVerdict::Allow);
     }
     serde_json::from_value(value).map_err(|e| invalid(e.to_string()))
+}
+
+/// `translate` の返り値: `{"segments": [{"id", "text"}]}`、失敗は
+/// `{"error": "...", "permanent": true|false}`。何も返さない（フック未実装）のは失敗
+fn parse_translate_output(
+    plugin: &str,
+    out: Option<&[u8]>,
+) -> std::result::Result<TranslateResponse, TranslateError> {
+    let Some(out) = out else {
+        return Err(TranslateError::permanent(format!(
+            "{plugin}: the plugin returned nothing from translate"
+        )));
+    };
+    let value: serde_json::Value = serde_json::from_slice(out).map_err(|e| {
+        TranslateError::permanent(format!("{plugin}: invalid translate output: {e}"))
+    })?;
+    if let Some(error) = value.get("error") {
+        let message = format!(
+            "{}: {}",
+            plugin,
+            error
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| error.to_string())
+        );
+        let permanent = value
+            .get("permanent")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        return Err(TranslateError { message, permanent });
+    }
+    serde_json::from_value(value)
+        .map_err(|e| TranslateError::permanent(format!("{plugin}: invalid translate output: {e}")))
 }
 
 /// `send_notification` の返り値: 何も無い（0）なら送信済み、`{"skipped": true}` なら扱わない通知、
@@ -733,6 +781,28 @@ mod delivery_output_tests {
         ));
         assert!(parse_verdict_output("p", br#"{"verdict":"maybe"}"#).is_err());
         assert!(parse_verdict_output("p", b"[]").is_err());
+    }
+
+    #[test]
+    fn parses_the_translate_result() {
+        let ok =
+            parse_translate_output("p", Some(br#"{"segments":[{"id":"a","text":"b"}]}"#)).unwrap();
+        assert_eq!(ok.segments.len(), 1);
+        assert_eq!(ok.segments[0].text, "b");
+        assert_eq!(
+            parse_translate_output("p", Some(br#"{"error":"429","permanent":false}"#)),
+            Err(TranslateError::temporary("p: 429"))
+        );
+        assert_eq!(
+            parse_translate_output("p", Some(br#"{"error":"bad key","permanent":true}"#)),
+            Err(TranslateError::permanent("p: bad key"))
+        );
+        assert!(parse_translate_output("p", None).unwrap_err().permanent);
+        assert!(
+            parse_translate_output("p", Some(b"[1]"))
+                .unwrap_err()
+                .permanent
+        );
     }
 
     #[test]

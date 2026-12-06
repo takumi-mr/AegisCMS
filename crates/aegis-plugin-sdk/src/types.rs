@@ -609,6 +609,45 @@ pub enum Delivery {
     Skipped,
 }
 
+/// 翻訳する文字列の形式（`translate`）。`Html` はタグを残したままテキストだけを訳す
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SegmentFormat {
+    #[default]
+    Plain,
+    Html,
+}
+
+/// 翻訳する 1 つの文字列（`translate`）。`id` はそのまま返す
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslationSegment {
+    pub id: String,
+    pub text: String,
+    #[serde(default)]
+    pub format: SegmentFormat,
+}
+
+/// `translate` フックの入力
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslateRequest {
+    pub source_locale: String,
+    pub target_locale: String,
+    pub segments: Vec<TranslationSegment>,
+}
+
+/// 訳された 1 つの文字列（`translate`）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslatedSegment {
+    pub id: String,
+    pub text: String,
+}
+
+/// `translate` フックの出力。受け取った `segments` と同じ `id` を 1 つずつ返す
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslateResponse {
+    pub segments: Vec<TranslatedSegment>,
+}
+
 /// AegisCMS プラグインが実装するコアトレイト
 pub trait Plugin: Default {
     /// 記事保存前フック (`on-before-save`)
@@ -670,6 +709,19 @@ pub trait Plugin: Default {
     fn send_notification(&mut self, message: NotificationMessage) -> Result<Delivery> {
         let _ = message;
         Ok(Delivery::Skipped)
+    }
+
+    /// 翻訳フック (`translate`)
+    /// サーバーの `[i18n.translation].provider` に `"plugin:<プラグイン名>"` と書くと、コンテンツの翻訳のたびに
+    /// 呼ばれる。ホストが本文・フィールドから取り出した文字列（`segments`）を、`http::fetch` で翻訳サービス
+    /// （DeepL など）に送って訳し、同じ `id` で返す。`Html` の文字列はタグを壊さずに返す。
+    /// `Err` はホストが間隔を空けて再試行する（`PluginError::Rejected` / `Serialization` は再試行しない。
+    /// 未対応の言語の組などに使う）
+    fn translate(&mut self, request: TranslateRequest) -> Result<TranslateResponse> {
+        let _ = request;
+        Err(PluginError::Rejected(
+            "this plugin does not implement translate".to_string(),
+        ))
     }
 
     /// コメントの審査フック (`check-comment`)

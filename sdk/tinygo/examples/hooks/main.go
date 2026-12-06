@@ -110,6 +110,27 @@ func send_notification(ptr int32, length int32) int64 {
 	})
 }
 
+// translate: 翻訳サービスの代わりに、訳した印を付けるだけの例
+// (実際のプラグインは sdk.HTTPFetch で翻訳サービスに送る。タグを壊さずに、同じ ID で返す)
+//
+//export translate
+func translate(ptr int32, length int32) int64 {
+	return sdk.RunTranslateHook(ptr, length, func(request *sdk.TranslateRequest) (*sdk.TranslateResponse, error) {
+		// 未対応の言語の組は、再試行しても変わらない失敗
+		if request.TargetLocale == "xx" {
+			return nil, sdk.Reject("Unsupported target language: " + request.TargetLocale)
+		}
+		response := &sdk.TranslateResponse{Segments: make([]sdk.TranslatedSegment, 0, len(request.Segments))}
+		for _, segment := range request.Segments {
+			response.Segments = append(response.Segments, sdk.TranslatedSegment{
+				ID:   segment.ID,
+				Text: "[" + request.TargetLocale + "] " + segment.Text,
+			})
+		}
+		return response, nil
+	})
+}
+
 // on-content-published: 公開を記録する
 //
 //export on_content_published

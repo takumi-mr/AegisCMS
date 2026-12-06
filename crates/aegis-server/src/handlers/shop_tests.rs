@@ -126,6 +126,7 @@ async fn shop_with_db(db: Arc<dyn aegis_db::DatabaseAdapter>, config: AegisConfi
                 render_page: None,
                 inline_scripts: false,
                 local_scripts: false,
+                translate: None,
                 embed: None,
                 network: None,
                 storage: None,

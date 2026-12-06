@@ -31,6 +31,61 @@ pub struct I18nConfig {
     pub locales: Vec<String>,
     /// 翻訳が無い・公開されていないときの公開サイトの扱い
     pub fallback: Fallback,
+    /// 自動翻訳（`[i18n.translation]`）。`provider` を省略すると手動の翻訳だけ
+    pub translation: TranslationConfig,
+}
+
+/// `[i18n.translation]` — 自動翻訳（docs/i18n.md の 6）
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TranslationConfig {
+    /// 翻訳する `translate` フックのプラグイン（`"plugin:<名前>"`）。省略すると手動の翻訳だけ
+    pub provider: Option<String>,
+    /// 翻訳を始める時
+    pub trigger: TranslationTrigger,
+    /// 翻訳の公開の扱い
+    pub publish: TranslationPublish,
+}
+
+impl TranslationConfig {
+    /// `provider` のプラグインの名前
+    pub fn plugin(&self) -> Option<&str> {
+        self.provider.as_deref()?.strip_prefix("plugin:")
+    }
+
+    fn validate(&self) -> Result<()> {
+        let Some(provider) = &self.provider else {
+            return Ok(());
+        };
+        match provider.strip_prefix("plugin:") {
+            Some(name) if aegis_core::is_valid_plugin_name(name) => Ok(()),
+            _ => Err(AegisError::Config(format!(
+                "[i18n.translation].provider: '{provider}' must be \"plugin:<name>\""
+            ))),
+        }
+    }
+}
+
+/// 翻訳を始める時
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranslationTrigger {
+    /// 管理画面のボタン・API で頼んだ時だけ
+    #[default]
+    Manual,
+    /// 原文を公開した時と、公開中の原文を更新した時
+    OnPublish,
+}
+
+/// 自動翻訳の公開の扱い
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranslationPublish {
+    /// いつも下書きで止める
+    #[default]
+    Draft,
+    /// 原文が公開済みで、手で直した所が無く、検査を通ったときだけ公開する。それ以外は下書き
+    Auto,
 }
 
 /// 翻訳が無いときの公開サイトの扱い（docs/i18n.md 4.2）
@@ -50,6 +105,7 @@ impl Default for I18nConfig {
             default_locale: "en".to_string(),
             locales: Vec::new(),
             fallback: Fallback::Hide,
+            translation: TranslationConfig::default(),
         }
     }
 }
@@ -87,8 +143,14 @@ impl I18nConfig {
 
     pub fn validate(&self) -> Result<()> {
         if !self.enabled() {
+            if self.translation.provider.is_some() {
+                return Err(AegisError::Config(
+                    "[i18n.translation] needs [i18n].locales".to_string(),
+                ));
+            }
             return Ok(());
         }
+        self.translation.validate()?;
         let invalid = |message: String| Err(AegisError::Config(message));
         let mut seen = HashSet::new();
         for locale in &self.locales {
@@ -651,7 +713,25 @@ mod tests {
             default_locale: default_locale.to_string(),
             locales: locales.iter().map(|l| l.to_string()).collect(),
             fallback: Fallback::Hide,
+            translation: TranslationConfig::default(),
         }
+    }
+
+    #[test]
+    fn validates_the_translation_provider() {
+        let mut config = config("ja", &["ja", "en"]);
+        assert!(config.validate().is_ok());
+        assert_eq!(config.translation.plugin(), None);
+        config.translation.provider = Some("plugin:official-deepl".to_string());
+        assert!(config.validate().is_ok());
+        assert_eq!(config.translation.plugin(), Some("official-deepl"));
+        for bad in ["deepl", "plugin:", "plugin:Bad Name", "http://x"] {
+            config.translation.provider = Some(bad.to_string());
+            assert!(config.validate().is_err(), "{bad}");
+        }
+        let mut off = self::config("ja", &[]);
+        off.translation.provider = Some("plugin:deepl".to_string());
+        assert!(off.validate().is_err());
     }
 
     #[test]

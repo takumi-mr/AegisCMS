@@ -121,6 +121,7 @@ pub(crate) mod tests {
                     render_page: None,
                     inline_scripts: false,
                     local_scripts: false,
+                    translate: None,
                     embed: None,
                     network: None,
                     storage: None,

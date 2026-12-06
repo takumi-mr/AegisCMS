@@ -131,6 +131,7 @@ The hooks after `on_render_page` are declared in the manifest's `capabilities.ho
 | `on-order-status-changed` | `OrderStatusChange.fromJson(json)`   | `writeOk()`                                                                                                      |
 | `on-content-published`    | `PublishedContent.fromJson(json)`    | `writeOk()`                                                                                                      |
 | `send-notification`       | `NotificationMessage.fromJson(json)` | `writeDelivery(Delivery.Sent)` / `writeDelivery(Delivery.Skipped)` / `writeDeliveryError(message, permanent)`    |
+| `translate`               | `TranslateRequest.fromJson(json)`    | `writeTranslation(new TranslateResult().add(id, text))` / `writeTranslateError(message, permanent)`              |
 | `check-comment`           | `CommentSubmission.fromJson(json)`   | `writeVerdict(CommentVerdict.allow())` / `.hold(reason)` / `.spam(reason)`                                       |
 | `render-blocks`           | `readBlocks(ptr, len)`               | `writeBlocksHtml([...])` (same order as the input; `null` hides the block)                                       |
 

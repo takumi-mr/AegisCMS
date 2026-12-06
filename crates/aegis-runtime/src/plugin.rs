@@ -4,7 +4,7 @@ use aegis_ast::BlockNode;
 use aegis_core::{
     AegisError, BlockDefinition, CommentSubmission, CommentVerdict, Delivered, NotificationMessage,
     OrderContext, OrderStatusChange, PluginManifest, PostContext, PublishedContent, Result,
-    SendError, UserAuthContext,
+    SendError, TranslateError, TranslateRequest, TranslateResponse, UserAuthContext,
 };
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -95,6 +95,20 @@ pub trait AegisPlugin: Send + Sync {
             .map_err(|e| SendError::permanent(e.to_string()))?;
         let _ = message;
         Ok(Delivered::Skipped)
+    }
+
+    /// 翻訳フック（`translate`）。`[i18n.translation].provider` に `plugin:<名前>` で指定したプラグインが、
+    /// コアが取り出した文字列を訳す。`TranslateError::permanent` は再試行しない失敗
+    async fn translate(
+        &self,
+        request: TranslateRequest,
+    ) -> std::result::Result<TranslateResponse, TranslateError> {
+        let guard = CapabilityGuard::new(self.manifest());
+        guard
+            .check_hook("translate")
+            .map_err(|e| TranslateError::permanent(e.to_string()))?;
+        let _ = request;
+        Ok(TranslateResponse::default())
     }
 
     /// 本文のカスタムブロック（マニフェストの `blocks`）を HTML にする（`render-blocks`）。
