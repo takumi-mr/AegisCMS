@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.14.0](https://github.com/takumi-mr/AegisCMS/compare/v0.13.0...v0.14.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** Web setup requires a configured setup token. Uploads to existing storage keys return a conflict.
+* **auth:** staff email addresses must be unique. Migration 0008 fails (and the server does not start) if users share an email address; fix the duplicates before upgrading (docs/authentication.md).
+* **members:** POST /api/v1/members/verify requires "password".
+
+### Features
+
+* **admin:** add manual translation to the editor ([#482](https://github.com/takumi-mr/AegisCMS/issues/482)) ([efb44e8](https://github.com/takumi-mr/AegisCMS/commit/efb44e827aa46f84251bfa851daa7937930e7f54))
+* **admin:** show store updates of installed plugins and themes ([#444](https://github.com/takumi-mr/AegisCMS/issues/444)) ([efaf5bb](https://github.com/takumi-mr/AegisCMS/commit/efaf5bb27bec10d040e15108bbe5494ac4720d15))
+* **plugin:** add the translate hook, SDKs and [i18n.translation] settings ([#485](https://github.com/takumi-mr/AegisCMS/issues/485)) ([2cc14fc](https://github.com/takumi-mr/AegisCMS/commit/2cc14fcad056971d324f79c37d874bb7d379df32))
+* **schema:** add language columns and settings for multilingual content ([#479](https://github.com/takumi-mr/AegisCMS/issues/479)) ([cbc0999](https://github.com/takumi-mr/AegisCMS/commit/cbc09996eb69540a1397b8eca167543ed0b38a83))
+* **server:** add translations to the content API ([#480](https://github.com/takumi-mr/AegisCMS/issues/480)) ([4577922](https://github.com/takumi-mr/AegisCMS/commit/4577922c48d68b3442bd0988622c29b72ed1bf3e))
+* **server:** check the store for updates of installed packages ([#442](https://github.com/takumi-mr/AegisCMS/issues/442)) ([ce9311e](https://github.com/takumi-mr/AegisCMS/commit/ce9311e0b6a34ad22ebc9818717d2639d74295f7))
+* **server:** rotate the store's catalog key with an announcement ([#447](https://github.com/takumi-mr/AegisCMS/issues/447)) ([f8005c9](https://github.com/takumi-mr/AegisCMS/commit/f8005c91d71da9d176a83fb547508184fc4703c1))
+* **server:** send a Stripe product tax code for member purchases ([#451](https://github.com/takumi-mr/AegisCMS/issues/451)) ([c389d70](https://github.com/takumi-mr/AegisCMS/commit/c389d70d8eb03120c9eba5da9ee6ee929e57ec3f))
+* **server:** serve translations on the public site under a language prefix ([#481](https://github.com/takumi-mr/AegisCMS/issues/481)) ([9241b19](https://github.com/takumi-mr/AegisCMS/commit/9241b191370fbf0b62bbdb062b2754e0f60e336d))
+* **server:** translate categories, tags and the site name ([#483](https://github.com/takumi-mr/AegisCMS/issues/483)) ([a8299c3](https://github.com/takumi-mr/AegisCMS/commit/a8299c374e8ee5d83a6bdde775771bd4d7db0f66))
+* **server:** translate shop products ([#484](https://github.com/takumi-mr/AegisCMS/issues/484)) ([95ad36c](https://github.com/takumi-mr/AegisCMS/commit/95ad36c4de72ea06cee0032cbc030dc957827d07))
+
+
+### Bug Fixes
+
+* **auth:** close the token, login limit, SSO and setup races ([#461](https://github.com/takumi-mr/AegisCMS/issues/461)) ([4cce933](https://github.com/takumi-mr/AegisCMS/commit/4cce933ec739e38f4e033a34579d5da7f6b15683))
+* **commerce:** close the refund, subscription and review races ([#460](https://github.com/takumi-mr/AegisCMS/issues/460)) ([f62c539](https://github.com/takumi-mr/AegisCMS/commit/f62c539d85c150c881c0342c397e94fed9841341))
+* **core:** check a backup against the destination before restoring it ([#477](https://github.com/takumi-mr/AegisCMS/issues/477)) ([13c2af6](https://github.com/takumi-mr/AegisCMS/commit/13c2af6817752875546dc0342fabd6f3db695a8b))
+* **core:** hash inline styles and scripts with newlines as the browser reads them ([#466](https://github.com/takumi-mr/AegisCMS/issues/466)) ([f73af3f](https://github.com/takumi-mr/AegisCMS/commit/f73af3fed7a3cca627626de19dbc96f1714510d3))
+* **db:** rebuild query columns after all queries of a type come back ([#476](https://github.com/takumi-mr/AegisCMS/issues/476)) ([73ebac9](https://github.com/takumi-mr/AegisCMS/commit/73ebac9ec7b0902b72d93de37678dd5b5e0b4d4f))
+* **deps:** update admin glob, minimatch and ws for security advisories ([#472](https://github.com/takumi-mr/AegisCMS/issues/472)) ([bfb4697](https://github.com/takumi-mr/AegisCMS/commit/bfb469747f2672bd7e603084e77603d7542b90d8))
+* **deps:** update curve25519-dalek to 5.1.0 for RUSTSEC-2026-0620 ([#468](https://github.com/takumi-mr/AegisCMS/issues/468)) ([e8b3d38](https://github.com/takumi-mr/AegisCMS/commit/e8b3d389f515e035f46a466e8db9a67d11a65044))
+* **members:** require the sign-up password to confirm an email address ([#458](https://github.com/takumi-mr/AegisCMS/issues/458)) ([28fc555](https://github.com/takumi-mr/AegisCMS/commit/28fc55507aeeaae70dbb013780fa8cb454ef3f93))
+* **members:** write only the changed member columns and close the account races ([#459](https://github.com/takumi-mr/AegisCMS/issues/459)) ([782cb6d](https://github.com/takumi-mr/AegisCMS/commit/782cb6da77aab397d2607b21390dd864efb8b8fa))
+* **server:** close the forum visibility leaks and the block-name tag injection ([#457](https://github.com/takumi-mr/AegisCMS/issues/457)) ([d8badd8](https://github.com/takumi-mr/AegisCMS/commit/d8badd82969861776a20010093b48e1990f3995e))
+* **server:** close the forum, newsletter, notification queue and package races ([#462](https://github.com/takumi-mr/AegisCMS/issues/462)) ([f48c786](https://github.com/takumi-mr/AegisCMS/commit/f48c786bc89bdb4324e0c77226821aae916a6734))
+* **server:** close the urgent 2FA and token revocation gaps from the security audit ([#456](https://github.com/takumi-mr/AegisCMS/issues/456)) ([5579731](https://github.com/takumi-mr/AegisCMS/commit/5579731d942eeb3442e212178b441b0b00c379ee))
+* **server:** harden admin changes, the shop and the public pages, and remove the audit reports ([#463](https://github.com/takumi-mr/AegisCMS/issues/463)) ([47cb6ec](https://github.com/takumi-mr/AegisCMS/commit/47cb6ecd05be7016cb1511cd60e0a06fb6a13f2e))
+* **server:** harden storage, web setup, and Wasm dependencies ([#469](https://github.com/takumi-mr/AegisCMS/issues/469)) ([f863007](https://github.com/takumi-mr/AegisCMS/commit/f86300775106a235850e46ddd23a2805b516c8af))
+* **server:** read a scheduled subscription cancel from cancel_at too ([#450](https://github.com/takumi-mr/AegisCMS/issues/450)) ([26eb198](https://github.com/takumi-mr/AegisCMS/commit/26eb198aa6fc4ca57d56e7471d44917dfac87575))
+* **server:** recompute queries when referenced content changes ([#475](https://github.com/takumi-mr/AegisCMS/issues/475)) ([6c9873b](https://github.com/takumi-mr/AegisCMS/commit/6c9873b8902b52d20ade52d48555c5cc62446f70))
+* **server:** reload public projections on cluster resync ([#471](https://github.com/takumi-mr/AegisCMS/issues/471)) ([4352fb5](https://github.com/takumi-mr/AegisCMS/commit/4352fb539b947736b7e25cbb47f017a01707c519))
+* **server:** synchronize system settings across nodes ([#470](https://github.com/takumi-mr/AegisCMS/issues/470)) ([0d69613](https://github.com/takumi-mr/AegisCMS/commit/0d69613aea2b5dbc2ecfc60055f8f2cf286ea09b))
+
 ## [0.13.0](https://github.com/takumi-mr/AegisCMS/compare/v0.12.0...v0.13.0) (2026-11-28)
 
 
