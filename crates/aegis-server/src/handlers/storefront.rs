@@ -157,7 +157,7 @@ async fn render_shop_page(state: &AppState, mut ctx: PageRenderContext) -> Respo
     themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     )
 }

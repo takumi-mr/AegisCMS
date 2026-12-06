@@ -64,6 +64,8 @@ pub struct SearchDocument {
     pub category_id: Option<String>,
     /// タグ（slug や ID。空なら無し）
     pub tags: Vec<String>,
+    /// 言語（`ja`、`en`）。原文の言語は空文字
+    pub locale: String,
 }
 
 /// 索引の変更
@@ -105,6 +107,8 @@ pub struct SearchQuery<'a> {
     pub category: Option<&'a str>,
     /// このタグ（slug または ID）のものだけ。`None` ならすべて
     pub tag: Option<&'a str>,
+    /// この言語のものだけ（空文字は原文の言語）。`None` なら言語を問わない
+    pub locale: Option<&'a str>,
     pub sort: SearchSort,
     pub limit: usize,
     pub offset: usize,
@@ -143,6 +147,7 @@ struct Fields {
     published_at: Field,
     category_id: Field,
     tag: Field,
+    locale: Field,
     /// 公開日時の UNIX 秒（新しい順の並びに使う。無ければ 0）
     published_ts: Field,
 }
@@ -167,6 +172,7 @@ fn build_schema() -> (Schema, Fields) {
         published_at: builder.add_text_field("published_at", STORED),
         category_id: builder.add_text_field("category_id", STRING),
         tag: builder.add_text_field("tag", STRING),
+        locale: builder.add_text_field("locale", STRING),
         published_ts: builder.add_i64_field("published_ts", FAST),
     };
     (builder.build(), fields)
@@ -178,6 +184,15 @@ fn published_timestamp(published_at: Option<&str>) -> i64 {
         .and_then(|value| value.parse::<jiff::Timestamp>().ok())
         .map(|time| time.as_second())
         .unwrap_or(0)
+}
+
+/// 索引に入れる言語の値。原文の言語（空文字）は、空の語を避けて `-` にする
+fn locale_token(locale: &str) -> &str {
+    if locale.is_empty() {
+        "-"
+    } else {
+        locale
+    }
 }
 
 fn doc_key(content_type: &str, id: &str) -> String {
@@ -271,6 +286,7 @@ impl SearchIndex {
                 out.add_text(f.tag, tag);
             }
         }
+        out.add_text(f.locale, locale_token(&doc.locale));
         out.add_i64(
             f.published_ts,
             published_timestamp(doc.published_at.as_deref()),
@@ -377,6 +393,15 @@ impl SearchIndex {
                 Occur::Must,
                 Box::new(TermQuery::new(
                     Term::from_field_text(self.fields.tag, tag),
+                    IndexRecordOption::Basic,
+                )),
+            ));
+        }
+        if let Some(locale) = query.locale {
+            clauses.push((
+                Occur::Must,
+                Box::new(TermQuery::new(
+                    Term::from_field_text(self.fields.locale, locale_token(locale)),
                     IndexRecordOption::Basic,
                 )),
             ));

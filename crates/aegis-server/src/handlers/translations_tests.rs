@@ -17,9 +17,14 @@ struct Site {
 }
 
 async fn site(locales: &[&str]) -> Site {
+    site_with(locales, |_| {}).await
+}
+
+async fn site_with(locales: &[&str], configure: impl FnOnce(&mut AegisConfig)) -> Site {
     let mut config = AegisConfig::default();
     config.i18n.default_locale = "ja".to_string();
     config.i18n.locales = locales.iter().map(|l| l.to_string()).collect();
+    configure(&mut config);
     // 同梱の記事と同じ形: `excerpt` は訳す値、`custom_meta` は共通の値
     let article = aegis_schema::SchemaLoader::load_from_str(
         "content_type: article
@@ -75,11 +80,66 @@ impl Site {
     }
 
     async fn page(&self, path: &str) -> StatusCode {
+        self.get(path).await.0
+    }
+
+    /// 公開ページ（ログインなし）の状態・`Location`・本文
+    async fn get(&self, path: &str) -> (StatusCode, String, String) {
         let response = crate::app::router(&self.state.config, self.state.clone())
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await
             .unwrap();
-        response.status()
+        let status = response.status();
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            location,
+            String::from_utf8_lossy(&bytes).replace("&#x2f;", "/"),
+        )
+    }
+
+    /// 原文の記事を公開して、`locale` の翻訳版（公開済み）を作る
+    async fn translated(&self, slug: &str, title: &str, translation_slug: &str) -> (Value, Value) {
+        let (status, source) = self
+            .send(
+                "POST",
+                "/api/v1/contents/article",
+                Some(json!({
+                    "title": title, "slug": slug, "status": "published",
+                    "blocks": [{ "name": "core/paragraph", "text": "本文" }],
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{source}");
+        let (status, created) = self
+            .send(
+                "POST",
+                &format!("/api/v1/contents/article/{slug}/translations"),
+                Some(json!({ "locale": "en", "title": "Hello", "slug": translation_slug })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["id"].as_str().unwrap();
+        let (status, published) = self
+            .send(
+                "PUT",
+                &format!("/api/v1/contents/article/{id}"),
+                Some(
+                    json!({ "title": "Hello", "slug": translation_slug, "status": "published",
+                    "blocks": [{ "name": "core/paragraph", "text": "Body" }] }),
+                ),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{published}");
+        (source, published)
     }
 
     /// 公開した原文の記事（`custom_meta` は共通の値、`excerpt` は訳す値）
@@ -311,4 +371,117 @@ async fn translations_do_not_leak_into_public_pages_and_follow_the_source_on_del
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let _ = source;
+}
+
+#[tokio::test]
+async fn public_pages_follow_the_language_prefix() {
+    let site = site(&["ja", "en"]).await;
+    site.translated("hello", "こんにちは", "hello-en").await;
+    // 翻訳の無い記事
+    let (status, _) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article",
+            Some(json!({ "title": "日本語だけ", "slug": "only-ja", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 原文の言語は今までと同じ（翻訳版の slug では開けない）
+    let (status, _, body) = site.get("/articles/hello").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body.contains("こんにちは") && !body.contains(">Hello<"),
+        "{body}"
+    );
+    assert_eq!(site.page("/articles/hello-en").await, StatusCode::NOT_FOUND);
+
+    // 翻訳版は言語の接頭辞の下。リンクも同じ言語、ほかの言語へのリンクがある
+    let (status, _, body) = site.get("/en/articles/hello-en").await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Hello") && body.contains("Body"), "{body}");
+    assert!(
+        body.contains("href=\"/en/\""),
+        "links keep the language: {body}"
+    );
+    assert!(
+        body.contains("hreflang=\"ja\"") && body.contains("/articles/hello\""),
+        "{body}"
+    );
+    assert!(body.contains("lang=\"en\""), "{body}");
+    // 翻訳版の無い記事は、翻訳先の言語では 404（hide）
+    assert_eq!(
+        site.page("/en/articles/only-ja").await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(site.page("/en/articles/hello").await, StatusCode::NOT_FOUND);
+
+    // 一覧とフィードも、その言語の翻訳版だけ
+    let (_, _, list) = site.get("/en/articles").await;
+    assert!(
+        list.contains("/en/articles/hello-en") && !list.contains("only-ja"),
+        "{list}"
+    );
+    let (_, _, home) = site.get("/").await;
+    assert!(
+        home.contains("only-ja") && !home.contains("hello-en"),
+        "{home}"
+    );
+    let (status, _, feed) = site.get("/en/feed.xml").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        feed.contains("/en/articles/hello-en") && !feed.contains("only-ja"),
+        "{feed}"
+    );
+    let (_, _, sitemap) = site.get("/sitemap.xml").await;
+    assert!(sitemap.contains("/en/articles/hello-en"), "{sitemap}");
+
+    // 既定の言語の接頭辞は、接頭辞の無い URL へ寄せる
+    let (status, location, _) = site.get("/ja/articles/hello?x=1").await;
+    assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(location, "/articles/hello?x=1");
+    assert_eq!(site.page("/fr/articles/hello").await, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn translations_are_hidden_with_their_source_and_fallback_shows_the_source() {
+    let site = site_with(&["ja", "en"], |config| {
+        config.i18n.fallback = crate::i18n::Fallback::Default;
+    })
+    .await;
+    let (source, _) = site.translated("hello", "こんにちは", "hello-en").await;
+    // 翻訳の無い記事は、既定の言語の内容を出す（hide ではない）
+    let (status, _) = site
+        .send(
+            "POST",
+            "/api/v1/contents/article",
+            Some(json!({ "title": "日本語だけ", "slug": "only-ja", "status": "published" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _, body) = site.get("/en/articles/only-ja").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("日本語だけ"), "{body}");
+    // 一覧は、翻訳のあるものは翻訳、無いものは原文
+    let (_, _, list) = site.get("/en/articles").await;
+    assert!(
+        list.contains("/en/articles/hello-en") && list.contains("only-ja"),
+        "{list}"
+    );
+
+    // 原文を非公開にすると、翻訳版も見えない（翻訳版が公開のままでも）
+    let id = source["id"].as_str().unwrap();
+    let (status, body) = site
+        .send(
+            "PUT",
+            &format!("/api/v1/contents/article/{id}"),
+            Some(json!({ "title": "こんにちは", "slug": "hello", "status": "draft" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        site.page("/en/articles/hello-en").await,
+        StatusCode::NOT_FOUND
+    );
 }

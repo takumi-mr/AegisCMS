@@ -2,6 +2,18 @@
 //! 重なる公開 URL を断るところまで
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use crate::state::AppState;
+use aegis_db::{ContentListQuery, ContentPage, ContentRecord, LocaleFilter};
+use axum::extract::Request;
+use axum::http::{header, uri::PathAndQuery, Method, StatusCode, Uri};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::Router;
+use tower::ServiceBuilder;
 
 use aegis_core::{AegisError, Result};
 use aegis_schema::{is_reserved_public_name, SchemaDefinition};
@@ -17,6 +29,19 @@ pub struct I18nConfig {
     pub default_locale: String,
     /// サイトが持つ言語（`default_locale` を含む）。空なら多言語対応は無効
     pub locales: Vec<String>,
+    /// 翻訳が無い・公開されていないときの公開サイトの扱い
+    pub fallback: Fallback,
+}
+
+/// 翻訳が無いときの公開サイトの扱い（docs/i18n.md 4.2）
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fallback {
+    /// 詳細ページは 404、一覧・検索・フィードには出さない
+    #[default]
+    Hide,
+    /// 既定の言語の内容を出す（`canonical` は既定の言語の URL）
+    Default,
 }
 
 impl Default for I18nConfig {
@@ -24,6 +49,7 @@ impl Default for I18nConfig {
         Self {
             default_locale: "en".to_string(),
             locales: Vec::new(),
+            fallback: Fallback::Hide,
         }
     }
 }
@@ -46,6 +72,17 @@ fn is_locale(value: &str) -> bool {
 impl I18nConfig {
     pub fn enabled(&self) -> bool {
         !self.locales.is_empty()
+    }
+
+    /// URL の先頭の言語（`/en/about` の `en`）を取り除いた残りと、その言語。既定の言語・言語でない先頭は `None`
+    pub fn split_prefix<'a>(&self, path: &'a str) -> Option<(&str, &'a str)> {
+        let rest = path.strip_prefix('/')?;
+        let (segment, tail) = match rest.find('/') {
+            Some(i) => (&rest[..i], &rest[i..]),
+            None => (rest, ""),
+        };
+        let locale = self.locales.iter().find(|l| l.as_str() == segment)?;
+        Some((locale.as_str(), if tail.is_empty() { "/" } else { tail }))
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -101,6 +138,450 @@ impl I18nConfig {
     }
 }
 
+// ---- リクエストの言語（公開サイト） ----
+
+tokio::task_local! {
+    static REQUEST: Arc<RequestLocale>;
+}
+
+/// 今のリクエストの言語。URL の接頭辞で決まる（`Accept-Language` やクッキーでは変えない）
+pub struct RequestLocale {
+    /// 言語コード。原文（既定の言語）は空文字
+    code: String,
+    /// 翻訳が無く、既定の言語の内容を出したか（`canonical` を既定の言語の URL にする）
+    fell_back: AtomicBool,
+}
+
+/// `code` の言語としてリクエストを処理する（原文は空文字）
+pub async fn scope<F: Future>(code: String, f: F) -> F::Output {
+    REQUEST
+        .scope(
+            Arc::new(RequestLocale {
+                code,
+                fell_back: AtomicBool::new(false),
+            }),
+            f,
+        )
+        .await
+}
+
+/// 今の言語コード。原文・多言語対応が無効なら空文字
+pub fn current() -> String {
+    REQUEST.try_with(|r| r.code.clone()).unwrap_or_default()
+}
+
+/// 公開の一覧で見る言語
+pub fn list_filter() -> LocaleFilter {
+    match current() {
+        code if code.is_empty() => LocaleFilter::Source,
+        code => LocaleFilter::Only(code),
+    }
+}
+
+/// リンクの先頭に付ける接頭辞（`/en`。原文は空）
+pub fn prefix() -> String {
+    match current() {
+        code if code.is_empty() => String::new(),
+        code => format!("/{code}"),
+    }
+}
+
+/// 翻訳が無いので既定の言語の内容を出した、と記録する
+pub fn mark_fallback() {
+    let _ = REQUEST.try_with(|r| r.fell_back.store(true, Ordering::Relaxed));
+}
+
+/// 翻訳が無く、既定の言語の内容を出したか
+pub fn fell_back() -> bool {
+    REQUEST
+        .try_with(|r| r.fell_back.load(Ordering::Relaxed))
+        .unwrap_or(false)
+}
+
+/// 言語の接頭辞を、リクエストの URI のパスから取り除いて言語の中で処理する。
+/// 既定の言語の接頭辞（`/ja/about`）は、接頭辞の無い URL へ 301 で寄せる（URL を 1 つにする）
+pub fn wrap(router: Router, config: &I18nConfig, base_path: &str) -> Router {
+    if !config.enabled() {
+        return router;
+    }
+    let config = Arc::new(config.clone());
+    let base_path = base_path.to_string();
+    Router::new().fallback_service(
+        ServiceBuilder::new()
+            .layer(axum::middleware::from_fn(
+                move |req: Request, next: Next| {
+                    let config = config.clone();
+                    let base_path = base_path.clone();
+                    async move { handle_prefix(&config, &base_path, req, next).await }
+                },
+            ))
+            .service(router),
+    )
+}
+
+async fn handle_prefix(
+    config: &I18nConfig,
+    base_path: &str,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path().to_string();
+    let Some((locale, rest)) = config.split_prefix(&path) else {
+        return scope(String::new(), next.run(req)).await;
+    };
+    let rest = rest.to_string();
+    let target = match req.uri().query() {
+        Some(query) => format!("{rest}?{query}"),
+        None => rest,
+    };
+    if locale == config.default_locale {
+        let safe = matches!(*req.method(), Method::GET | Method::HEAD);
+        if safe {
+            return (
+                StatusCode::MOVED_PERMANENTLY,
+                [(header::LOCATION, format!("{base_path}{target}"))],
+            )
+                .into_response();
+        }
+    }
+    let code = if locale == config.default_locale {
+        String::new()
+    } else {
+        locale.to_string()
+    };
+    let mut parts = req.uri().clone().into_parts();
+    if let Ok(path_and_query) = PathAndQuery::try_from(target) {
+        parts.path_and_query = Some(path_and_query);
+        if let Ok(uri) = Uri::from_parts(parts) {
+            *req.uri_mut() = uri;
+        }
+    }
+    scope(code, next.run(req)).await
+}
+
+// ---- 公開の読み取り（今の言語で。docs/i18n.md 3.3 と 4.2） ----
+
+/// 公開中か（公開の状態で、非公開の日時を過ぎていない）
+fn is_live(record: &ContentRecord) -> bool {
+    crate::handlers::content::is_currently_published(
+        &record.status,
+        record.unpublish_at.as_deref(),
+        jiff::Timestamp::now(),
+    )
+}
+
+/// 翻訳版を見せてよいか。原文も公開中のときだけ見え、共通の値（閲覧の制限・価格など。`translatable` でない
+/// フィールド）は、原文の公開版のものにそろえる（翻訳版を公開したあとに原文の制限を変えても、翻訳版が緩いまま
+/// にならない）。原文の行は、そのまま見える
+pub(crate) async fn show_translation(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    record: &mut ContentRecord,
+) -> bool {
+    let Some(source_id) = record.source_id.clone() else {
+        return true;
+    };
+    let source = match state
+        .db
+        .get_published_content_in(schema, &source_id, "")
+        .await
+    {
+        Ok(Some(source)) if is_live(&source) => source,
+        _ => return false,
+    };
+    for field in schema
+        .fields
+        .iter()
+        .filter(|f| !f.translatable && !aegis_db::is_standard_column(&f.name))
+    {
+        match source.custom_fields.get(&field.name) {
+            Some(value) => record
+                .custom_fields
+                .insert(field.name.clone(), value.clone()),
+            None => record.custom_fields.remove(&field.name),
+        };
+    }
+    true
+}
+
+/// 今の言語の公開中のコンテンツを 1 件引く（`slug_or_id` は slug か `id`）。
+/// 原文の言語なら今までと同じ。ほかの言語では、翻訳版（と原文）が公開中のときだけ返し、
+/// 無ければ `fallback = "default"` のときだけ原文を返す（`canonical` を原文の URL にするため、記録する）
+pub async fn published(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    slug_or_id: &str,
+) -> aegis_core::Result<Option<ContentRecord>> {
+    let locale = current();
+    if locale.is_empty() {
+        return state.db.get_published_content(schema, slug_or_id).await;
+    }
+    let found = state
+        .db
+        .get_published_content_in(schema, slug_or_id, &locale)
+        .await?;
+    if let Some(mut record) = found {
+        if record.locale == locale
+            && is_live(&record)
+            && show_translation(state, schema, &mut record).await
+        {
+            return Ok(Some(record));
+        }
+    }
+    if state.config.i18n.fallback == Fallback::Default {
+        let source = state.db.get_published_content(schema, slug_or_id).await?;
+        if source.is_some() {
+            mark_fallback();
+        }
+        return Ok(source);
+    }
+    Ok(None)
+}
+
+/// 今の言語の公開中の一覧。原文の言語なら今までと同じ。
+/// ほかの言語では、翻訳版（原文も公開中のもの）だけを出す。`fallback = "default"` なら、原文の一覧の
+/// うち、公開中の翻訳版があるものはそれに差し替え、無いものは原文のまま出す（ページ送りは原文の並びのまま）
+pub async fn list_published(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    query: &ContentListQuery,
+) -> aegis_core::Result<ContentPage> {
+    let locale = current();
+    if locale.is_empty() {
+        return state.db.list_published_contents_page(schema, query).await;
+    }
+    let mut query = query.clone();
+    if state.config.i18n.fallback == Fallback::Default {
+        query.locale = LocaleFilter::Source;
+        let mut page = state
+            .db
+            .list_published_contents_page(schema, &query)
+            .await?;
+        let mut records = Vec::with_capacity(page.records.len());
+        for source in page.records {
+            records.push(
+                translation_of(state, schema, &source, &locale)
+                    .await
+                    .unwrap_or(source),
+            );
+        }
+        page.records = records;
+        return Ok(page);
+    }
+    query.locale = LocaleFilter::Only(locale);
+    let mut page = state
+        .db
+        .list_published_contents_page(schema, &query)
+        .await?;
+    let mut records = Vec::with_capacity(page.records.len());
+    for mut record in page.records {
+        if is_live(&record) && show_translation(state, schema, &mut record).await {
+            records.push(record);
+        }
+    }
+    page.records = records;
+    Ok(page)
+}
+
+/// この言語の公開中の翻訳版（原文も公開中のもの。サイトマップと検索の索引用）
+pub async fn published_translations(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    locale: &str,
+    limit: Option<u64>,
+) -> Vec<ContentRecord> {
+    let query = ContentListQuery {
+        status: Some("published".to_string()),
+        limit,
+        locale: LocaleFilter::Only(locale.to_string()),
+        ..Default::default()
+    };
+    let Ok(page) = state.db.list_published_contents_page(schema, &query).await else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for mut record in page.records {
+        if is_live(&record) && show_translation(state, schema, &mut record).await {
+            found.push(record);
+        }
+    }
+    found
+}
+
+/// 原文の、この言語の公開中の翻訳版。無ければ `None`
+pub async fn translation_of(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    source: &ContentRecord,
+    locale: &str,
+) -> Option<ContentRecord> {
+    let translations = state
+        .db
+        .list_contents_page(
+            schema,
+            &ContentListQuery {
+                locale: LocaleFilter::Only(locale.to_string()),
+                source_id: Some(source.id.clone()),
+                limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .ok()?
+        .records;
+    let id = &translations.first()?.id;
+    let mut record = state
+        .db
+        .get_published_content_in(schema, id, locale)
+        .await
+        .ok()??;
+    (record.locale == locale
+        && is_live(&record)
+        && show_translation(state, schema, &mut record).await)
+        .then_some(record)
+}
+
+/// 同じ内容の、ほかの言語の公開中のもの（`hreflang` と言語の切り替え用）。
+/// `(言語コード, 公開 URL のパス)` を、`default_locale` が先、残りは `locales` の並びで返す。
+/// 原文が公開中でなければ空
+pub async fn alternates(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    record: &ContentRecord,
+) -> Vec<(String, String)> {
+    let config = &state.config.i18n;
+    if !config.enabled() {
+        return Vec::new();
+    }
+    let source = if record.is_translation() {
+        let id = record.source_id.as_deref().unwrap_or_default();
+        match state.db.get_published_content_in(schema, id, "").await {
+            Ok(Some(source)) => source,
+            _ => return Vec::new(),
+        }
+    } else {
+        record.clone()
+    };
+    if !is_live(&source) {
+        return Vec::new();
+    }
+    let mut found = vec![(config.default_locale.clone(), source.slug.clone())];
+    for locale in config
+        .locales
+        .iter()
+        .filter(|l| **l != config.default_locale)
+    {
+        if let Some(translation) = translation_of(state, schema, &source, locale).await {
+            found.push((locale.clone(), translation.slug));
+        }
+    }
+    found
+        .into_iter()
+        .map(|(locale, slug)| {
+            let prefix = if locale == config.default_locale {
+                String::new()
+            } else {
+                format!("/{locale}")
+            };
+            let path =
+                crate::handlers::public::public_content_path(state, &schema.content_type, &slug);
+            (locale, format!("{prefix}{path}"))
+        })
+        .collect()
+}
+
+/// このページの、ほかの言語での URL のパス（`(言語, 接頭辞込みのパス)`。`default_locale` が先）。
+/// 詳細ページは、公開中の翻訳版がある言語だけ。一覧などの `slug` の無いページは、すべての言語。
+/// ほかの言語が無ければ空（`hreflang` も言語の切り替えも出さない）
+pub async fn page_languages(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    content_type: &str,
+    slug: &str,
+    path: &str,
+) -> Vec<(String, String)> {
+    let config = &state.config.i18n;
+    if !config.enabled() || content_type.is_empty() {
+        return Vec::new();
+    }
+    let languages: Vec<(String, String)> = if slug.is_empty() {
+        let mut locales: Vec<&String> = config.locales.iter().collect();
+        locales.sort_by_key(|l| **l != config.default_locale);
+        locales
+            .into_iter()
+            .map(|locale| {
+                let prefix = if *locale == config.default_locale {
+                    String::new()
+                } else {
+                    format!("/{locale}")
+                };
+                (locale.clone(), format!("{prefix}{path}"))
+            })
+            .collect()
+    } else {
+        if fell_back() {
+            return Vec::new();
+        }
+        match published(state, schema, slug).await {
+            Ok(Some(record)) => alternates(state, schema, &record).await,
+            _ => Vec::new(),
+        }
+    };
+    if languages.len() > 1 {
+        languages
+    } else {
+        Vec::new()
+    }
+}
+
+/// `<link rel="alternate" hreflang>`。`x-default` は既定の言語。絶対 URL が分からなければ出さない
+pub fn hreflang_tags(state: &AppState, languages: &[(String, String)]) -> String {
+    let seo = state.seo();
+    let mut out = String::new();
+    for (locale, path) in languages {
+        let Some(url) = seo.resolve_full_url(Some(path)) else {
+            return String::new();
+        };
+        let url = aegis_ast::renderer::escape_html(&url);
+        out.push_str(&format!(
+            "
+  <link rel=\"alternate\" hreflang=\"{locale}\" href=\"{url}\">"
+        ));
+        if *locale == state.config.i18n.default_locale {
+            out.push_str(&format!(
+                "
+  <link rel=\"alternate\" hreflang=\"x-default\" href=\"{url}\">"
+            ));
+        }
+    }
+    out
+}
+
+/// テンプレートの `languages`（`[server].base_path` 込みの URL）
+pub fn language_links(
+    state: &AppState,
+    languages: &[(String, String)],
+) -> Vec<aegis_core::LanguageLink> {
+    let base = state
+        .config
+        .server
+        .normalized_base_path()
+        .unwrap_or_default();
+    let current = if current().is_empty() {
+        state.config.i18n.default_locale.clone()
+    } else {
+        current()
+    };
+    languages
+        .iter()
+        .map(|(locale, path)| aegis_core::LanguageLink {
+            locale: locale.clone(),
+            url: format!("{base}{path}"),
+            current: *locale == current,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +590,7 @@ mod tests {
         I18nConfig {
             default_locale: default_locale.to_string(),
             locales: locales.iter().map(|l| l.to_string()).collect(),
+            fallback: Fallback::Hide,
         }
     }
 

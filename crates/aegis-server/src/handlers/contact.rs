@@ -191,7 +191,7 @@ async fn render_form_page(
     let mut response = themed_response(
         state
             .theme
-            .render(&ctx.template, &ctx)
+            .render_in(&crate::i18n::current(), &ctx.template, &ctx)
             .map_err(|e| e.to_string()),
     );
     if response.status() == StatusCode::OK {

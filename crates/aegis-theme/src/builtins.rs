@@ -298,6 +298,7 @@ pub const BASE_TEMPLATE: &str = r#"<!DOCTYPE html>
       </a>
       <nav class="nav-links">
         <a href="{{ base_path }}/" class="nav-link">{{ t("nav.home") }}</a>
+        {% for language in languages %}<a href="{{ language.url }}" class="nav-link" hreflang="{{ language.locale }}" lang="{{ language.locale }}"{% if language.current %} aria-current="true"{% endif %}>{{ language.locale }}</a>{% endfor %}
         {% if admin_url %}<a href="{{ admin_url }}" class="admin-pill">{{ t("admin.studio") }}</a>{% endif %}
       </nav>
     </div>

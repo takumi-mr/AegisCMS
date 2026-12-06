@@ -891,7 +891,8 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
         }
     }
 
-    app.layer(cors)
+    let app = app
+        .layer(cors)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::inject::inject_middleware,
@@ -913,7 +914,10 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
             maintenance_middleware,
         ))
         .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .with_state(state);
+    // 言語の接頭辞（`/en/...`）は、ルーティングの前に取り除いて、言語の中で処理する
+    let base_path = config.server.normalized_base_path().unwrap_or_default();
+    crate::i18n::wrap(app, &config.i18n, &base_path)
 }
 
 /// `/uploads/contact/...`（問い合わせの添付ファイル）を 404 にする
@@ -1008,7 +1012,10 @@ async fn maintenance_middleware(
         ..crate::render::site_page_context(&state)
     };
 
-    let html = match state.theme.render(&ctx.template, &ctx) {
+    let html = match state
+        .theme
+        .render_in(&crate::i18n::current(), &ctx.template, &ctx)
+    {
         Ok(rendered) => rendered,
         Err(e) => {
             tracing::warn!(

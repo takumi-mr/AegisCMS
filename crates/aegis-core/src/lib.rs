@@ -34,7 +34,7 @@ pub use commerce::{
 };
 
 pub use entity::{
-    new_queries_snapshot, ContentSummary, PageRenderContext, Pagination, PostContext,
+    new_queries_snapshot, ContentSummary, LanguageLink, PageRenderContext, Pagination, PostContext,
     PublishedContent, QueriesSnapshot,
 };
 

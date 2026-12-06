@@ -98,7 +98,7 @@ impl RelatedArticlesStrategy for TagCategoryRelatedStrategy {
         let mut tagged: Vec<(&String, &usize)> = tag_match_counts.iter().collect();
         tagged.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
         for (id, _) in tagged.into_iter().take(limit.saturating_mul(3)) {
-            if let Ok(Some(record)) = state.db.get_published_content(schema, id).await {
+            if let Ok(Some(record)) = crate::i18n::published(state, schema, id).await {
                 keep(record);
             }
         }
@@ -114,15 +114,11 @@ impl RelatedArticlesStrategy for TagCategoryRelatedStrategy {
                 "category_id".to_string(),
                 Some(category.to_string()),
             )]);
-            if let Ok(page) = state.db.list_published_contents_page(schema, &query).await {
+            if let Ok(page) = crate::i18n::list_published(state, schema, &query).await {
                 page.records.into_iter().for_each(&mut keep);
             }
         }
-        if let Ok(page) = state
-            .db
-            .list_published_contents_page(schema, &recent(Vec::new()))
-            .await
-        {
+        if let Ok(page) = crate::i18n::list_published(state, schema, &recent(Vec::new())).await {
             page.records.into_iter().for_each(&mut keep);
         }
         let published_records: Vec<ContentRecord> = candidates.into_values().collect();

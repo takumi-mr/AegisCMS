@@ -105,6 +105,7 @@ async fn neighbor_ids(
                 id: base.id.clone(),
                 category_id: category_id.map(str::to_string),
                 limit: 10,
+                locale: Default::default(),
             },
         )
         .await?;
