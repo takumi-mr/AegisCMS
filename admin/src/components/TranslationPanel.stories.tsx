@@ -57,4 +57,32 @@ export const OnOutdatedTranslation: Story = {
   },
 };
 
+export const AutoTranslate: Story = {
+  args: {
+    autoTranslate: true,
+    translations: [],
+    jobs: [
+      { locale: 'en', status: 'pending', attempts: 0, updated_at: '2026-10-24T09:00:00Z' },
+      {
+        locale: 'fr',
+        status: 'failed',
+        attempts: 5,
+        last_error: 'provider is down',
+        updated_at: '2026-10-24T09:00:00Z',
+      },
+    ],
+    onAutoTranslate: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toBeVisible();
+    await expect(canvas.getByText(/provider is down/)).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: /(retry|やり直す) \(fr\)/i }));
+    await expect(args.onAutoTranslate).toHaveBeenLastCalledWith(['fr']);
+    const all = canvas.getByRole('button', { name: /^(translate automatically|自動翻訳)$/i });
+    await userEvent.click(all);
+    await expect(args.onAutoTranslate).toHaveBeenLastCalledWith();
+  },
+};
+
 export const Loading: Story = { args: { loading: true } };

@@ -418,6 +418,8 @@ pub struct I18nInfoResponse {
     pub default_locale: String,
     /// 翻訳先の言語（`default_locale` を除く）
     pub locales: Vec<String>,
+    /// 自動翻訳の提供元（`[i18n.translation].provider`）が使えるか。Admin Studio の「自動翻訳」ボタンを出すかを決める
+    pub auto_translate: bool,
 }
 
 /// `GET /api/v1/i18n` — サイトが持つ言語（Admin Studio が翻訳の操作を出すかを決める）
@@ -439,5 +441,6 @@ pub async fn get_i18n_info(
             .filter(|l| **l != i18n.default_locale)
             .cloned()
             .collect(),
+        auto_translate: i18n.enabled() && state.translator.is_some(),
     })
 }

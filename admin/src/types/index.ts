@@ -24,6 +24,17 @@ export interface I18nInfo {
   default_locale: string;
   /** The languages to translate into (without the default language) */
   locales: string[];
+  /** A translation provider is set, so the editor can translate automatically */
+  auto_translate?: boolean;
+}
+
+export interface TranslationJob {
+  locale: string;
+  /** `pending` (waiting or being translated) or `failed` */
+  status: 'pending' | 'failed';
+  attempts: number;
+  last_error?: string | null;
+  updated_at: string;
 }
 
 export interface SchemaDefinition {

@@ -217,13 +217,15 @@ async fn the_site_languages_are_listed_for_admin_studio() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         info,
-        json!({ "enabled": false, "default_locale": "", "locales": [] })
+        json!({ "enabled": false, "default_locale": "", "locales": [], "auto_translate": false })
     );
     let on = site(&["ja", "en", "fr"]).await;
     let (_, info) = on.send("GET", "/api/v1/i18n", None).await;
     assert_eq!(info["enabled"], true);
     assert_eq!(info["default_locale"], "ja");
     assert_eq!(info["locales"], json!(["en", "fr"]));
+    // 翻訳の提供元がないので自動翻訳のボタンは出さない
+    assert_eq!(info["auto_translate"], false);
 }
 
 #[tokio::test]

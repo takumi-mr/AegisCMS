@@ -52,8 +52,13 @@
   color: var(--text-teal);
 }
 
-.outdated {
+.outdated,
+.pending {
   color: var(--text-amber);
+}
+
+.failed {
+  color: var(--text-rose);
 }
 
 .note {
