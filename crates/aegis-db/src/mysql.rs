@@ -223,6 +223,46 @@ crate::published_exec::impl_published_columns!(
     bool
 );
 
+impl MySqlAdapter {
+    /// 以前の版が作った `slug` だけの一意索引を外す（言語との複合の一意索引に置き換えた）
+    async fn drop_slug_only_unique(&self, table: &str) -> Result<()> {
+        const SLUG_ONLY: &str =
+            "SELECT CAST(INDEX_NAME AS CHAR) FROM information_schema.STATISTICS \
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND NON_UNIQUE = 0 \
+             AND INDEX_NAME <> 'PRIMARY' GROUP BY INDEX_NAME \
+             HAVING COUNT(*) = 1 AND MIN(COLUMN_NAME) = 'slug'";
+        let db_err = |e: sqlx::Error| {
+            AegisError::Database(format!(
+                "Removing the unique index on {table}.slug failed: {e}"
+            ))
+        };
+        let indexes: Vec<String> = sqlx::query_scalar(SLUG_ONLY)
+            .bind(table)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(db_err)?;
+        for index in indexes {
+            let sql = format!(
+                "ALTER TABLE {table} DROP INDEX `{}`;",
+                index.replace('`', "``")
+            );
+            tracing::info!("Making slugs unique per language (MySQL): {}", sql);
+            if let Err(e) = sqlx::query(&sql).execute(&self.pool).await {
+                // 同時に起動したほかのサーバーが先に外した場合は、残っていなければよい
+                let remaining: Vec<String> = sqlx::query_scalar(SLUG_ONLY)
+                    .bind(table)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(db_err)?;
+                if remaining.contains(&index) {
+                    return Err(db_err(e));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl DatabaseAdapter for MySqlAdapter {
     async fn init(&self) -> Result<()> {
@@ -286,6 +326,23 @@ impl DatabaseAdapter for MySqlAdapter {
                 .map(|r| r.get::<String, _>("column_name"))
                 .collect();
 
+            for (name, definition) in SchemaMigration::i18n_columns(SqlDialect::MySql) {
+                if !existing_columns.contains(name) {
+                    let alter_sql =
+                        format!("ALTER TABLE {} ADD COLUMN {} {};", table, name, definition);
+                    tracing::info!("Adding language column (MySQL): {}", alter_sql);
+                    sqlx::query(&alter_sql)
+                        .execute(&self.pool)
+                        .await
+                        .map_err(|e| {
+                            AegisError::Database(format!(
+                                "MySQL alter table failed: {} - SQL: {}",
+                                e, alter_sql
+                            ))
+                        })?;
+                }
+            }
+
             for field in &schema.fields {
                 if !existing_columns.contains(&field.name) {
                     let sql_type =
@@ -318,6 +375,9 @@ impl DatabaseAdapter for MySqlAdapter {
                     }
                 }
             }
+
+            // 4. 以前の `slug` だけの一意制約を外す（言語との複合の索引は、上で作った）
+            self.drop_slug_only_unique(&table).await?;
         }
         Ok(())
     }

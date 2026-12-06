@@ -12,6 +12,14 @@
 
 ## バージョンごとの手順
 
+### v0.13.0 より後への更新: コンテンツの表の移行
+
+[多言語対応](i18n.ja.md)の準備として、最初の起動で、コンテンツの表に言語の列を足し、`slug` の一意制約を言語ごとに変えます。手順は要りません。
+
+- SQLite は表を作り直すので、コンテンツが多いサイトは最初の起動に時間がかかり、一時的にディスクを使います。
+- 更新したデータベースは、前のバージョンでは起動できません。戻すときは、更新の前のバックアップを使います。
+- 独自のスキーマで `i18n_locale`・`i18n_source_id`・`i18n_source_revision` という名前のフィールドを使っている場合は、起動しません。名前を変えてください。
+
 ### v0.13.0 への更新: 公式プラグインとテーマはストアから入れる
 
 v0.13.0 から、**AegisCMS はプラグインを同梱しません**。公式プラグイン（`official-*`）は、すべて[パッケージストア](store.ja.md)から入れます: `official-ads`・`official-back-to-top`・`official-blocks`・`official-charts`・`official-clarity`・`official-code-enhancer`・`official-code-lines`・`official-embeds`・`official-external-links`・`official-lightbox`・`official-link-embed`・`official-mermaid`・`official-order-notifier`・`official-page-toc`・`official-plantuml`・`official-post-navigation`・`official-reading-time`・`official-share-buttons`・`official-shop-rules`。

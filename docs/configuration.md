@@ -777,6 +777,17 @@ fallback_to_all = true
 order_by = "published_at"
 ```
 
+### 2.30 `[i18n]` — multilingual content
+
+See the [multilingual design](i18n.md). **This version only validates the settings; translations cannot be created yet.**
+
+| Key              | Default | Description                                                                                |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------ |
+| `default_locale` | `"en"`  | Language of the source content. Must be listed in `locales`                                |
+| `locales`        | `[]`    | Languages of the site (`ja`, `pt-br`, ...). Empty means multilingual support is turned off |
+
+The server does not start if a locale code collides with a URL name the server already uses or with a type's `public_path`.
+
 ## 3. A Complete Example
 
 A parseable-as-is example with every item written out.

@@ -4,6 +4,7 @@ description: "技術ブログ記事やドキュメント向けのスキーマ"
 fields:
   - name: excerpt
     type: string
+    translatable: true
     required: false
     max_length: 500
   - name: custom_meta

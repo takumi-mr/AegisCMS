@@ -29,6 +29,7 @@ mod handlers;
 mod headers;
 #[cfg(feature = "headless")]
 mod headless;
+mod i18n;
 mod import_wordpress;
 mod inject;
 mod mcp;
@@ -1034,6 +1035,7 @@ async fn run_server() -> anyhow::Result<()> {
             }
             config.plugins.validate()?;
             config.theme.validate()?;
+            config.i18n.validate()?;
             config.store.validate()?;
             config.commerce.validate()?;
             config.members.validate()?;
@@ -1099,6 +1101,12 @@ async fn run_server() -> anyhow::Result<()> {
                     HashMap::new()
                 }
             };
+            config.i18n.check_public_paths(&schemas)?;
+            if config.i18n.enabled() {
+                tracing::warn!(
+                    "[i18n] is only validated in this version: translations cannot be created yet"
+                );
+            }
             // 上書きを当てたあとで検査する（Admin Studio で公開 URL を付けた型も `latest_types` に入れられる）
             handlers::public::validate_latest_types(&config.theme, &schemas)?;
             if db_adapter.list_users().await?.is_empty() {

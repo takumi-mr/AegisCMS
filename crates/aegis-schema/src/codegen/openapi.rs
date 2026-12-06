@@ -397,7 +397,8 @@ impl OpenApiGenerator {
                         "type": "array",
                         "items": { "type": "string" }
                     },
-                    "public": { "type": "boolean" }
+                    "public": { "type": "boolean" },
+                    "translatable": { "type": "boolean" }
                 },
                 "required": ["name", "type"]
             }),
@@ -665,6 +666,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
                 FieldDefinition {
                     name: "published_at".to_string(),
@@ -677,6 +679,7 @@ mod tests {
                     target: None,
                     indexed_paths: vec![],
                     public: true,
+                    translatable: false,
                 },
             ],
         };

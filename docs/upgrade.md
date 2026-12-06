@@ -12,6 +12,14 @@
 
 ## Steps for Specific Versions
 
+### Updating past v0.13.0: content tables are migrated
+
+To prepare for [multilingual content](i18n.md), the first start adds language columns to the content tables and makes the unique constraint on `slug` per language. There is nothing to run.
+
+- SQLite rebuilds the tables, so on a site with a lot of content the first start takes longer and temporarily uses more disk space.
+- An updated database cannot be opened by the previous version. To go back, use the backup taken before the update.
+- A custom schema with a field named `i18n_locale`, `i18n_source_id` or `i18n_source_revision` stops the server from starting. Rename the field.
+
 ### Updating to v0.13.0: the official plugins and themes come from the store
 
 From v0.13.0, **no plugin is bundled with AegisCMS**. Every official plugin (`official-*`) is installed from the [package store](store.md) instead: `official-ads`, `official-back-to-top`, `official-blocks`, `official-charts`, `official-clarity`, `official-code-enhancer`, `official-code-lines`, `official-embeds`, `official-external-links`, `official-lightbox`, `official-link-embed`, `official-mermaid`, `official-order-notifier`, `official-page-toc`, `official-plantuml`, `official-post-navigation`, `official-reading-time`, `official-share-buttons`, `official-shop-rules`.

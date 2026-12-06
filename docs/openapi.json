@@ -373,6 +373,9 @@
             "nullable": true,
             "type": "string"
           },
+          "translatable": {
+            "type": "boolean"
+          },
           "type": {
             "enum": [
               "string",

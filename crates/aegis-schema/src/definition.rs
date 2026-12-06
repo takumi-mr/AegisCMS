@@ -34,6 +34,9 @@ pub struct FieldDefinition {
     /// 公開の配信 API（ヘッドレス）に出すか。既定は出す。内部向けのフィールドにだけ `false` を書く
     #[serde(default = "default_public")]
     pub public: bool,
+    /// 言語ごとに別の値を持つか（多言語対応。docs/i18n.md 3.2）。既定は全言語で共通
+    #[serde(default)]
+    pub translatable: bool,
 }
 
 fn default_public() -> bool {
@@ -111,6 +114,29 @@ impl SchemaDefinition {
         self
     }
 
+    /// フィールドの検査。言語の列と同じ名前は使えず、`relation` は言語ごとにできない
+    pub fn validate_fields(&self) -> Result<(), String> {
+        for field in &self.fields {
+            if I18N_COLUMNS
+                .iter()
+                .any(|column| field.name.eq_ignore_ascii_case(column))
+            {
+                return Err(format!(
+                    "schema '{}': the field name '{}' is reserved by the server",
+                    self.content_type, field.name
+                ));
+            }
+            if field.translatable && field.field_type == FieldType::Relation {
+                return Err(format!(
+                    "schema '{}': relation field '{}' cannot be translatable \
+                     (it points to the source item, which is shown in the reader's language)",
+                    self.content_type, field.name
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// `public_path` の検査。`/` に続く 1 つの区切りだけ（小文字・数字・`-`・`_`）で、予約済みの名前や、
     /// 公開ページを別に持つ型（`page`・`category`）では使えない
     pub fn validate_public_path(&self) -> Result<(), String> {
@@ -136,7 +162,7 @@ impl SchemaDefinition {
                 self.content_type, path
             ));
         }
-        if RESERVED_PUBLIC_PATHS.contains(&name) || name.starts_with("wp-") {
+        if is_reserved_public_name(name) {
             return Err(format!(
                 "schema '{}': public_path '{}' is reserved by the server",
                 self.content_type, path
@@ -198,6 +224,7 @@ impl FieldDefinition {
             target: None,
             indexed_paths: Vec::new(),
             public: true,
+            translatable: false,
         }
     }
 
@@ -215,6 +242,7 @@ impl FieldDefinition {
             target: None,
             indexed_paths: Vec::new(),
             public: false,
+            translatable: false,
         }
     }
 
@@ -232,6 +260,7 @@ impl FieldDefinition {
             target: None,
             indexed_paths: Vec::new(),
             public: true,
+            translatable: false,
         }
     }
 
@@ -248,6 +277,7 @@ impl FieldDefinition {
             target: Some("category.id".to_string()),
             indexed_paths: Vec::new(),
             public: true,
+            translatable: false,
         }
     }
 }
@@ -306,6 +336,21 @@ pub const STANDARD_COLUMNS: &[&str] = &[
     "created_at",
     "updated_at",
 ];
+
+/// コンテンツの表の言語の列（docs/i18n.md 3.1）。原文（既定の言語）の行は空文字
+pub const LOCALE_COLUMN: &str = "i18n_locale";
+/// 翻訳版の原文の行の `id`（原文の行は NULL）
+pub const SOURCE_ID_COLUMN: &str = "i18n_source_id";
+/// 訳したときの原文の版番号（原文の行は NULL）
+pub const SOURCE_REVISION_COLUMN: &str = "i18n_source_revision";
+
+/// サーバーが管理する言語の列。スキーマのフィールドには使えない
+pub const I18N_COLUMNS: [&str; 3] = [LOCALE_COLUMN, SOURCE_ID_COLUMN, SOURCE_REVISION_COLUMN];
+
+/// `public_path` の先頭に使えない名前（サーバーや機能が先に使っている URL）か
+pub fn is_reserved_public_name(name: &str) -> bool {
+    RESERVED_PUBLIC_PATHS.contains(&name) || name.starts_with("wp-")
+}
 
 /// 指定されたフィールド名がシステム標準カラム・プロパティであるかを判定する
 pub fn is_standard_column(name: &str) -> bool {
