@@ -149,3 +149,67 @@ async fn content_pages_link_to_their_oembed_endpoint() {
     let (_, html) = get(&state, "/articles/hello").await;
     assert!(!html.contains("application/json+oembed"));
 }
+
+#[tokio::test]
+async fn oembed_follows_the_language_prefix_of_the_url() {
+    let mut config = AegisConfig::default();
+    config.i18n.default_locale = "ja".to_string();
+    config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+    let state =
+        crate::test_support::test_app_state(config, PluginSupervisor::new(), Vec::new()).await;
+    *state.seo.write().unwrap() = SeoOverrides {
+        canonical_base_url: Some("https://example.com".to_string()),
+        ..Default::default()
+    };
+    let state = Arc::new(state);
+    let schema = state.schemas.read().await["article"].clone();
+    let record =
+        |id: &str, slug: &str, title: &str, locale: &str, source: Option<&str>| ContentRecord {
+            id: id.to_string(),
+            content_type: "article".to_string(),
+            title: title.to_string(),
+            slug: slug.to_string(),
+            status: "published".to_string(),
+            blocks_json: "[]".to_string(),
+            author_id: None,
+            published_at: Some("2026-10-01T00:00:00Z".to_string()),
+            unpublish_at: None,
+            created_at: "2026-10-01T00:00:00Z".to_string(),
+            updated_at: "2026-10-01T00:00:00Z".to_string(),
+            custom_fields: Default::default(),
+            locale: locale.to_string(),
+            source_id: source.map(str::to_string),
+            source_revision: None,
+        };
+    for r in [
+        record("a1", "hello", "こんにちは", "", None),
+        record("a1-en", "hello-en", "Hello", "en", Some("a1")),
+    ] {
+        state.db.insert_content(&schema, &r).await.unwrap();
+    }
+    let title = |body: &str| serde_json::from_str::<Value>(body).unwrap()["title"].clone();
+
+    let (status, body) = get(
+        &state,
+        "/oembed?url=https%3A%2F%2Fexample.com%2Fen%2Farticles%2Fhello-en",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(title(&body), "Hello");
+    // The source language, with or without its own prefix
+    for url in [
+        "https%3A%2F%2Fexample.com%2Farticles%2Fhello",
+        "https%3A%2F%2Fexample.com%2Fja%2Farticles%2Fhello",
+    ] {
+        let (status, body) = get(&state, &format!("/oembed?url={url}")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(title(&body), "こんにちは");
+    }
+    // A page that does not exist in that language
+    let (status, _) = get(
+        &state,
+        "/oembed?url=https%3A%2F%2Fexample.com%2Fen%2Farticles%2Fhello",
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

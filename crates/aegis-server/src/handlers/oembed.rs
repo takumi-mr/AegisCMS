@@ -107,12 +107,29 @@ pub async fn get_oembed(
     let Some(path) = site_path(url, &base) else {
         return error(StatusCode::NOT_FOUND, "Not a URL of this site");
     };
+    // `/en/articles/hello` は、英語のページ（言語の接頭辞を外した残りで探し、その言語で読む）。
+    // 既定の言語の接頭辞（`/ja/about`）は、接頭辞の無いページと同じ
+    let (locale, path) = match state.config.i18n.split_prefix(&path) {
+        Some((locale, rest)) => (
+            if locale == state.config.i18n.default_locale {
+                String::new()
+            } else {
+                locale.to_string()
+            },
+            rest.trim_end_matches('/').to_string(),
+        ),
+        None => (String::new(), path),
+    };
+    crate::i18n::scope(locale, lookup(&state, &base, url, &path)).await
+}
 
+/// `path`（言語の接頭辞を外したもの）のページの oEmbed。今の言語（`i18n::current()`）で読む
+async fn lookup(state: &AppState, base: &str, url: &str, path: &str) -> Response {
     let now = jiff::Timestamp::now();
-    for (content_type, slug) in candidates(&path, &state.public_paths) {
+    for (content_type, slug) in candidates(path, &state.public_paths) {
         let schema = state.schemas.read().await.get(&content_type).cloned();
         let Some(schema) = schema else { continue };
-        let Ok(Some(record)) = state.db.get_published_content(&schema, &slug).await else {
+        let Ok(Some(record)) = crate::i18n::published(state, &schema, &slug).await else {
             continue;
         };
         if !is_currently_published(&record.status, record.unpublish_at.as_deref(), now) {

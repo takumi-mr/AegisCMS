@@ -226,6 +226,71 @@ async fn test_rebuild_indexes_only_published_content_of_configured_types() {
 }
 
 #[tokio::test]
+async fn test_each_language_searches_its_own_translations_of_a_product() {
+    let product: aegis_schema::SchemaDefinition = serde_json::from_value(json!({
+        "content_type": "product",
+        "label": "Products",
+        "fields": [{ "name": "price", "type": "integer", "nullable": true }]
+    }))
+    .unwrap();
+    let site = site_with_schemas(
+        |config| {
+            config.i18n.default_locale = "ja".to_string();
+            config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+            config.commerce.enabled = true;
+            config.search.content_types.push("product".to_string());
+        },
+        vec![product],
+    )
+    .await;
+    let schemas = site.state.schemas.read().await.clone();
+    let source = record(
+        "product",
+        "p1",
+        "mug",
+        "マグカップ",
+        "published",
+        "陶器のマグ",
+    );
+    let mut translation = record(
+        "product",
+        "p1-en",
+        "mug-en",
+        "Ceramic mug",
+        "published",
+        "A cup",
+    );
+    translation.locale = "en".to_string();
+    translation.source_id = Some("p1".to_string());
+    for r in [&source, &translation] {
+        site.state
+            .db
+            .insert_content(&schemas["product"], r)
+            .await
+            .unwrap();
+    }
+    super::rebuild(&site.state).await;
+
+    let (status, _, body) = site.get("/en/api/v1/search?q=mug&type=product").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let found: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["items"][0]["url"], "/en/products/mug-en");
+    let (_, _, body) = site
+        .get("/api/v1/search?q=%E3%83%9E%E3%82%B0&type=product")
+        .await;
+    let found: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(found["total"], 1, "{found}");
+    assert_eq!(found["items"][0]["url"], "/products/mug");
+    // A language does not find the other language's text
+    let (_, _, body) = site
+        .get("/en/api/v1/search?q=%E3%83%9E%E3%82%B0&type=product")
+        .await;
+    let found: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(found["total"], 0, "{found}");
+}
+
+#[tokio::test]
 async fn test_category_filter_and_newest_sort() {
     // 記事に `category_id` のあるスキーマ
     let article = serde_json::from_value(json!({
