@@ -24,4 +24,5 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+aegis-cache = { path = "../aegis-cache" }
 tokio = { workspace = true, features = ["full"] }

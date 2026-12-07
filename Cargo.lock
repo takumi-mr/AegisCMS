@@ -335,6 +335,7 @@ name = "aegis-notify"
 version = "0.14.0"
 dependencies = [
  "aegis-audit",
+ "aegis-cache",
  "aegis-core",
  "aegis-db",
  "async-trait",
