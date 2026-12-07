@@ -15,12 +15,10 @@
 
 ## 技術メモ・申し送り事項
 
-（なし）
+- 公式の翻訳プラグイン（AegisCMS-Plugin の `official-translate`）は、Claude で長い記事を訳したときに 1 回の HTTP の 10 秒に収まるかを実機で測っていない。収まらなければ、`translate` フックだけ HTTP の上限を延ばすかを決める（[docs/i18n.ja.md の 6.3](docs/i18n.ja.md#63-ジョブ)）。
 
 ---
 
 ## 未着手タスク (Backlog)
 
-- コンテンツの多言語対応（設計は [docs/i18n.ja.md](docs/i18n.ja.md)。順序と注意は同 9）
-    - [ ] 8. 公式の翻訳プラグイン
 - TypeScript 7.1 の安定版が出たら、`admin/package.json` の併置（`typescript` は TypeScript 6 の互換パッケージ、`@typescript/native` は `tsc` に使う 7）を `typescript` 1 つに戻す。併置は Storybook の docgen が TypeScript 7.0 の API を使えないため。戻すときは `build-storybook` に TypeScript の警告が出ず、Controls に props が出ることを確認し、ライセンス一覧を作り直す（`task licenses:generate`）。
