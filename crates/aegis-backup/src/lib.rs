@@ -224,6 +224,7 @@ mod tests {
         src_db.upsert_product_variant(&variant).await.unwrap();
 
         let order = OrderRecord {
+            locale: String::new(),
             id: "ord-1".to_string(),
             number: "ORD-2026-0001".to_string(),
             status: "paid".to_string(),

@@ -503,6 +503,7 @@ impl ForumService {
                 "thread_url": thread_url,
                 "moderation_url": self.moderation_url(),
             }),
+            locale: None,
         });
     }
 
@@ -1297,6 +1298,7 @@ impl ForumService {
                         "thread_url": self.thread_url(&cat.slug, &thread.id),
                         "moderation_url": self.moderation_url(),
                     }),
+                    locale: None,
                 });
             }
         }

@@ -207,7 +207,8 @@ pub struct Templates {
     dir: Option<PathBuf>,
     html: bool,
     overrides: Overrides,
-    env: RwLock<Environment<'static>>,
+    /// 組み込みの言語ごとの環境。特定の人向けの本文は、その人の言語の環境で作る
+    envs: HashMap<String, RwLock<Environment<'static>>>,
 }
 
 /// 作った件名と本文
@@ -266,8 +267,17 @@ impl Templates {
         };
         let dir: Option<PathBuf> = templates_dir.map(Path::to_path_buf);
         let overrides: Overrides = Arc::default();
+        let envs = LOCALES
+            .iter()
+            .map(|l| {
+                (
+                    l.to_string(),
+                    RwLock::new(environment(overrides.clone(), dir.clone(), l.to_string())),
+                )
+            })
+            .collect();
         Self {
-            env: RwLock::new(environment(overrides.clone(), dir.clone(), locale.clone())),
+            envs,
             locale,
             dir,
             html: false,
@@ -305,10 +315,11 @@ impl Templates {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = overrides;
         // 読み込み済みのテンプレートを捨てて読み直させる
-        self.env
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear_templates();
+        for env in self.envs.values() {
+            env.write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear_templates();
+        }
     }
 
     pub fn overrides(&self) -> HashMap<String, String> {
@@ -372,6 +383,24 @@ impl Templates {
         recipient: &Recipient,
         context: &serde_json::Value,
     ) -> Result<Option<Rendered>> {
+        self.render_in(kind, recipient, context, None)
+    }
+
+    /// `render` を、特定の人向けなら `locale` の組み込みテンプレートで作る（組み込みの無い言語・運営者向けは
+    /// `[notifications].locale`）。編集したもの・`templates_dir` のファイルは言語に関係なく優先する
+    pub fn render_in(
+        &self,
+        kind: &str,
+        recipient: &Recipient,
+        context: &serde_json::Value,
+        locale: Option<&str>,
+    ) -> Result<Option<Rendered>> {
+        let locale = match recipient {
+            Recipient::Person { .. } => locale.filter(|l| LOCALES.contains(l)),
+            Recipient::Staff => None,
+        }
+        .unwrap_or(&self.locale)
+        .to_string();
         if !safe_name(kind) {
             return Err(AegisError::Internal(format!(
                 "Invalid notification kind {:?}",
@@ -389,7 +418,9 @@ impl Templates {
         }
         let ctx = Value::from(minijinja::value::Serde(context));
         let env = self
-            .env
+            .envs
+            .get(&locale)
+            .unwrap_or_else(|| &self.envs[&self.locale])
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (index, base) in candidates.iter().enumerate() {
@@ -408,7 +439,14 @@ impl Templates {
             let body = tidy(&body);
             let html = if self.html {
                 // 件名・本文と同じ名前まで（運営者向けの本文に顧客向けの HTML を使わない）
-                Some(self.render_html(&env, &candidates[..=index], &subject, &body, &ctx)?)
+                Some(self.render_html(
+                    &env,
+                    &candidates[..=index],
+                    &subject,
+                    &body,
+                    &ctx,
+                    &locale,
+                )?)
             } else {
                 None
             };
@@ -428,6 +466,7 @@ impl Templates {
         subject: &str,
         body: &str,
         ctx: &Value,
+        locale: &str,
     ) -> Result<String> {
         let (body_html, footer_html) = crate::html::text_to_html(body);
         let ctx = context! {
@@ -435,7 +474,7 @@ impl Templates {
             body => body,
             body_html => Value::from_safe_string(body_html),
             footer_html => Value::from_safe_string(footer_html),
-            locale => self.locale.as_str(),
+            locale => locale,
             ..ctx.clone()
         };
         for base in candidates {
@@ -515,6 +554,40 @@ mod tests {
             "order_url": "https://shop.example.com/orders/1?token=abc",
             "payment_instructions": "Bank transfer to 1234567",
         })
+    }
+
+    #[test]
+    fn a_person_gets_the_builtin_text_in_their_own_language_and_staff_the_site_language() {
+        let member = Recipient::person("hanako@example.com", "Hanako");
+        let templates = Templates::new("en", None);
+        let data = order("paid");
+        let render = |recipient: &Recipient, locale: Option<&str>| {
+            templates
+                .render_in("order.placed", recipient, &data, locale)
+                .unwrap()
+                .unwrap()
+        };
+        let plain = render(&member, None);
+        let ja = render(&member, Some("ja"));
+        assert_ne!(plain.subject, ja.subject);
+        assert_eq!(
+            ja.subject,
+            Templates::new("ja", None)
+                .render("order.placed", &member, &data)
+                .unwrap()
+                .unwrap()
+                .subject
+        );
+        // A language with no built-in text, and staff, use the site language
+        assert_eq!(render(&member, Some("fr")).subject, plain.subject);
+        assert_eq!(
+            render(&Recipient::Staff, Some("ja")).subject,
+            templates
+                .render("order.placed", &Recipient::Staff, &data)
+                .unwrap()
+                .unwrap()
+                .subject
+        );
     }
 
     #[test]

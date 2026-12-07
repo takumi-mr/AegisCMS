@@ -1064,6 +1064,7 @@ async fn test_wasm_plugins_in_checkout() {
         shipping_address: None,
         coupon_code: coupon.map(str::to_string),
         member_id: None,
+        locale: String::new(),
     };
 
     // 8,000 - 10% + 600 shipping

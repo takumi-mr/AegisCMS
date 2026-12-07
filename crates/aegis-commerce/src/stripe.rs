@@ -40,6 +40,25 @@ impl StripePaymentProvider {
     }
 }
 
+/// Checkout の `locale` に渡せる言語（Stripe が対応しているもの）
+const STRIPE_LOCALES: &[&str] = &[
+    "bg", "cs", "da", "de", "el", "en", "en-GB", "es", "es-419", "et", "fi", "fil", "fr", "fr-CA",
+    "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "ms", "mt", "nb", "nl", "pl", "pt", "pt-BR",
+    "ro", "ru", "sk", "sl", "sv", "th", "tr", "vi", "zh", "zh-HK", "zh-TW",
+];
+
+/// 注文の言語コード（`ja`・`pt-br` など）から、Stripe の `locale` を選ぶ。対応が無ければ `None`（Stripe が自動で決める）
+fn stripe_locale(code: &str) -> Option<&'static str> {
+    let lower = code.to_ascii_lowercase();
+    let exact = STRIPE_LOCALES
+        .iter()
+        .find(|l| l.to_ascii_lowercase() == lower);
+    let language = lower.split('-').next().unwrap_or_default();
+    exact
+        .or_else(|| STRIPE_LOCALES.iter().find(|l| **l == language))
+        .copied()
+}
+
 /// Checkout Session の作成パラメータ（`application/x-www-form-urlencoded`）。
 /// 商品と、送料などの加算を明細にする。割引（負の金額）があると Stripe の明細では表せないため、
 /// 注文全体を 1 行にまとめる（金額は同じ）
@@ -64,6 +83,10 @@ fn checkout_session_form(
     ];
     if !order.customer_email.is_empty() {
         form.push(("customer_email".into(), order.customer_email.clone()));
+    }
+    // 決済ページは、注文した言語で（Stripe が持たない言語は指定しない）
+    if let Some(locale) = stripe_locale(&order.locale) {
+        form.push(("locale".into(), locale.to_string()));
     }
 
     let mut push_item = |index: usize, name: &str, unit_amount: i64, quantity: u32| {
@@ -575,6 +598,7 @@ mod tests {
     #[test]
     fn test_checkout_form_collapses_discounts() {
         let order = OrderRecord {
+            locale: String::new(),
             id: "order-1".to_string(),
             number: "261022-ABC123".to_string(),
             currency: "jpy".to_string(),
@@ -612,6 +636,15 @@ mod tests {
             Some("Shipping")
         );
         assert_eq!(get("expires_at"), Some("99"));
+        assert_eq!(get("locale"), None);
+        let mut ja = order.clone();
+        ja.locale = "ja".to_string();
+        let form = checkout_session_form(&ja, &ctx, &urls, 99);
+        assert!(form.contains(&("locale".to_string(), "ja".to_string())));
+        assert_eq!(stripe_locale("pt-br"), Some("pt-BR"));
+        assert_eq!(stripe_locale("fr-ca"), Some("fr-CA"));
+        assert_eq!(stripe_locale("de-AT"), Some("de"));
+        assert_eq!(stripe_locale("xx"), None);
 
         ctx.adjustments.push(OrderAdjustment {
             kind: "discount".to_string(),

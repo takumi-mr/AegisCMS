@@ -222,7 +222,12 @@ impl NotificationService {
             if channels.is_empty() {
                 continue;
             }
-            let rendered = match inner.templates.render(&event.kind, recipient, &context) {
+            let rendered = match inner.templates.render_in(
+                &event.kind,
+                recipient,
+                &context,
+                event.locale.as_deref(),
+            ) {
                 Ok(Some(rendered)) => rendered,
                 Ok(None) => {
                     tracing::debug!("No notification template for '{}'", event.kind);

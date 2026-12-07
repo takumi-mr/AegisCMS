@@ -107,6 +107,7 @@ where
     // 3. 注文作成テスト（正常系: p-coffee x 2, p-infinite x 1）
     let order_id = "ord-001";
     let order1 = OrderRecord {
+        locale: String::new(),
         id: order_id.to_string(),
         number: "261025-AA1111".to_string(),
         status: "pending_payment".to_string(),
@@ -161,6 +162,7 @@ where
 
     // 4. 在庫不足テスト (p-coffee を残 3 なのに 5 注文しようとする)
     let order_fail = OrderRecord {
+        locale: String::new(),
         id: "ord-fail-1".to_string(),
         number: "261025-FAIL01".to_string(),
         status: "pending_payment".to_string(),
@@ -371,6 +373,7 @@ where
     // 11. list_expired_orders
     // 期限切れ注文を作成（status: pending_payment, expires_at: 2026-10-24T00:00:00Z）
     let expired_order = OrderRecord {
+        locale: String::new(),
         id: "ord-expired".to_string(),
         number: "261024-EXP001".to_string(),
         status: "pending_payment".to_string(),
@@ -511,6 +514,7 @@ where
 
     // バリエーションの在庫引き当て
     let order_var = OrderRecord {
+        locale: String::new(),
         id: "ord-var-001".to_string(),
         number: "261025-VAR001".to_string(),
         status: "pending_payment".to_string(),
@@ -567,6 +571,7 @@ where
 
     // 在庫不足時の拒否検証（残り 2 個のバリエーションに対して 3 個要求）
     let order_var_fail = OrderRecord {
+        locale: String::new(),
         id: "ord-var-fail".to_string(),
         ..order_var.clone()
     };
@@ -628,6 +633,7 @@ where
 
     // 退会: 顧客の注文は紐づきだけを外して残し、レビューは匿名にして残す（ほかの顧客のものは変えない）
     let member_order = |id: &str, member: &str| OrderRecord {
+        locale: String::new(),
         id: id.to_string(),
         number: format!("ORD-{id}"),
         status: "paid".to_string(),

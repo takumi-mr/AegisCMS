@@ -108,7 +108,13 @@ fn order_page_path(state: &AppState, order_id: &str, token: &str) -> String {
         .server
         .normalized_base_path()
         .unwrap_or_default();
-    format!("{}/orders/{}?token={}", base_path, order_id, token)
+    format!(
+        "{}{}/orders/{}?token={}",
+        base_path,
+        crate::i18n::prefix(),
+        order_id,
+        token
+    )
 }
 
 /// 見積もり・顧客に見せる注文
@@ -198,9 +204,10 @@ pub async fn shop_config(State(state): State<Arc<AppState>>) -> Json<serde_json:
 /// `POST /api/v1/shop/quote` — カートの見積もり（送料・税・割引を含む合計）。何も保存しない
 pub async fn quote(
     State(state): State<Arc<AppState>>,
-    Json(request): Json<CartRequest>,
+    Json(mut request): Json<CartRequest>,
 ) -> Result<Json<QuoteView>, ApiError> {
     let commerce = commerce(&state)?;
+    request.locale = crate::i18n::current();
     let ctx = commerce.quote(&request).await.map_err(commerce_error)?;
     Ok(Json(QuoteView {
         currency: ctx.currency,
@@ -222,6 +229,9 @@ pub async fn checkout(
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let commerce = commerce(&state)?;
     let site = site_url(&state, &headers);
+    // 注文する言語は、リクエストの URL の言語（`/en/api/v1/shop/checkout`）。戻り先もその言語のページ
+    request.locale = crate::i18n::current();
+    let prefix = crate::i18n::prefix();
 
     // ログイン中の会員アカウントがあれば自動紐付け（`member_id` は本文から読まないので、ここでしか入らない）
     if let Ok(session) = crate::handlers::members::resolve_member_session(&state, &headers).await {
@@ -237,8 +247,8 @@ pub async fn checkout(
     let result = commerce
         .checkout(&audit, &request, client_ip.as_deref(), |order, token| {
             ReturnUrls {
-                success_url: format!("{}/orders/{}?token={}", site, order.id, token),
-                cancel_url: format!("{}/cart", site),
+                success_url: format!("{}{}/orders/{}?token={}", site, prefix, order.id, token),
+                cancel_url: format!("{}{}/cart", site, prefix),
             }
         })
         .await
@@ -356,6 +366,8 @@ pub struct AdminOrderView {
     #[serde(flatten)]
     pub order: PublicOrderView,
     pub customer_email: String,
+    /// 注文した言語（原文の言語・多言語対応が無効なら空文字）
+    pub locale: String,
     pub coupon_code: Option<String>,
     pub metadata: serde_json::Value,
     pub payment_ref: Option<String>,
@@ -383,6 +395,7 @@ fn admin_view(state: &AppState, commerce: &CommerceService, order: &OrderRecord)
     AdminOrderView {
         order: public_view(state, order),
         customer_email: order.customer_email.clone(),
+        locale: order.locale.clone(),
         coupon_code: order.coupon_code.clone(),
         metadata: serde_json::from_str(&order.metadata_json).unwrap_or_else(|_| json!({})),
         payment_ref: order.payment_ref.clone(),

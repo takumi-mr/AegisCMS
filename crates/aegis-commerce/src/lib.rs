@@ -36,7 +36,8 @@ use uuid::Uuid;
 use aegis_audit::{AuditOrigin, AuditService};
 use aegis_core::CacheBackend;
 use aegis_db::{
-    DatabaseAdapter, OrderRecord, OrderRefundUpdate, OrderTransition, StockReservation,
+    ContentListQuery, ContentRecord, DatabaseAdapter, LocaleFilter, OrderRecord, OrderRefundUpdate,
+    OrderTransition, StockReservation,
 };
 use aegis_runtime::PluginSupervisor;
 use payment::{
@@ -119,6 +120,9 @@ pub struct CartRequest {
     /// 本文から読むと、公開されている他人の会員 ID に注文を結びつけられてしまう）
     #[serde(default, skip_deserializing)]
     pub member_id: Option<String>,
+    /// 注文する言語（URL の言語の接頭辞。サーバーが決める。原文の言語なら空文字）。明細の商品名とメールの言語になる
+    #[serde(default, skip_deserializing)]
+    pub locale: String,
 }
 
 /// 注文の作成結果
@@ -348,11 +352,44 @@ impl CommerceService {
         ))
     }
 
+    /// 商品名を `locale` の言語で。その言語の公開中の翻訳版が無ければ原文の名前
+    async fn localized_title(
+        &self,
+        schema: &SchemaDefinition,
+        product: &ContentRecord,
+        locale: &str,
+    ) -> String {
+        if locale.is_empty() {
+            return product.title.clone();
+        }
+        let query = ContentListQuery {
+            status: Some("published".to_string()),
+            locale: LocaleFilter::Only(locale.to_string()),
+            source_id: Some(product.id.clone()),
+            limit: Some(1),
+            ..Default::default()
+        };
+        match self.deps.db.list_contents_page(schema, &query).await {
+            Ok(page) => page
+                .records
+                .into_iter()
+                .next()
+                .map(|t| t.title)
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| product.title.clone()),
+            Err(e) => {
+                tracing::warn!("Could not read the translation of '{}': {}", product.id, e);
+                product.title.clone()
+            }
+        }
+    }
+
     /// カートの検証と、商品から価格を引いた明細・在庫の確保内容を作る
     async fn build_lines(
         &self,
         items: &[CartItem],
         target_currency: &str,
+        locale: &str,
     ) -> CommerceResult<(Vec<OrderLine>, Vec<StockReservation>)> {
         if items.is_empty() {
             return Err(CommerceError::Invalid("The cart is empty".to_string()));
@@ -428,6 +465,8 @@ impl CommerceService {
                 None => product,
             };
 
+            // 明細・在庫切れの知らせに出す商品名は、注文した言語の公開中の翻訳版のもの（無ければ原文）
+            let product_title = self.localized_title(&schema, &product, locale).await;
             let (variant, unit_price, sku, title) = if let Some(ref vk) = var_key {
                 let v = self
                     .deps
@@ -469,7 +508,7 @@ impl CommerceService {
                     if stock < i64::from(quantity) {
                         return Err(CommerceError::OutOfStock {
                             product_id: product.id.clone(),
-                            title: format!("{} ({})", product.title, v.title),
+                            title: format!("{} ({})", product_title, v.title),
                         });
                     }
                 }
@@ -481,7 +520,7 @@ impl CommerceService {
                         .filter(|s| !s.is_empty())
                         .map(str::to_string)
                 });
-                let full_title = format!("{} - {}", product.title, v.title);
+                let full_title = format!("{} - {}", product_title, v.title);
                 (Some(v), price, var_sku, full_title)
             } else {
                 if lines
@@ -500,7 +539,7 @@ impl CommerceService {
                     if stock < i64::from(quantity) {
                         return Err(CommerceError::OutOfStock {
                             product_id: product.id.clone(),
-                            title: product.title.clone(),
+                            title: product_title.clone(),
                         });
                     }
                 }
@@ -510,7 +549,7 @@ impl CommerceService {
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .map(str::to_string);
-                (None, unit_price, sku, product.title.clone())
+                (None, unit_price, sku, product_title)
             };
 
             let line_total = unit_price
@@ -547,7 +586,9 @@ impl CommerceService {
         request: &CartRequest,
     ) -> CommerceResult<(OrderContext, Vec<StockReservation>)> {
         let currency = self.resolve_currency(request.currency.as_deref())?;
-        let (lines, reservations) = self.build_lines(&request.items, &currency).await?;
+        let (lines, reservations) = self
+            .build_lines(&request.items, &currency, &request.locale)
+            .await?;
         let ctx = OrderContext {
             currency,
             lines,
@@ -666,6 +707,7 @@ impl CommerceService {
             refunded_amount: 0,
             refunds_json: "[]".to_string(),
             member_id: request.member_id.clone(),
+            locale: request.locale.clone(),
         };
 
         let stored = self
@@ -1344,7 +1386,7 @@ impl CommerceService {
         if let (Some(map), serde_json::Value::Object(extra)) = (data.as_object_mut(), extra) {
             map.extend(extra);
         }
-        notifier.notify(NotificationEvent::new(kind, recipients, data));
+        notifier.notify(NotificationEvent::new(kind, recipients, data).with_locale(&order.locale));
     }
 
     /// Notify staff when this reservation crosses the configured stock threshold.

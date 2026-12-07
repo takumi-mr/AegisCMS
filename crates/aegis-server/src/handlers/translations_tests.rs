@@ -1142,6 +1142,43 @@ async fn product_translations_share_the_source_product_stock_and_orders() {
     // 翻訳版のページに出る在庫は、原文の今の値
     let (_, _, page) = site.get("/en/products/mug-en").await;
     assert!(!page.contains("\"stock\":3"), "{page}");
+
+    let first_id = order["order"]["id"].as_str().unwrap().to_string();
+    // 言語の接頭辞の下で注文すると、注文の言語を記録し、明細の名前は翻訳版のもの。戻り先もその言語のページ
+    let (status, order) = site
+        .send(
+            "POST",
+            "/en/api/v1/shop/checkout",
+            Some(json!({
+                "items": [{ "product": "mug", "quantity": 1 }],
+                "email": "buyer@example.com",
+                "name": "Buyer",
+                "shipping_address": { "postal_code": "100-0001", "region": "Tokyo", "city": "Chiyoda", "line1": "1-1" }
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    assert_eq!(order["order"]["lines"][0]["title"], "Mug", "{order}");
+    assert!(
+        order["order_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("/en/orders/"),
+        "{order}"
+    );
+    let (_, stored) = site
+        .send(
+            "GET",
+            &format!("/api/v1/orders/{}", order["order"]["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(stored["locale"], "en", "{stored}");
+    // 接頭辞の無い注文は原文の名前・言語は空
+    let (_, ja_order) = site
+        .send("GET", &format!("/api/v1/orders/{first_id}"), None)
+        .await;
+    assert_eq!(ja_order["locale"], "", "{ja_order}");
 }
 
 // ---- 自動翻訳（docs/i18n.md の 6） ----
