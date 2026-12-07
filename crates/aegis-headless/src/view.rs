@@ -85,6 +85,15 @@ pub fn project(
     out.insert("excerpt".into(), json!(excerpt(schema, record, &blocks)));
     out.insert("published_at".into(), json!(record.published_at));
     out.insert("updated_at".into(), json!(record.updated_at));
+    // 翻訳版: 言語と原文の `id`（`?locale=` で引いたとき、翻訳が無く原文が返った場合はどちらも付かない）
+    if let Some(source_id) = record
+        .source_id
+        .as_deref()
+        .filter(|_| record.is_translation())
+    {
+        out.insert("locale".into(), json!(record.locale));
+        out.insert("source_id".into(), json!(source_id));
+    }
 
     let fields: Map<String, Value> = public_field_names(schema)
         .filter_map(|name| {

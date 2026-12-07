@@ -51,13 +51,13 @@ The assistant is shown only the tools that the role of its token can use.
 
 ### Reading (any role)
 
-| Tool                 | What it does                                                                                                                                                           |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_content_types` | The content types of the site (articles, pages, ...).                                                                                                                  |
-| `get_content_schema` | The fields of one content type.                                                                                                                                        |
-| `list_content`       | Items of a type, newest first, as summaries without the body. Filter with `q`, `status`, `tag` and `category`; page with `limit` (default 20, up to 100) and `offset`. |
-| `get_content`        | One item with its body blocks and custom fields, by slug or id.                                                                                                        |
-| `list_tags`          | The tags of the site.                                                                                                                                                  |
+| Tool                 | What it does                                                                                                                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_content_types` | The content types of the site (articles, pages, ...).                                                                                                                                                                             |
+| `get_content_schema` | The fields of one content type.                                                                                                                                                                                                   |
+| `list_content`       | Items of a type, newest first, as summaries without the body. Filter with `q`, `status`, `tag`, `category` and `locale` (a language of a multilingual site; `*` for all); page with `limit` (default 20, up to 100) and `offset`. |
+| `get_content`        | One item with its body blocks and custom fields, by slug or id (`locale` for a slug in another language).                                                                                                                         |
+| `list_tags`          | The tags of the site.                                                                                                                                                                                                             |
 
 What reading shows depends on the token's role, as with the REST API: a `viewer` token sees what a viewer sees in Admin Studio.
 
@@ -65,13 +65,14 @@ What reading shows depends on the token's role, as with the REST API: a `viewer`
 
 None of these makes anything visible to visitors.
 
-| Tool             | What it does                                                                                                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_draft`   | A new item, always saved as a **draft**. Needs `content_type`, `title` and `slug`; `blocks` and `fields` are optional.                                                                                      |
-| `update_content` | Changes an existing item. Send only what changes: `title`, `slug`, `blocks` (replaces the whole body) and `fields` (merged into the current custom fields).                                                 |
-| `request_review` | Sets the status to **awaiting review** (`pending`), with an optional `review_note`, so that an editor or reviewer can approve it.                                                                           |
-| `set_tags`       | Replaces the tags of an item. `tags` is a list of tag slugs or ids; the tags must already exist (see `list_tags`) and the tag feature must be turned on (`[tags].enabled`). An empty list removes all tags. |
-| `upload_media`   | Uploads an image or file of up to 8 MB (`filename` and `data_base64`) and returns the `url` to put in an image block. For larger files, use the REST API.                                                   |
+| Tool                 | What it does                                                                                                                                                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_draft`       | A new item, always saved as a **draft**. Needs `content_type`, `title` and `slug`; `blocks` and `fields` are optional.                                                                                                       |
+| `create_translation` | The translation of a source item into a language of a multilingual site, always a **draft** (`content_type`, `slug_or_id`, `locale`; `title`, `slug`, `blocks` and `fields` are optional and start as a copy of the source). |
+| `update_content`     | Changes an existing item. Send only what changes: `title`, `slug`, `blocks` (replaces the whole body) and `fields` (merged into the current custom fields).                                                                  |
+| `request_review`     | Sets the status to **awaiting review** (`pending`), with an optional `review_note`, so that an editor or reviewer can approve it.                                                                                            |
+| `set_tags`           | Replaces the tags of an item. `tags` is a list of tag slugs or ids; the tags must already exist (see `list_tags`) and the tag feature must be turned on (`[tags].enabled`). An empty list removes all tags.                  |
+| `upload_media`       | Uploads an image or file of up to 8 MB (`filename` and `data_base64`) and returns the `url` to put in an image block. For larger files, use the REST API.                                                                    |
 
 ### Publishing (`editor` and above)
 

@@ -62,6 +62,14 @@ fn item_properties(schema: &SchemaDefinition) -> Map<String, Value> {
         "updated_at".into(),
         json!({ "type": "string", "format": "date-time" }),
     );
+    properties.insert(
+        "locale".into(),
+        json!({ "type": "string", "description": "A translation: its language" }),
+    );
+    properties.insert(
+        "source_id".into(),
+        json!({ "type": "string", "description": "A translation: the `id` of its source" }),
+    );
     properties.insert("fields".into(), fields_schema(schema));
     properties.insert(
         "relations".into(),
@@ -211,6 +219,11 @@ pub fn public_openapi(
                             "schema": { "type": "string" }
                         },
                         {
+                            "name": "locale", "in": "query", "required": false,
+                            "description": "The language of the content (a code of `[i18n].locales`; only on a multilingual site). Omitted: the default language. A translation has `locale` and `source_id`",
+                            "schema": { "type": "string" }
+                        },
+                        {
                             "name": "category", "in": "query", "required": false,
                             "description": "A category ID, or `none` for content without a category",
                             "schema": { "type": "string" }
@@ -245,6 +258,11 @@ pub fn public_openapi(
                         {
                             "name": "slug", "in": "path", "required": true,
                             "description": "The slug (or the ID) of the content",
+                            "schema": { "type": "string" }
+                        },
+                        {
+                            "name": "locale", "in": "query", "required": false,
+                            "description": "The language of the content (a code of `[i18n].locales`; only on a multilingual site). Omitted: the default language. A translation has `locale` and `source_id`",
                             "schema": { "type": "string" }
                         },
                         {
@@ -425,9 +443,10 @@ mod tests {
                 ("excerpt".to_string(), json!("Summary")),
                 ("internal_note".to_string(), json!("Secret")),
             ]),
-            locale: String::new(),
-            source_id: None,
-            source_revision: None,
+            // 翻訳版にだけ付く `locale` と `source_id` も、スキーマと同じ
+            locale: "en".to_string(),
+            source_id: Some("art-0".to_string()),
+            source_revision: Some(1),
         };
 
         // 1. ArticleSummary vs project(..., false)

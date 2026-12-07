@@ -59,13 +59,16 @@ impl RelatedArticlesStrategy for TagCategoryRelatedStrategy {
             return Vec::new();
         }
 
+        // 翻訳版はタグを持たない（タグは原文の `id` に付く）ので、タグの一致は原文の `id` で数える
+        let current_source = source_key(current_record);
+
         // 1. 共通のタグが多い公開記事を、DB で集計して上位だけ受け取る（人気のタグのリンクを全部は読まない）。
         //    候補は `limit` の 3 倍まで（ID で 1 件ずつ引く）
         let tag_match_counts: HashMap<String, usize> = state
             .db
             .list_related_by_tags(
                 &schema.content_type,
-                &current_record.id,
+                current_source,
                 (limit as u64).saturating_mul(3),
             )
             .await
@@ -88,7 +91,7 @@ impl RelatedArticlesStrategy for TagCategoryRelatedStrategy {
         let now = jiff::Timestamp::now();
         let mut candidates: HashMap<String, ContentRecord> = HashMap::new();
         let mut keep = |record: ContentRecord| {
-            if record.id != current_record.id
+            if source_key(&record) != current_source
                 && is_currently_published(&record.status, record.unpublish_at.as_deref(), now)
             {
                 candidates.entry(record.id.clone()).or_insert(record);
@@ -130,11 +133,14 @@ impl RelatedArticlesStrategy for TagCategoryRelatedStrategy {
         let mut scored_records: Vec<(u8, usize, ContentRecord)> = Vec::new();
 
         for record in published_records {
-            if record.id == current_record.id {
+            if source_key(&record) == current_source {
                 continue;
             }
 
-            let tag_matches = tag_match_counts.get(&record.id).copied().unwrap_or(0);
+            let tag_matches = tag_match_counts
+                .get(source_key(&record))
+                .copied()
+                .unwrap_or(0);
             let same_category = current_category.is_some()
                 && record
                     .custom_fields
@@ -169,6 +175,11 @@ impl RelatedArticlesStrategy for TagCategoryRelatedStrategy {
 
         convert_records_to_summaries(state, schema, candidate_records).await
     }
+}
+
+/// 原文の `id`（翻訳版は原文のもの）。タグ・関連記事の一致はこれで数える
+fn source_key(record: &ContentRecord) -> &str {
+    record.source_id.as_deref().unwrap_or(&record.id)
 }
 
 /// ContentRecord の一覧を ContentSummary の一覧に変換する
