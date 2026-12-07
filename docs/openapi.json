@@ -285,6 +285,30 @@
           "title": {
             "type": "string"
           },
+          "translations": {
+            "description": "A source item of a list with `[i18n].locales`: the state of each translation (languages without a translation are left out)",
+            "items": {
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "outdated": {
+                  "description": "The source changed after it was translated",
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locale",
+                "status",
+                "outdated"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "unpublish_at": {
             "format": "date-time",
             "nullable": true,

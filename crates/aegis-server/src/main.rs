@@ -1104,6 +1104,11 @@ async fn run_server() -> anyhow::Result<()> {
                 }
             };
             config.i18n.check_public_paths(&schemas)?;
+            config.i18n.check_page_slugs(&*db_adapter, &schemas).await?;
+            config
+                .i18n
+                .check_default_locale(&*db_adapter, &schemas)
+                .await?;
             // 上書きを当てたあとで検査する（Admin Studio で公開 URL を付けた型も `latest_types` に入れられる）
             handlers::public::validate_latest_types(&config.theme, &schemas)?;
             if db_adapter.list_users().await?.is_empty() {

@@ -677,7 +677,20 @@ impl OpenApiGenerator {
                         "additionalProperties": { "$ref": "#/components/schemas/ResolvedRelation" }
                     },
                     "locale": { "type": "string", "description": "Language of the item (only with `[i18n].locales`)" },
-                    "source_id": { "type": "string", "description": "For a translation, the id of its source item" }
+                    "source_id": { "type": "string", "description": "For a translation, the id of its source item" },
+                    "translations": {
+                        "type": "array",
+                        "description": "A source item of a list with `[i18n].locales`: the state of each translation (languages without a translation are left out)",
+                        "items": {
+                            "type": "object",
+                            "required": ["locale", "status", "outdated"],
+                            "properties": {
+                                "locale": { "type": "string" },
+                                "status": { "type": "string" },
+                                "outdated": { "type": "boolean", "description": "The source changed after it was translated" }
+                            }
+                        }
+                    }
                 },
                 "required": ["id", "content_type", "title", "slug", "status", "excerpt", "created_at", "updated_at"]
             }),

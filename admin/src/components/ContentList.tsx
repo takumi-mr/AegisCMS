@@ -33,6 +33,8 @@ const STATUS_BADGE: Record<string, string | undefined> = {
   pending: styles.pending,
 };
 
+const NO_LOCALES: string[] = [];
+
 /** Wait this long after the last key press before searching */
 const SEARCH_DELAY_MS = 300;
 
@@ -60,6 +62,8 @@ interface ContentListProps {
   onContentTypeChange?: (type: 'article' | 'page') => void;
   /** Items of this type waiting for review (shown to editors; hidden when 0 or unknown) */
   pendingCount?: number;
+  /** The languages to translate into (with `[i18n]`): each shows its translation's state on a card */
+  locales?: string[];
 }
 
 export const ContentList: React.FC<ContentListProps> = ({
@@ -80,6 +84,7 @@ export const ContentList: React.FC<ContentListProps> = ({
   contentType,
   onContentTypeChange,
   pendingCount = 0,
+  locales = NO_LOCALES,
 }) => {
   const { t } = useTranslation();
   const isArticles = contentType === 'article';
@@ -292,6 +297,32 @@ export const ContentList: React.FC<ContentListProps> = ({
                 </span>
               )}
               {!isArticles && <span className={styles.layoutBadge}>{getLayoutLabel(item)}</span>}
+              {locales.length > 0 && !item.source_id && (
+                <span className={styles.languages}>
+                  {locales.map((locale) => {
+                    const translation = item.translations?.find((tr) => tr.locale === locale);
+                    const state = !translation
+                      ? 'missing'
+                      : translation.outdated
+                        ? 'outdated'
+                        : translation.status === 'published'
+                          ? 'published'
+                          : translation.status === 'draft'
+                            ? 'draft'
+                            : 'other';
+                    return (
+                      <span
+                        key={locale}
+                        lang={locale}
+                        className={cx(styles.language, styles[`language_${state}`])}
+                        title={`${locale}: ${t(`contentList.language.${state}`)}`}
+                      >
+                        {locale}
+                      </span>
+                    );
+                  })}
+                </span>
+              )}
               {item.excerpt && <span className={styles.excerpt}>{item.excerpt}</span>}
               <span className={styles.cardMeta}>
                 <span>/{item.slug}</span>

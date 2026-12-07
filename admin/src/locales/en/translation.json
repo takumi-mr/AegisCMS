@@ -333,6 +333,13 @@
     "dark": "Dark"
   },
   "contentList": {
+    "language": {
+      "missing": "Not translated",
+      "draft": "Draft",
+      "published": "Published",
+      "outdated": "Source changed",
+      "other": "In progress"
+    },
     "title": "{{type}} ({{count}})",
     "newTitle": "Create new content",
     "new": "New",

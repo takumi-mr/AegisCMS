@@ -26,7 +26,7 @@ use aegis_db::{
 use aegis_schema::{FieldType, SchemaDefinition};
 
 pub mod auto_translate;
-mod translations;
+pub(crate) mod translations;
 pub use auto_translate::{list_translation_jobs, request_translation};
 pub use translations::{create_translation, get_i18n_info, list_translations};
 
@@ -95,6 +95,13 @@ async fn ensure_slug_free(
     own_id: Option<&str>,
     locale: &str,
 ) -> Result<(), ApiError> {
+    // 固定ページ（原文）の slug が言語の接頭辞だと、`/en` が言語の入口になってページに届かない
+    if content_type == "page" && locale.is_empty() && state.config.i18n.uses_path(slug) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            format!("The slug '{slug}' is a language prefix of [i18n].locales"),
+        ));
+    }
     let existing = state
         .db
         .get_content_by_slug(schema, slug, locale)
@@ -323,6 +330,9 @@ pub struct ContentSummaryResponse {
     /// 翻訳版の、原文の `id`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_id: Option<String>,
+    /// 原文の行だけ: 言語ごとの翻訳版の状態（`[i18n]` が有効な一覧のみ。翻訳の無い言語は含まない）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub translations: Vec<translations::TranslationState>,
 }
 
 fn bad_request(message: String) -> (StatusCode, Json<serde_json::Value>) {
@@ -1605,11 +1615,13 @@ pub async fn list_content(
     };
 
     if summary {
+        let mut states = translations::translation_states(&state, &page.records).await;
         let list: Vec<ContentSummaryResponse> = page
             .records
             .into_iter()
             .zip(relations)
             .map(|(r, relations)| ContentSummaryResponse {
+                translations: states.remove(&r.id).unwrap_or_default(),
                 excerpt: summary_excerpt(&r),
                 locale: translations::locale_field(&state.config.i18n, &r.locale),
                 source_id: r.source_id.clone(),

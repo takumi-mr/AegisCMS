@@ -159,6 +159,31 @@ export const Articles: Story = {
   },
 };
 
+export const Languages: Story = {
+  args: {
+    contentType: 'article',
+    locales: ['en', 'fr', 'de'],
+    contents: [
+      summary({
+        id: 'art-1',
+        title: 'Translated article',
+        slug: 'translated',
+        translations: [
+          { locale: 'en', status: 'published', outdated: false },
+          { locale: 'fr', status: 'draft', outdated: true },
+        ],
+      } as Partial<ContentSummary> & Pick<ContentSummary, 'id' | 'title' | 'slug'>),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Every language shows its state; one without a translation is marked as such
+    await expect(canvas.getByText('en')).toHaveAttribute('title', expect.stringMatching(/en: .+/));
+    await expect(canvas.getByText('fr').getAttribute('title')).toMatch(/Source changed|原文が更新/);
+    await expect(canvas.getByText('de').getAttribute('title')).toMatch(/Not translated|未翻訳/);
+  },
+};
+
 export const Pages: Story = {
   args: {
     contents: mockPages,

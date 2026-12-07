@@ -19,6 +19,12 @@ use aegis_core::{AegisError, Result};
 use aegis_schema::{is_reserved_public_name, SchemaDefinition};
 use serde::{Deserialize, Serialize};
 
+/// 固定ページの型
+const PAGE_TYPE: &str = "page";
+
+/// 起動のたびに記録する `default_locale`（`_aegis_settings`）。変えたことを見つけるため
+pub const DEFAULT_LOCALE_SETTING: &str = "i18n.default_locale";
+
 /// 言語コードの最大の長さ（DB の列の長さ）
 const MAX_LOCALE_LEN: usize = 16;
 
@@ -181,6 +187,73 @@ impl I18nConfig {
     pub fn uses_path(&self, path: &str) -> bool {
         let name = path.strip_prefix('/').unwrap_or(path);
         self.locales.iter().any(|locale| locale == name)
+    }
+
+    /// 固定ページの slug が言語の接頭辞と重ならないことを確かめる（`/en` は言語の入口で、`/{slug}` のページには届かない）。
+    /// 保存のときは `ensure_slug_free` が断る。ここは、言語を足す前からあるページを起動時に見つけるため
+    pub async fn check_page_slugs(
+        &self,
+        db: &dyn aegis_db::DatabaseAdapter,
+        schemas: &HashMap<String, SchemaDefinition>,
+    ) -> Result<()> {
+        let Some(schema) = schemas.get(PAGE_TYPE).filter(|_| self.enabled()) else {
+            return Ok(());
+        };
+        for locale in &self.locales {
+            if db.get_content_by_slug(schema, locale, "").await?.is_some() {
+                return Err(AegisError::Config(format!(
+                    "a page has the slug '{locale}', which is a language prefix of [i18n].locales: rename the page or drop the language"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// `default_locale` を、前に起動したときのものと照らす。翻訳版があるのに変えると、原文の言語が入れ替わって
+    /// 行の言語が食い違うので止める（設計 2。翻訳版が無ければ、記録を今のものに直すだけ）
+    pub async fn check_default_locale(
+        &self,
+        db: &dyn aegis_db::DatabaseAdapter,
+        schemas: &HashMap<String, SchemaDefinition>,
+    ) -> Result<()> {
+        if !self.enabled() {
+            return Ok(());
+        }
+        let mut translated = HashSet::new();
+        let mut names: Vec<&String> = schemas.keys().collect();
+        names.sort();
+        for name in names {
+            let page = db
+                .list_contents_page(
+                    &schemas[name],
+                    &ContentListQuery {
+                        locale: LocaleFilter::Translations,
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            translated.extend(page.records.into_iter().map(|r| r.locale));
+        }
+        let stored = db.list_settings().await?.remove(DEFAULT_LOCALE_SETTING);
+        if !translated.is_empty() {
+            if let Some(stored) = stored.clone().filter(|s| *s != self.default_locale) {
+                return Err(AegisError::Config(format!(
+                    "[i18n].default_locale is '{}' but this site was set up with '{stored}', and it has translations: change it back (or delete the translations first)",
+                    self.default_locale
+                )));
+            }
+            if translated.contains(&self.default_locale) {
+                return Err(AegisError::Config(format!(
+                    "[i18n].default_locale is '{}', which already has translations: it was another language's translation before. Change it back (or delete those translations first)",
+                    self.default_locale
+                )));
+            }
+        }
+        if stored.as_ref() != Some(&self.default_locale) {
+            db.set_setting(DEFAULT_LOCALE_SETTING, &self.default_locale)
+                .await?;
+        }
+        Ok(())
     }
 
     /// どの型の `public_path` も、言語の接頭辞と重ならないことを確かめる
