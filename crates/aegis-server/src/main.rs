@@ -42,6 +42,7 @@ mod notify_plugins;
 mod oauth;
 #[cfg(test)]
 mod oauth_tests;
+mod package_sync;
 mod plugin_dev;
 mod plugin_host;
 mod plugin_registry;
@@ -94,6 +95,16 @@ struct Cli {
         default_value = "config/default.toml"
     )]
     config: PathBuf,
+}
+
+#[derive(Subcommand, Debug)]
+enum PackageCommand {
+    /// Stop distributing an installed package. Delete its directory on every server afterwards
+    Forget {
+        #[arg(value_parser = [package_sync::PLUGIN, package_sync::THEME])]
+        kind: String,
+        name: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -157,6 +168,11 @@ enum Commands {
     Plugin {
         #[command(subcommand)]
         action: PluginCommand,
+    },
+    /// Manage the plugin and theme packages shared between several servers
+    Package {
+        #[command(subcommand)]
+        action: PackageCommand,
     },
     /// Check the notification settings ([notifications])
     Notify {
@@ -986,6 +1002,15 @@ async fn run_server() -> anyhow::Result<()> {
         } => plugin_dev::run(args).await?,
         Commands::Plugin { action } => run_plugin_command(&config, action).await?,
         Commands::Notify { action } => run_notify_command(&config, action).await?,
+        Commands::Package {
+            action: PackageCommand::Forget { kind, name },
+        } => {
+            let db = aegis_db::create_database_adapter(&config.database).await?;
+            if !db.delete_package(&kind, &name).await? {
+                anyhow::bail!("No shared {kind} named '{name}'");
+            }
+            println!("Forgot the {kind} '{name}'. Delete its directory on every server.");
+        }
         Commands::Theme {
             action: ThemeCommand::Dev(args),
         } => theme_dev::run(args).await?,
@@ -1151,6 +1176,11 @@ async fn run_server() -> anyhow::Result<()> {
                     .await?,
                 )
             };
+
+            // 4.2 複数台なら、ほかのサーバーで入れたプラグイン・テーマを取り込んでから読み込む
+            if bus.reaches_other_servers() {
+                package_sync::apply(db_adapter.as_ref(), &config).await;
+            }
 
             // 5. Wasm プラグインスーパーバイザー初期化（[plugins].enabled のプラグインをその順に読み込む）
             let enabled_plugins =

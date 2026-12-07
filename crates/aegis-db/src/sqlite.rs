@@ -186,7 +186,7 @@ pub(crate) static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("migrations
 
 #[derive(Debug, Clone)]
 pub struct SqliteAdapter {
-    pool: Pool<Sqlite>,
+    pub(crate) pool: Pool<Sqlite>,
     published: crate::published_exec::SharedPlan,
 }
 
@@ -1537,7 +1537,8 @@ fields:
                 (11, true),
                 (12, true),
                 (13, true),
-                (14, true)
+                (14, true),
+                (15, true)
             ]
         );
         adapter.set_setting("site.title", "kept").await.unwrap();
@@ -1559,7 +1560,8 @@ fields:
                 (11, true),
                 (12, true),
                 (13, true),
-                (14, true)
+                (14, true),
+                (15, true)
             ]
         );
         assert_eq!(
@@ -1611,7 +1613,8 @@ fields:
                 (11, true),
                 (12, true),
                 (13, true),
-                (14, true)
+                (14, true),
+                (15, true)
             ]
         );
         assert_eq!(

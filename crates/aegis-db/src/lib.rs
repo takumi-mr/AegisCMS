@@ -12,6 +12,7 @@ pub mod newsletter;
 pub mod notifications;
 pub mod oauth_refresh;
 pub mod orders;
+pub mod packages;
 pub mod postgres;
 pub mod published_columns;
 pub mod published_exec;
@@ -62,6 +63,7 @@ pub use orders::{
     OrderListQuery, OrderPage, OrderRecord, OrderRefundUpdate, OrderStorage, OrderTransition,
     OutOfStock, SalesReportRow, StockReservation,
 };
+pub use packages::{PackageRecord, PackageStorage, PACKAGE_TABLE};
 pub use postgres::PostgresAdapter;
 pub use purchases::{
     PurchaseRecord, PurchaseStorage, PURCHASE_CANCELLED, PURCHASE_COLUMNS, PURCHASE_PAID,
@@ -678,6 +680,7 @@ pub trait DatabaseAdapter:
     + AnalyticsStorage
     + ContactStorage
     + NewsletterStorage
+    + PackageStorage
     + Send
     + Sync
 {

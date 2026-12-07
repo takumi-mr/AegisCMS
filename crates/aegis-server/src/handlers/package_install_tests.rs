@@ -434,3 +434,108 @@ async fn test_reinstalling_the_active_theme_reloads_it() {
     let _ = std::fs::remove_dir_all(&plugins_dir);
     let _ = std::fs::remove_dir_all(&themes_dir);
 }
+
+/// A bus that behaves like Redis (several servers), delivering only inside the test
+struct SharedBus(aegis_cache::MemoryEventBus);
+
+#[async_trait::async_trait]
+impl aegis_cache::EventBus for SharedBus {
+    async fn publish(&self, topic: &str, payload: &str) -> aegis_core::Result<()> {
+        self.0.publish(topic, payload).await
+    }
+
+    fn subscribe(&self) -> aegis_cache::BusSubscription {
+        self.0.subscribe()
+    }
+
+    fn reaches_other_servers(&self) -> bool {
+        true
+    }
+}
+
+/// A server sharing `state`'s database but with its own, empty package directories
+fn another_server(state: &crate::state::AppState, dir: &std::path::Path) -> crate::state::AppState {
+    let mut other = state.clone();
+    other.config.paths.plugins_dir = dir.join("plugins");
+    other.config.paths.themes_dir = dir.join("themes");
+    other.theme = Arc::new(aegis_theme::ThemeEngine::new(
+        &other.config.paths.themes_dir,
+        "default",
+    ));
+    other
+}
+
+#[tokio::test]
+async fn test_installed_packages_reach_the_other_servers() {
+    let (state, token, _plugins, _themes) = test_site().await;
+    let mut state = (*state).clone();
+    state.bus = Arc::new(SharedBus(aegis_cache::MemoryEventBus::new()));
+    let state = Arc::new(state);
+    let app = crate::app::router(&state.config, state.clone());
+    let install = |path: &'static str, zip: Vec<u8>| {
+        let app = app.clone();
+        let token = token.clone();
+        async move {
+            let request = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "multipart/form-data; boundary=b")
+                .body(Body::from(make_multipart_body("b", "file", "p.zip", &zip)))
+                .unwrap();
+            assert_eq!(app.oneshot(request).await.unwrap().status(), StatusCode::OK);
+        }
+    };
+    install(
+        "/api/v1/plugins/install",
+        build_plugin_zip("shared-plugin", "1.0.0", None, None),
+    )
+    .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let other = another_server(&state, dir.path());
+    crate::package_sync::sync(&other).await;
+    let manifest = other
+        .config
+        .paths
+        .plugins_dir
+        .join("shared-plugin/plugin.manifest.json");
+    assert!(std::fs::read_to_string(&manifest)
+        .unwrap()
+        .contains("1.0.0"));
+    // Nothing to do the second time
+    assert!(crate::package_sync::apply(other.db.as_ref(), &other.config)
+        .await
+        .is_empty());
+
+    // An update replaces the copy on the other server
+    install(
+        "/api/v1/plugins/install",
+        build_plugin_zip("shared-plugin", "1.1.0", None, None),
+    )
+    .await;
+    crate::package_sync::sync(&other).await;
+    assert!(std::fs::read_to_string(&manifest)
+        .unwrap()
+        .contains("1.1.0"));
+
+    // Themes travel the same way, and a server that starts later gets everything
+    install(
+        "/api/v1/themes/install",
+        build_theme_zip("shared-theme", "Shared", "1.0.0", None, None),
+    )
+    .await;
+    let late = tempfile::tempdir().unwrap();
+    let late = another_server(&state, late.path());
+    let applied = crate::package_sync::apply(late.db.as_ref(), &late.config).await;
+    assert_eq!(applied.len(), 2);
+    late.theme.set_active_theme("shared-theme").unwrap();
+}
+
+#[tokio::test]
+async fn test_a_single_server_does_not_keep_packages_in_the_database() {
+    let (state, _token, _plugins, _themes) = test_site().await;
+    let recorded = crate::package_sync::record(&state, "plugin", "p", b"zip").await;
+    assert!(matches!(recorded, Ok(None)));
+    assert!(state.db.list_packages().await.unwrap().is_empty());
+}

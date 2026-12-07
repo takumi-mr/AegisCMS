@@ -83,7 +83,7 @@ pub(crate) static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("migrations
 
 #[derive(Debug, Clone)]
 pub struct MySqlAdapter {
-    pool: Pool<MySql>,
+    pub(crate) pool: Pool<MySql>,
     published: crate::published_exec::SharedPlan,
 }
 

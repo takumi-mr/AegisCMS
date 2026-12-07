@@ -9,7 +9,7 @@ The requirements and procedures for serving one site from several AegisCMS insta
 If you only want to publish several **sites** from one server, you do not need this document. Use the setup in [`deploy/`](../deploy/README.md).
 
 > [!IMPORTANT]
-> Some changes made in Admin Studio do not reach every instance yet. Installing themes or plugins is one of them. Read [4. How changes propagate](#4-how-changes-propagate) before you decide how to operate the site.
+> Some changes made in Admin Studio do not reach every instance until it restarts. Read [4. How changes propagate](#4-how-changes-propagate) before you decide how to operate the site.
 
 ## 1. Required setup
 
@@ -56,9 +56,9 @@ If you connect a second instance to the same database with `backend = "memory"`,
 - The AegisCMS version
 - Configuration files (`aegis.toml` and others) and environment variables, including secrets
 - `schemas/` and `queries/`
-- The contents of `themes_dir` and `plugins_dir`
+- Whatever you put into `themes_dir` and `plugins_dir` by hand
 
-The reliable way to handle themes and plugins is to build them into the container image, or to have your deployment process put the same files on every instance.
+Build themes and plugins that you place by hand into the container image, or have your deployment process put the same files on every instance. Those installed from Admin Studio or the store are distributed automatically ([4](#installing-themes-and-plugins)). Give each instance its own `themes_dir` and `plugins_dir`.
 
 **Each instance keeps its own (do not share):**
 
@@ -78,6 +78,7 @@ The reliable way to handle themes and plugins is to build them into the containe
 ### Applied to every instance at once
 
 - Creating, updating, and publishing content (including search and declarative query results)
+- Installing themes and plugins ([below](#installing-themes-and-plugins))
 - Switching themes (**when the theme is installed on every instance**). The choice is saved in the database and takes precedence over `[theme].active`
 - Enabling, disabling, ordering, and configuring plugins (**when they are installed on every instance**)
 - The system operation settings, such as maintenance mode
@@ -96,13 +97,14 @@ These are saved in the database, but instances other than the one that received 
 
 "Public URLs" takes effect on restart, as on a single instance. Restart all instances together so that old and new URLs are not mixed.
 
-### Do not do these from Admin Studio
+### Installing themes and plugins
 
-| Action                                   | What happens                                                                                                                                    | Do this instead                                  |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Installing or updating a theme or plugin | The files are written only to the disk of that instance. Instances without them cannot enable the plugin, and may fail to start after a restart | Put the same files on every instance and restart |
+A ZIP installed from Admin Studio or the store is saved in the database, and each instance unpacks it into its own `plugins_dir` / `themes_dir`. Instances added later do so when they start. One ZIP can be up to 16 MiB.
 
-Putting `themes_dir` and `plugins_dir` on a shared file system is not enough by itself: loaded templates and plugins stay in the memory of each instance. Restart every instance after an update.
+- After updating a plugin that is already loaded, the new version is used once you restart, or disable and re-enable it, as on a single instance.
+- Only packages installed on a version with this feature, while running several instances, are distributed. Install anything older again.
+- To remove a package, stop distributing it with `aegis-server package forget plugin <name>` (`theme` for a theme), then delete the directory on every instance and restart. Deleting the directory alone brings it back at the next start.
+- [Backups](backup-restore.md) do not include themes and plugins. Install them again where you restore.
 
 ## 5. Upgrades and backups
 

@@ -83,7 +83,7 @@ pub(crate) static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("migrations
 
 #[derive(Debug, Clone)]
 pub struct PostgresAdapter {
-    pool: Pool<Postgres>,
+    pub(crate) pool: Pool<Postgres>,
     published: crate::published_exec::SharedPlan,
 }
 

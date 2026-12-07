@@ -653,10 +653,26 @@ pub(crate) async fn install_plugin_package(
     let plugins_dir = &state.config.paths.plugins_dir;
     let target_dir = plugins_dir.join(&manifest.name);
 
-    // 一時ディレクトリにコピーしてから名前の付け替えで入れ替える（失敗しても元のプラグインは残る）
-    let placed = super::package_dir::replace_package_dir(&pkg_root, &target_dir);
+    // 一時ディレクトリにコピーしてから名前の付け替えで入れ替える（失敗しても元のプラグインは残る）。
+    // 複数台なら、先にほかのサーバー向けに保存する
+    let lock = state.package_lock.lock().await;
+    let placed = async {
+        let sha256 =
+            crate::package_sync::record(state, crate::package_sync::PLUGIN, &manifest.name, bytes)
+                .await?;
+        super::package_dir::replace_package_dir(&pkg_root, &target_dir)
+            .map_err(InstallError::Internal)?;
+        if let Some(sha256) = &sha256 {
+            crate::package_sync::mark(plugins_dir, &manifest.name, sha256);
+        }
+        Ok::<_, InstallError>(sha256.is_some())
+    }
+    .await;
+    drop(lock);
     let _ = std::fs::remove_dir_all(&temp_root);
-    placed.map_err(InstallError::Internal)?;
+    if placed? {
+        crate::cluster::announce(state, crate::cluster::TOPIC_PACKAGES, "").await;
+    }
 
     let mut details = json!({
         "version": manifest.version,
@@ -691,7 +707,9 @@ pub(crate) async fn install_plugin_package(
     }))
 }
 
-fn find_plugin_package_root(dir: &std::path::Path) -> aegis_core::Result<std::path::PathBuf> {
+pub(crate) fn find_plugin_package_root(
+    dir: &std::path::Path,
+) -> aegis_core::Result<std::path::PathBuf> {
     if dir.join("plugin.manifest.json").is_file() {
         return Ok(dir.to_path_buf());
     }
