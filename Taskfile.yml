@@ -122,6 +122,14 @@ tasks:
       - cargo llvm-cov report --json --summary-only --output-path target/coverage.json
       - node scripts/coverage-summary.mjs target/coverage.json
 
+  coverage:frontend:
+    desc: Admin Studio と各 Builder のカバレッジを測る (Admin Studio は Storybook も動かすので Playwright の Chromium が必要)
+    cmds:
+      - npm --prefix admin run test:coverage
+      - npm --prefix plugin-builder run test:coverage
+      - npm --prefix theme-builder run test:coverage
+      - node scripts/frontend-coverage-summary.mjs
+
   miri:
     desc: プラグイン SDK の unsafe を Miri で検査 (nightly と miri コンポーネントが必要。rustup +nightly component add miri rust-src)
     env:

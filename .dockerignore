@@ -1,6 +1,7 @@
 target/
 **/node_modules/
 admin/dist/
+**/coverage/
 *.db
 *.db-shm
 *.db-wal

@@ -11,6 +11,13 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
+      // `npm run test:coverage` only measures; there is no threshold
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/**/*.{test,stories}.{ts,tsx}', 'src/**/*.d.ts'],
+        reporter: ['text-summary', 'json-summary', 'lcovonly'],
+      },
       projects: [
         {
           test: {

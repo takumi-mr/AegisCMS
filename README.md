@@ -76,7 +76,9 @@ AegisCMS is a single binary with a built-in database (SQLite), so a small server
 Line coverage across the Rust workspace is **90.1%** (86,034 / 95,491 lines, measured with `task coverage` / `cargo-llvm-cov`).
 
 > [!NOTE]
-> Snapshot measured with `cargo llvm-cov --workspace --all-features` against live PostgreSQL, MySQL and Redis containers. Without them, those tests are skipped and the figure is lower. To include them, run `task docker:dbs:up && task coverage`. The frontends (Admin Studio and the builders) are not included.
+> Snapshot measured with `cargo llvm-cov --workspace --all-features` against live PostgreSQL, MySQL and Redis containers. Without them, those tests are skipped and the figure is lower. To include them, run `task docker:dbs:up && task coverage`.
+
+Frontend line coverage is **52.7%** for Admin Studio (unit and Storybook tests), **18.3%** for Theme Builder and **9.0%** for Plugin Builder (unit tests), measured with `task coverage:frontend`. Playwright E2E tests are not included.
 
 <details>
 <summary>Line coverage breakdown by crate</summary>

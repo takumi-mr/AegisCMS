@@ -16,6 +16,7 @@
     "test:unit": "vitest run --project=unit",
     "test:unit:watch": "vitest --project=unit",
     "test:storybook": "vitest run --project=storybook",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -36,6 +37,7 @@
     "@vitejs/plugin-react": "^6.2.1",
     "@vitest/browser": "5.1.0",
     "@vitest/browser-playwright": "5.1.0",
+    "@vitest/coverage-v8": "5.1.0",
     "oxlint": "^1.91.0",
     "prettier": "3.9.10",
     "storybook": "11.0.2",
