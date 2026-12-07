@@ -895,7 +895,13 @@ impl CommentService {
                 Ok(found) => {
                     for (id, rel) in found {
                         let url = (self.deps.links.content_url)(content_type, &rel.slug);
-                        let comments_open = !settings.contains_key(&closed_key(content_type, &id));
+                        // 受付の設定は原文に従う（翻訳版は原文の `id` の設定を見る）
+                        let owner = match self.deps.db.get_content(schema, &id).await {
+                            Ok(Some(record)) => source_id(&record).to_string(),
+                            _ => id.clone(),
+                        };
+                        let comments_open =
+                            !settings.contains_key(&closed_key(content_type, &owner));
                         refs.insert(
                             (content_type.to_string(), id),
                             ContentRef {

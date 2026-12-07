@@ -873,6 +873,26 @@ async fn test_a_translation_follows_the_source_on_whether_comments_are_open() {
             .unwrap()
             .comments_closed
     );
+
+    // The admin list shows the source's setting for a comment on the translation
+    let target = f.service.target("article", "a1-en").await.unwrap();
+    f.service
+        .submit(&target, request("Taro", "Hello"), &client("192.0.2.1"))
+        .await
+        .unwrap();
+    f.service
+        .set_content_open(&admin(), "article", "a1", false)
+        .await
+        .unwrap();
+    let page = f
+        .service
+        .list(&AdminListQuery {
+            limit: 10,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!page.comments[0].content.as_ref().unwrap().comments_open);
 }
 
 #[tokio::test]
