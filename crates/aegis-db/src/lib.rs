@@ -1761,12 +1761,19 @@ pub fn build_relation_lookup(
     placeholder: impl Fn(usize) -> String,
 ) -> String {
     let placeholders: Vec<String> = (1..=count).map(placeholder).collect();
+    // `id` は言語をまたいで一意（翻訳版の `id` でも引ける）。`slug` などは原文と翻訳版が同じ値を持てるので、原文に限る
+    let source_only = if target_field == "id" {
+        String::new()
+    } else {
+        format!(" AND {} = ''", aegis_schema::LOCALE_COLUMN)
+    };
     format!(
-        "SELECT id, content_type, title, slug, {} AS ref_key FROM {} WHERE {} IN ({});",
+        "SELECT id, content_type, title, slug, {} AS ref_key FROM {} WHERE {} IN ({}){};",
         target_field,
         table,
         target_field,
-        placeholders.join(", ")
+        placeholders.join(", "),
+        source_only
     )
 }
 
@@ -2116,6 +2123,10 @@ mod tests {
         assert_eq!(
             build_relation_lookup("content_category", "id", 3, |_| "?".into()),
             "SELECT id, content_type, title, slug, id AS ref_key FROM content_category WHERE id IN (?, ?, ?);"
+        );
+        assert_eq!(
+            build_relation_lookup("content_category", "slug", 2, |_| "?".into()),
+            "SELECT id, content_type, title, slug, slug AS ref_key FROM content_category WHERE slug IN (?, ?) AND i18n_locale = '';"
         );
         assert_eq!(
             build_published_relation_lookup("slug", 2, |i| format!("${}", i)).unwrap(),
