@@ -110,6 +110,9 @@ All are `GET`, unauthenticated.
 | `cursor`   | The previous page's `next_cursor`. The contents are opaque (clients do not interpret them) |
 | `category` | The category's ID. `none` for uncategorized                                                |
 | `tag`      | The tag's slug                                                                             |
+| `locale`   | A language of `[i18n].locales` (see below). Default: the default language                  |
+
+`locale` also works for one item (`GET .../{slug}?locale=en`, with the slug in that language or the source's `id`). On a multilingual site it returns the translation, which is visible only while its source is published; a translation has `locale` and `source_id`. Without a translation the answer follows `[i18n].fallback` (`hide`: 404, `default`: the source item). An unknown language, or any `locale` without `[i18n].locales`, is `400`.
 
 ### 3.2 Response Shape
 

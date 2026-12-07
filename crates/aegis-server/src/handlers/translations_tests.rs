@@ -583,6 +583,109 @@ async fn changing_the_default_locale_is_refused_once_translations_exist() {
 }
 
 #[tokio::test]
+async fn related_articles_of_a_translation_follow_the_tags_of_its_source() {
+    let site = site_with(&["ja", "en"], |config| config.tags.enabled = true).await;
+    let (_, tag) = site
+        .send(
+            "POST",
+            "/api/v1/tags",
+            Some(json!({ "name": "言語", "slug": "lang" })),
+        )
+        .await;
+    let tag_id = tag["id"].as_str().unwrap().to_string();
+    // A と B は同じタグ。C はタグ無し（新着の候補）。A と B と C は英語の翻訳版を持つ
+    for (slug, title, tagged) in [("a", "A", true), ("b", "B", true), ("c", "C", false)] {
+        site.translated(slug, title, &format!("{slug}-en")).await;
+        if tagged {
+            let (status, _) = site
+                .send(
+                    "PUT",
+                    &format!("/api/v1/contents/article/{slug}/tags"),
+                    Some(json!({ "tag_ids": [tag_id] })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+    }
+    let schema = site.state.schemas.read().await["article"].clone();
+    let current = site
+        .state
+        .db
+        .get_content_by_slug(&schema, "a-en", "en")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(current.is_translation());
+    let related = crate::i18n::scope(
+        "en".to_string(),
+        site.state
+            .related_strategy
+            .find_related(&site.state, &schema, &current, 2),
+    )
+    .await;
+    let slugs: Vec<&str> = related.iter().map(|r| r.slug.as_str()).collect();
+    // 同じタグの B が先頭（翻訳版の slug）。自分自身（A）は入らない
+    assert_eq!(slugs.first(), Some(&"b-en"), "{slugs:?}");
+    assert!(!slugs.contains(&"a-en"), "{slugs:?}");
+}
+
+#[tokio::test]
+async fn the_headless_api_serves_a_language_with_locale() {
+    let site = site_with(&["ja", "en"], |config| config.headless.enabled = true).await;
+    let (_, translation) = site.translated("hello", "こんにちは", "hello-en").await;
+    let id = translation["id"].as_str().unwrap().to_string();
+
+    // 省略は原文の言語
+    let (status, _, body) = site.get("/api/v1/public/contents/article/hello").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let item: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(item["title"], "こんにちは");
+    assert!(item.get("locale").is_none(), "{item}");
+
+    // 翻訳版は、その言語の slug か原文の slug で引ける。`locale` と `source_id` が付く
+    let (status, _, body) = site
+        .get("/api/v1/public/contents/article/hello-en?locale=en")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let item: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(item["title"], "Hello");
+    assert_eq!(item["locale"], "en");
+    assert_eq!(item["id"], id.as_str());
+    assert!(item["source_id"].is_string());
+
+    // 一覧も言語ごと（原文は含まない）
+    let (_, _, body) = site.get("/api/v1/public/contents/article?locale=en").await;
+    let list: Value = serde_json::from_str(&body).unwrap();
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{body}");
+    assert_eq!(items[0]["locale"], "en");
+    let (_, _, body) = site.get("/api/v1/public/contents/article").await;
+    let list: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{body}");
+    assert!(list["items"][0].get("locale").is_none());
+
+    // 知らない言語は 400
+    let (status, _, _) = site
+        .get("/api/v1/public/contents/article/hello?locale=fr")
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 原文を非公開にすると、翻訳版も見えない
+    let (status, _) = site
+        .send(
+            "PUT",
+            "/api/v1/contents/article/hello",
+            Some(json!({ "title": "こんにちは", "slug": "hello", "status": "draft" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = site
+        .get("/api/v1/public/contents/article/hello-en?locale=en")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn translations_do_not_leak_into_public_pages_and_follow_the_source_on_delete() {
     let site = site(&["ja", "en"]).await;
     let source = site.source().await;

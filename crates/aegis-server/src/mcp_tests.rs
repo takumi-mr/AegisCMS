@@ -738,3 +738,88 @@ async fn test_mcp_is_on_by_default() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn test_translations_are_listed_read_and_created_with_a_locale() {
+    let mut config = AegisConfig::default();
+    config.i18n.default_locale = "ja".to_string();
+    config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+    let state = Arc::new(
+        crate::test_support::test_app_state(config, PluginSupervisor::new(), Vec::new()).await,
+    );
+    let contributor = session(&state, "contributor").await;
+    let editor = session(&state, "editor").await;
+
+    let (is_error, _) = call(
+        &state,
+        &editor,
+        "create_draft",
+        json!({ "content_type": "page", "title": "概要", "slug": "about" }),
+    )
+    .await;
+    assert!(!is_error);
+
+    // 翻訳は下書きで作る（contributor でも使える）
+    let (is_error, created) = call(
+        &state,
+        &contributor,
+        "create_translation",
+        json!({ "content_type": "page", "slug_or_id": "about", "locale": "en",
+                "title": "About", "slug": "about-en", "status": "published",
+                "blocks": [{ "name": "core/paragraph", "attributes": {}, "text": "Hello", "children": [] }] }),
+    )
+    .await;
+    assert!(!is_error, "{created}");
+    assert_eq!(created["locale"], "en");
+    assert_eq!(created["status"], "draft");
+    assert_eq!(created["blocks"][0]["text"], "Hello");
+
+    // 一覧は既定で原文だけ。`locale` で言語を選べる
+    let (_, sources) = call(
+        &state,
+        &editor,
+        "list_content",
+        json!({ "content_type": "page" }),
+    )
+    .await;
+    assert_eq!(
+        sources["contents"].as_array().unwrap().len(),
+        1,
+        "{sources}"
+    );
+    let (_, english) = call(
+        &state,
+        &editor,
+        "list_content",
+        json!({ "content_type": "page", "locale": "en" }),
+    )
+    .await;
+    assert_eq!(english["contents"][0]["slug"], "about-en", "{english}");
+
+    // slug で引くときは言語を添える
+    let (is_error, got) = call(
+        &state,
+        &editor,
+        "get_content",
+        json!({ "content_type": "page", "slug_or_id": "about-en", "locale": "en" }),
+    )
+    .await;
+    assert!(!is_error, "{got}");
+    assert_eq!(got["title"], "About");
+
+    // viewer には作るツールが見えない
+    let viewer = session(&state, "viewer").await;
+    let (_, reply) = rpc(
+        &state,
+        Some(&viewer),
+        json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/list" }),
+    )
+    .await;
+    let names: Vec<&str> = reply["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(!names.contains(&"create_translation"));
+}

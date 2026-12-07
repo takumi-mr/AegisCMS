@@ -110,6 +110,9 @@ fields:
 | `cursor`   | 前のページの `next_cursor`。中身は不透明（クライアントは解釈しない） |
 | `category` | カテゴリの ID。未分類は `none`                                       |
 | `tag`      | タグの slug                                                          |
+| `locale`   | `[i18n].locales` の言語（下記）。既定は原文の言語                    |
+
+`locale` は 1 件の取得でも使えます（`GET .../{slug}?locale=en`。slug はその言語のもの、または原文の `id`）。多言語のサイトでは翻訳版を返し、翻訳版は原文が公開中のあいだだけ見えます。翻訳版には `locale` と `source_id` が付きます。翻訳が無いときは `[i18n].fallback` に従います（`hide` は 404、`default` は原文）。知らない言語、`[i18n].locales` の無いサイトでの `locale` は `400` です。
 
 ### 3.2 応答の形
 

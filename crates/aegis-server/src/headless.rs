@@ -67,12 +67,82 @@ pub struct ListQueryParams {
     cursor: Option<String>,
     category: Option<String>,
     tag: Option<String>,
+    /// 言語（`[i18n].locales`）。省略は原文の言語
+    locale: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct GetQueryParams {
     /// `html` なら、描画済みの HTML（`html`）も返す
     include: Option<String>,
+    /// 言語（`[i18n].locales`）。省略は原文の言語
+    locale: Option<String>,
+}
+
+/// `?locale=` を検査する。原文の言語・省略は空（原文）。多言語が無効のとき、サイトに無い言語は 400
+fn requested_locale(state: &AppState, locale: Option<&str>) -> Result<String, String> {
+    let Some(locale) = locale.filter(|l| !l.is_empty()) else {
+        return Ok(String::new());
+    };
+    let config = &state.config.i18n;
+    if !config.enabled() {
+        return Err("Multilingual support is not enabled ([i18n].locales is empty)".to_string());
+    }
+    if locale == config.default_locale {
+        return Ok(String::new());
+    }
+    if config.locales.iter().any(|l| l == locale) {
+        return Ok(locale.to_string());
+    }
+    Err(format!(
+        "Unknown locale '{locale}': use one of [i18n].locales"
+    ))
+}
+
+/// 今の言語（`i18n::current()`）で公開版を引く配信の入口。翻訳版は、原文も公開中のときだけ見える
+struct LocalizedSource<'a> {
+    state: &'a AppState,
+}
+
+#[async_trait::async_trait]
+impl aegis_headless::PublishedSource for LocalizedSource<'_> {
+    async fn get_published(
+        &self,
+        schema: &aegis_schema::SchemaDefinition,
+        slug_or_id: &str,
+    ) -> Result<Option<aegis_db::ContentRecord>, aegis_core::AegisError> {
+        crate::i18n::published(self.state, schema, slug_or_id).await
+    }
+
+    async fn list_published(
+        &self,
+        schema: &aegis_schema::SchemaDefinition,
+        query: &aegis_db::ContentListQuery,
+    ) -> Result<aegis_db::ContentPage, aegis_core::AegisError> {
+        crate::i18n::list_published(self.state, schema, query).await
+    }
+
+    async fn resolve_published_relations(
+        &self,
+        target_schema: &aegis_schema::SchemaDefinition,
+        target_field: &str,
+        ref_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, aegis_db::ResolvedRelation>, aegis_core::AegisError>
+    {
+        let found = self
+            .state
+            .db
+            .resolve_published_relations(target_schema, target_field, ref_ids)
+            .await?;
+        // 参照先（カテゴリなど）は、今の言語の翻訳版があればその名前・slug に差し替える
+        let mut relations = vec![found];
+        crate::i18n::localize_relations(self.state, &mut relations).await;
+        Ok(relations.pop().unwrap_or_default())
+    }
+
+    async fn tag_id_by_slug(&self, slug: &str) -> Result<Option<String>, aegis_core::AegisError> {
+        Ok(self.state.db.get_tag_by_slug(slug).await?.map(|tag| tag.id))
+    }
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -159,6 +229,10 @@ fn add_item_tags(tags: &mut CacheTags, item: &Value) {
     if let Some(id) = item["id"].as_str() {
         tags.add_dependency(content_type, id);
     }
+    // 翻訳版は、原文の保存でも消える（共通の値が変わる）ように、原文の `id` にも依存する
+    if let Some(source_id) = item["source_id"].as_str() {
+        tags.add_dependency(content_type, source_id);
+    }
     if let Some(slug) = item["slug"].as_str() {
         tags.add_dependency(content_type, slug);
     }
@@ -186,19 +260,26 @@ pub async fn list_contents(
     if let Some(blocked) = gate(&state, &client_ip).await {
         return blocked;
     }
+    let locale = match requested_locale(&state, query.locale.as_deref()) {
+        Ok(locale) => locale,
+        Err(message) => return error(StatusCode::BAD_REQUEST, &message),
+    };
     let schemas = state.schemas.read().await;
-    let delivered = aegis_headless::list(
-        &*state.db,
-        &state.config.headless.delivery(),
-        &schemas,
-        &content_type,
-        &ListParams {
-            limit: query.limit,
-            cursor: query.cursor,
-            category: query.category,
-            tag: query.tag,
-        },
-        jiff::Timestamp::now(),
+    let delivered = crate::i18n::scope(
+        locale,
+        aegis_headless::list(
+            &LocalizedSource { state: &state },
+            &state.config.headless.delivery(),
+            &schemas,
+            &content_type,
+            &ListParams {
+                limit: query.limit,
+                cursor: query.cursor,
+                category: query.category,
+                tag: query.tag,
+            },
+            jiff::Timestamp::now(),
+        ),
     )
     .await;
     drop(schemas);
@@ -229,14 +310,21 @@ pub async fn get_content(
     if let Some(blocked) = gate(&state, &client_ip).await {
         return blocked;
     }
+    let locale = match requested_locale(&state, query.locale.as_deref()) {
+        Ok(locale) => locale,
+        Err(message) => return error(StatusCode::BAD_REQUEST, &message),
+    };
     let schemas = state.schemas.read().await;
-    let delivered = aegis_headless::get(
-        &*state.db,
-        &state.config.headless.delivery(),
-        &schemas,
-        &content_type,
-        &slug,
-        jiff::Timestamp::now(),
+    let delivered = crate::i18n::scope(
+        locale,
+        aegis_headless::get(
+            &LocalizedSource { state: &state },
+            &state.config.headless.delivery(),
+            &schemas,
+            &content_type,
+            &slug,
+            jiff::Timestamp::now(),
+        ),
     )
     .await;
     drop(schemas);

@@ -39,9 +39,8 @@ Body text is a list of blocks (see the content API guide); use get_content_schem
 /// 使うのに要る一番低いロール。ここに無いツールは読み取り（viewer）
 fn tool_min_role(name: &str) -> &'static str {
     match name {
-        "create_draft" | "update_content" | "request_review" | "set_tags" | "upload_media" => {
-            "contributor"
-        }
+        "create_draft" | "create_translation" | "update_content" | "request_review"
+        | "set_tags" | "upload_media" => "contributor",
         "publish_content" | "unpublish_content" | "delete_content" | "list_comments"
         | "moderate_comment" | "reply_to_comment" | "list_orders" | "get_order"
         | "sales_report" | "list_reviews" | "moderate_review" | "reply_to_review"
@@ -199,6 +198,7 @@ fn tool_definitions() -> Value {
     let blocks = json!({ "type": "array", "items": { "type": "object" },
         "description": "Body blocks, e.g. [{\"name\":\"core/paragraph\",\"attributes\":{},\"text\":\"Hello\",\"children\":[]}]. See the content API guide for the block types." });
     let fields = json!({ "type": "object", "description": "Custom fields of the type (see get_content_schema)" });
+    let locale = json!({ "type": "string", "description": "Only on a multilingual site: a language code of the site (e.g. \"en\"); omitted lists source items, \"*\" lists sources and translations" });
     json!([
         {
             "name": "list_content_types",
@@ -224,6 +224,7 @@ fn tool_definitions() -> Value {
                 "status": { "type": "string", "enum": ["draft", "pending", "scheduled", "published", "archived"] },
                 "tag": { "type": "string", "description": "Tag slug or id" },
                 "category": { "type": "string", "description": "Category id, or \"none\"" },
+                "locale": locale,
                 "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIST_LIMIT, "description": "Default 20" },
                 "offset": { "type": "integer", "minimum": 0 }
             }, "required": ["content_type"] },
@@ -235,7 +236,8 @@ fn tool_definitions() -> Value {
             "description": "Get one item with its body blocks and custom fields, by slug or id.",
             "inputSchema": { "type": "object", "properties": {
                 "content_type": content_type,
-                "slug_or_id": { "type": "string" }
+                "slug_or_id": { "type": "string" },
+                "locale": { "type": "string", "description": "A translation: the language, with the slug in that language. Not needed with an id (an id does not depend on the language)" }
             }, "required": ["content_type", "slug_or_id"] },
             "annotations": { "readOnlyHint": true }
         },
@@ -257,6 +259,21 @@ fn tool_definitions() -> Value {
                 "blocks": blocks,
                 "fields": fields
             }, "required": ["content_type", "title", "slug"] },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
+        },
+        {
+            "name": "create_translation",
+            "title": "Create a draft translation",
+            "description": "Create the translation of a source item into a language of the site ([i18n].locales) as a draft. It starts as a copy of the source: send the translated title, slug, blocks and the translatable fields. Use update_content with the translation's id to change it later. Fails with 409 if that language already has one. Only on a multilingual site.",
+            "inputSchema": { "type": "object", "properties": {
+                "content_type": content_type,
+                "slug_or_id": { "type": "string", "description": "The source item" },
+                "locale": { "type": "string", "description": "The language to translate into, e.g. \"en\"" },
+                "title": { "type": "string" },
+                "slug": { "type": "string" },
+                "blocks": blocks,
+                "fields": fields
+            }, "required": ["content_type", "slug_or_id", "locale"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false }
         },
         {
@@ -574,7 +591,7 @@ async fn call_tool(router: &Router, auth: &str, name: &str, args: &Value) -> Out
                 .clamp(1, MAX_LIST_LIMIT);
             let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
             let mut query = format!("view=summary&limit={limit}&offset={offset}");
-            for key in ["q", "status", "tag", "category"] {
+            for key in ["q", "status", "tag", "category", "locale"] {
                 if let Some(value) = str_arg(args, key) {
                     query.push_str(&format!("&{key}={}", enc(value)));
                 }
@@ -588,7 +605,45 @@ async fn call_tool(router: &Router, auth: &str, name: &str, args: &Value) -> Out
             else {
                 return bad("content_type and slug_or_id are required");
             };
-            let (s, v) = get(format!("/api/v1/contents/{}/{}", enc(ct), enc(item))).await;
+            let locale = str_arg(args, "locale")
+                .map(|l| format!("?locale={}", enc(l)))
+                .unwrap_or_default();
+            let (s, v) = get(format!(
+                "/api/v1/contents/{}/{}{locale}",
+                enc(ct),
+                enc(item)
+            ))
+            .await;
+            finish(s, v)
+        }
+        "create_translation" => {
+            let (Some(ct), Some(source), Some(locale)) = (
+                str_arg(args, "content_type"),
+                str_arg(args, "slug_or_id"),
+                str_arg(args, "locale"),
+            ) else {
+                return bad("content_type, slug_or_id and locale are required");
+            };
+            let mut body = Map::new();
+            body.insert("locale".into(), json!(locale));
+            for key in ["title", "slug"] {
+                if let Some(value) = str_arg(args, key) {
+                    body.insert(key.into(), json!(value));
+                }
+            }
+            for key in ["blocks", "fields"] {
+                if let Some(value) = args.get(key) {
+                    body.insert(key.into(), value.clone());
+                }
+            }
+            let (s, v) = api(
+                router,
+                auth,
+                Method::POST,
+                &format!("/api/v1/contents/{}/{}/translations", enc(ct), enc(source)),
+                Some(&Value::Object(body)),
+            )
+            .await;
             finish(s, v)
         }
         "create_draft" => {
