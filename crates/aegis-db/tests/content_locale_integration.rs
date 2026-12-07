@@ -108,6 +108,12 @@ where
         .unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found["about"].id, "1");
+    // `id` なら、翻訳版の行も引ける
+    let by_id = adapter
+        .resolve_relations(&schema, "id", &["4".to_string()])
+        .await
+        .unwrap();
+    assert_eq!(by_id["4"].id, "4");
 
     // 言語を指定した引き方と、一覧の言語の絞り込み
     let en = adapter
