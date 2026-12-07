@@ -101,6 +101,8 @@ macro_rules! impl_published_columns {
                 let db_err = |e: $crate::sqlx_compat::Error| {
                     aegis_core::AegisError::Database(e.to_string())
                 };
+                // ほかのサーバーが作り直している間は待ち、終わった定義はそのまま使う
+                let _lock = self.lock_schema().await?;
                 $crate::sqlx_compat::query(&format!(
                     "CREATE TABLE IF NOT EXISTS {} (table_name VARCHAR(128) PRIMARY KEY, signature TEXT NOT NULL);",
                     $crate::published_columns::PUBLISHED_META_TABLE

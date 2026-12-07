@@ -219,6 +219,34 @@ super::api_tokens::impl_api_token_storage!(MySqlAdapter, |_| "?".to_string(), "M
 super::oauth_refresh::impl_oauth_refresh_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");
 super::reviews::impl_review_storage!(MySqlAdapter, |_| "?".to_string(), "MySQL");
 
+impl MySqlAdapter {
+    /// 表の準備（コンテンツの表・宣言的クエリの副表）を、同じ DB を使うサーバーの中で 1 台ずつにする。
+    /// 返す値を持っている間だけ有効。プールが接続 1 本でも詰まらないよう、ロックは別の接続で持つ
+    /// （接続を閉じるとロックも外れるので、起動の途中で落ちても残らない）
+    async fn lock_schema(&self) -> Result<sqlx::MySqlConnection> {
+        use sqlx::ConnectOptions;
+        let db_error = |e: sqlx::Error| AegisError::Database(e.to_string());
+        let mut connection = self
+            .pool
+            .connect_options()
+            .connect()
+            .await
+            .map_err(db_error)?;
+        // `GET_LOCK` の名前はサーバー全体で共有されるので、データベース名を含める（64 文字まで）
+        let taken: Option<i64> =
+            sqlx::query_scalar("SELECT GET_LOCK(CONCAT('aegis_schema:', MD5(DATABASE())), 3600);")
+                .fetch_one(&mut connection)
+                .await
+                .map_err(db_error)?;
+        if taken != Some(1) {
+            return Err(AegisError::Database(
+                "Timed out waiting for another server to prepare the tables".to_string(),
+            ));
+        }
+        Ok(connection)
+    }
+}
+
 crate::published_exec::impl_published_columns!(
     MySqlAdapter,
     SqlDialect::MySql,
@@ -290,6 +318,7 @@ impl DatabaseAdapter for MySqlAdapter {
     }
 
     async fn run_migrations(&self, schemas: &HashMap<String, SchemaDefinition>) -> Result<()> {
+        let _lock = self.lock_schema().await?;
         for (content_type, schema) in schemas {
             tracing::info!(
                 "Applying MySQL declarative migration for schema: {}",

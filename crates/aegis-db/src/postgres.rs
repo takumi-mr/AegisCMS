@@ -227,6 +227,30 @@ super::oauth_refresh::impl_oauth_refresh_storage!(
 );
 super::reviews::impl_review_storage!(PostgresAdapter, |i| format!("${}", i), "Postgres");
 
+impl PostgresAdapter {
+    /// 表の準備（コンテンツの表・宣言的クエリの副表）を、同じ DB を使うサーバーの中で 1 台ずつにする。
+    /// 返す値を持っている間だけ有効。プールが接続 1 本でも詰まらないよう、ロックは別の接続で持つ
+    /// （接続を閉じるとロックも外れるので、起動の途中で落ちても残らない）
+    async fn lock_schema(&self) -> Result<sqlx::PgConnection> {
+        use sqlx::ConnectOptions;
+        // この用途だけの固定の番号（"AEGISSCH"）。アドバイザリロックはデータベースごと
+        const KEY: i64 = 0x4145_4749_5353_4348;
+        let db_error = |e: sqlx::Error| AegisError::Database(e.to_string());
+        let mut connection = self
+            .pool
+            .connect_options()
+            .connect()
+            .await
+            .map_err(db_error)?;
+        sqlx::query("SELECT pg_advisory_lock($1);")
+            .bind(KEY)
+            .execute(&mut connection)
+            .await
+            .map_err(db_error)?;
+        Ok(connection)
+    }
+}
+
 crate::published_exec::impl_published_columns!(
     PostgresAdapter,
     SqlDialect::Postgres,
@@ -293,6 +317,7 @@ impl DatabaseAdapter for PostgresAdapter {
     }
 
     async fn run_migrations(&self, schemas: &HashMap<String, SchemaDefinition>) -> Result<()> {
+        let _lock = self.lock_schema().await?;
         for (content_type, schema) in schemas {
             tracing::info!(
                 "Applying PostgreSQL declarative migration for schema: {}",

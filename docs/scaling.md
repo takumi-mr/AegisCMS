@@ -113,7 +113,7 @@ A ZIP installed from Admin Studio or the store is saved in the database, and eac
 1. Take a [backup](backup-restore.md).
 2. Stop all instances. On Kubernetes, set the Deployment's `strategy.type` to `Recreate`.
 3. Bring the version, configuration, themes, and plugins of every instance up to date.
-4. Start all instances. Database migrations are applied automatically at startup (on PostgreSQL and MySQL, instances that start together run them one at a time).
+4. Start all instances. Database migrations, and the preparation of tables for your schemas and queries, run automatically at startup. On PostgreSQL and MySQL, instances that start together do this one at a time.
 
 Check [Updating](upgrade.md) for version-specific steps.
 

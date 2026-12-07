@@ -266,6 +266,13 @@ super::api_tokens::impl_api_token_storage!(SqliteAdapter, |i| format!("?{}", i),
 super::oauth_refresh::impl_oauth_refresh_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
 super::reviews::impl_review_storage!(SqliteAdapter, |i| format!("?{}", i), "SQLite");
 
+impl SqliteAdapter {
+    /// SQLite は 1 台構成なので、ほかのサーバーを待たない
+    async fn lock_schema(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
 crate::published_exec::impl_published_columns!(
     SqliteAdapter,
     SqlDialect::Sqlite,
