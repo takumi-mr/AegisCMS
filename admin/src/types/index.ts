@@ -1167,6 +1167,16 @@ export interface ProductVariant {
   updated_at: string;
 }
 
+/** The name and the attribute labels of a variant in one language (price, stock and SKU are shared) */
+export interface VariantTranslation {
+  variant_id: string;
+  locale: string;
+  title: string;
+  /** Labels by the attribute keys of the source variant (an attribute with no label stays as the source) */
+  attributes: Record<string, string>;
+  updated_at: string;
+}
+
 export interface UpsertVariantPayload {
   id?: string;
   sku?: string | null;
