@@ -71,7 +71,7 @@ enabled = true
 | `[deploy].caddy_image`                                  | Caddy のイメージ（既定 `caddy:2.10-alpine`）                                                                                                      |
 | `name`                                                  | 英小文字で始まり、英小文字・数字・`-`（40 文字以内）。データはボリューム `<project>_<name>-data`                                                  |
 | `domains`                                               | 小文字のホスト名。`https://`・ポート・パス・ワイルドカード・IP アドレスは書けない。同じドメインを複数のサイトに書くことはできない                 |
-| `site_title` / `site_description` / `theme` / `plugins` | そのサイトの `[theme]` と `[plugins].enabled`                                                                                                     |
+| `site_title` / `site_description` / `theme` / `plugins` | そのサイトの `[theme]` と `[plugins].enabled`。`theme` と `plugins` は、Admin Studio で切り替えたあとは保存した値が優先                           |
 | `memory`                                                | コンテナのメモリの上限（`512m`・`1g` など）                                                                                                       |
 | `public_health`                                         | `true` でヘルスチェック（`/health`・`/api/v1/health`）をインターネットに公開する（既定 `false`。[5. 運用](#5-運用)）                              |
 | `[sites.config.*]`                                      | そのサイトの `aegis.toml` に重ねる任意の設定（[設定リファレンス](../docs/configuration.ja.md)）。`[sites.config.xxx]` は直前の `[[sites]]` に付く |

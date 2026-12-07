@@ -64,13 +64,32 @@ pub async fn switch_active_theme(
         ));
     }
 
-    // テーマ切り替えの適用
-    if let Err(e) = state.theme.set_active_theme(new_theme) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            format!("Failed to activate theme: {}", e),
-        ));
+    // テーマ切り替えの適用。保存できなければ元に戻す（再起動やほかのサーバーと食い違わせない）
+    {
+        let _guard = state.theme_switch_lock.lock().await;
+        let previous = state.theme.active_theme();
+        if let Err(e) = state.theme.set_active_theme(new_theme) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("Failed to activate theme: {}", e),
+            ));
+        }
+        if let Err(e) = state
+            .db
+            .set_setting(crate::active_theme::SETTING, new_theme)
+            .await
+        {
+            tracing::error!("Could not save the active theme: {e}");
+            if let Err(e) = state.theme.set_active_theme(&previous) {
+                tracing::error!("Could not restore the theme '{previous}': {e}");
+            }
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Could not save the active theme".to_string(),
+            ));
+        }
     }
+    crate::cluster::announce(&state, crate::cluster::TOPIC_THEME, "").await;
 
     let event = audit_ctx
         .event(AuditAction::ThemeSwitch, AuditOutcome::Success)
@@ -422,5 +441,50 @@ mod tests {
         assert!(err.is_err());
         let (status, _) = err.unwrap_err();
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn test_switched_theme_is_saved_and_applied_by_other_servers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("ink").join("templates")).unwrap();
+        let engine = || Arc::new(aegis_theme::ThemeEngine::new(dir.path(), "default"));
+        let mut state = crate::test_support::test_app_state(
+            Default::default(),
+            PluginSupervisor::new(),
+            Vec::new(),
+        )
+        .await;
+        state.theme = engine();
+        let state = Arc::new(state);
+
+        switch_active_theme(
+            State(state.clone()),
+            admin(),
+            AuditContext::default(),
+            Json(SwitchThemePayload {
+                theme_id: "ink".to_string(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        // After a restart the saved theme wins over [theme].active
+        let resolved = crate::active_theme::resolve(state.db.as_ref(), "default")
+            .await
+            .unwrap();
+        assert_eq!(resolved, "ink");
+
+        // Another server (still on the old theme) catches up from the database
+        let mut other = (*state).clone();
+        other.theme = engine();
+        crate::cluster::handle(
+            &other,
+            aegis_cache::BusMessage::Event {
+                topic: crate::cluster::TOPIC_THEME.to_string(),
+                payload: String::new(),
+            },
+        )
+        .await;
+        assert_eq!(other.theme.active_theme(), "ink");
     }
 }

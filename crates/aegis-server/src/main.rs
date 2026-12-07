@@ -6,6 +6,7 @@ use std::sync::Arc;
 use clap::{Parser, Subcommand};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+mod active_theme;
 mod adjacent;
 #[cfg(feature = "analytics")]
 #[cfg(feature = "embed-admin")]
@@ -1173,11 +1174,13 @@ async fn run_server() -> anyhow::Result<()> {
             )?);
 
             // 5.5 テーマエンジンの初期化 & プラグイン登録テンプレートの同期
+            let active_theme =
+                active_theme::resolve(db_adapter.as_ref(), &config.theme.active).await?;
             let theme_engine = Arc::new(
                 aegis_theme::ThemeEngine::with_dirs(
                     &config.paths.themes_dir,
                     config.paths.bundled_themes_dir.as_deref(),
-                    &config.theme.active,
+                    &active_theme,
                 )
                 .with_queries(query_service.handle())
                 .with_base_path(&base_path)

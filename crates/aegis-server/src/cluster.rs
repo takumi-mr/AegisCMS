@@ -26,6 +26,8 @@ pub const TOPIC_REDIRECTS: &str = "redirects";
 /// お知らせバナーが変わった。受け取ったら DB から読み直す
 pub const TOPIC_NOTICES: &str = "notices";
 pub const TOPIC_SYSTEM_SETTINGS: &str = "system.settings";
+/// 有効なテーマが切り替わった。受け取ったら DB の値に揃える
+pub const TOPIC_THEME: &str = "theme.active";
 
 const SYSTEM_SETTINGS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -81,6 +83,7 @@ pub async fn handle(state: &AppState, message: BusMessage) {
                 }
             }
             TOPIC_NOTICES => reload_notices(state).await,
+            TOPIC_THEME => crate::active_theme::sync_from_db(state).await,
             crate::queries::TOPIC_QUERIES => crate::queries::handle_event(state, &payload).await,
             TOPIC_REDIRECTS => reload_redirects(state).await,
             TOPIC_NOTIFICATION_TEMPLATES => {
@@ -96,6 +99,7 @@ pub async fn handle(state: &AppState, message: BusMessage) {
             reload_redirects(state).await;
             state.queries.refresh(state, None).await;
             sync_plugins(state).await;
+            crate::active_theme::sync_from_db(state).await;
             crate::handlers::notifications::reload_templates(state).await;
             let mut names: Vec<String> = state
                 .plugin_settings

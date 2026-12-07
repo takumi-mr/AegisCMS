@@ -9,7 +9,7 @@ The requirements and procedures for serving one site from several AegisCMS insta
 If you only want to publish several **sites** from one server, you do not need this document. Use the setup in [`deploy/`](../deploy/README.md).
 
 > [!IMPORTANT]
-> Some changes made in Admin Studio do not reach every instance yet. Switching themes and installing themes or plugins are among them. Read [4. How changes propagate](#4-how-changes-propagate) before you decide how to operate the site.
+> Some changes made in Admin Studio do not reach every instance yet. Installing themes or plugins is one of them. Read [4. How changes propagate](#4-how-changes-propagate) before you decide how to operate the site.
 
 ## 1. Required setup
 
@@ -78,6 +78,7 @@ The reliable way to handle themes and plugins is to build them into the containe
 ### Applied to every instance at once
 
 - Creating, updating, and publishing content (including search and declarative query results)
+- Switching themes (**when the theme is installed on every instance**). The choice is saved in the database and takes precedence over `[theme].active`
 - Enabling, disabling, ordering, and configuring plugins (**when they are installed on every instance**)
 - The system operation settings, such as maintenance mode
 - Redirects, notice banners, and notification templates
@@ -97,10 +98,9 @@ These are saved in the database, but instances other than the one that received 
 
 ### Do not do these from Admin Studio
 
-| Action                                   | What happens                                                                                                                                    | Do this instead                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Switching themes                         | Only the instance that received the request switches. The choice is not saved, so a restart returns to `[theme].active`                         | Change `[theme].active` on every instance and restart |
-| Installing or updating a theme or plugin | The files are written only to the disk of that instance. Instances without them cannot enable the plugin, and may fail to start after a restart | Put the same files on every instance and restart      |
+| Action                                   | What happens                                                                                                                                    | Do this instead                                  |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Installing or updating a theme or plugin | The files are written only to the disk of that instance. Instances without them cannot enable the plugin, and may fail to start after a restart | Put the same files on every instance and restart |
 
 Putting `themes_dir` and `plugins_dir` on a shared file system is not enough by itself: loaded templates and plugins stay in the memory of each instance. Restart every instance after an update.
 
