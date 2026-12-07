@@ -363,7 +363,7 @@ The `registration` (`true` / `false`) of `GET /api/v1/auth/providers` decides wh
 - **Limit on the number of applications**: applications from the same client IP are limited to `max_per_ip_per_hour` per hour (default 5). Exceeding it returns `429`. How the client IP is handled follows `[audit].trust_forwarded_for`.
 - **Password**: hashed with Argon2id at the time of application, and plain text is not stored. 8 or more characters are required.
 - **Audit log**: the application (`stage: requested`) and confirmation (`stage: confirmed`) are recorded in `user.register`. Email addresses and tokens are not recorded ([Audit log](audit.md)).
-- **Log channel**: with `channels = ["log"]`, the confirmation email's body (including the confirmation link) goes to the server log. Use email in production. The confirmation email is also passed to plugin notification channels (`plugin:<name>`), so for plugins that send to Slack and the like, configure them not to send `account.verify` (for `official-order-notifier`, `channel_kinds`).
+- **Log channel**: with `channels = ["log"]`, the confirmation email's body (including the confirmation link) goes to the server log. Use email in production. The confirmation email is also passed to plugin notification channels (`plugin:<name>`), so for plugins that send to Slack and the like, configure them not to send `account.verify` (for `official-notifier`, `channel_kinds`).
 
 ---
 

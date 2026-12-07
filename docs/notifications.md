@@ -281,12 +281,12 @@ A plugin that has the `send-notification` hook becomes a notification channel as
 ```toml
 [notifications]
 enabled = true
-channels = ["email", "plugin:official-order-notifier"]
+channels = ["email", "plugin:official-notifier"]
 
 [plugins]
-enabled = ["official-order-notifier"]
+enabled = ["official-notifier"]
 
-[plugins.settings.official-order-notifier]
+[plugins.settings.official-notifier]
 webhook_url = "env:SLACK_WEBHOOK_URL"
 notify_on = "none"                # stop the old order notification (on-order-status-changed) so it does not arrive twice
 channel_recipients = "staff"      # only notifications for operators (all also includes customers)
@@ -336,9 +336,10 @@ To add more sources of notifications (such as member sign-up confirmation), pass
 
 ### Relation to Wasm Plugins
 
-The official plugin [`official-order-notifier`](commerce.md#official-order-notifier-slack--webhook-notification) can be used in 2 ways.
+The official plugin [`official-notifier`](commerce.md#official-notifier-slack--discord--teams--webhook-notification) can be used in 3 ways.
 
-- `on-order-status-changed`: sends order status changes to Slack / webhooks without going through the host's templates (the traditional use)
+- `on-order-status-changed`: sends order status changes to Slack / Discord / Teams / webhooks without going through the host's templates
+- `on-content-published`: sends a notice when content is published (when `notify_published = "true"`)
 - `send-notification`: a notification channel (5.1). Sends all notifications, including audit events, with the host's template subjects and bodies
 
 When using it as a channel, set `notify_on = "none"` so orders do not arrive twice.

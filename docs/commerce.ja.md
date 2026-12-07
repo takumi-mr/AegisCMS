@@ -351,21 +351,26 @@ tax_label = "消費税"
 
 利用回数の上限があるクーポンは、支払い済みになった注文の数を KV ストア（`[cache]`）に数えます。`[cache].backend = "memory"` では再起動でリセットされるため、上限を使う場合は `redis` にしてください。
 
-#### `official-order-notifier`（Slack / Webhook 通知）
+#### `official-notifier`（Slack / Discord / Teams / Webhook 通知）
 
 ```toml
 [plugins]
-enabled = ["official-order-notifier"]
+enabled = ["official-notifier"]
 
-[plugins.settings.official-order-notifier]
-webhook_url = "env:SLACK_WEBHOOK_URL"          # Slack の Incoming Webhook
-notify_on = "pending_payment,paid,cancelled"   # 通知する状態
-format = "slack"                               # "json" なら OrderStatusChange をそのまま POST
+[plugins.settings.official-notifier]
+webhook_url = "env:NOTIFIER_WEBHOOK_URL"       # Slack・Discord・Teams（Workflows）・任意の JSON Webhook
+more_webhook_urls = "https://discord.com/api/webhooks/…"   # 1 行に 1 つ。通知はすべてに送る（合わせて 8 つまで）
+notify_on = "pending_payment,paid,cancelled"   # 通知する注文の状態（none で送らない）
+notify_published = "true"                      # コンテンツの公開も通知する（既定は false）
+format = "auto"                                # アドレスから Slack / Discord / Teams を判定。"slack" "discord" "teams" "json" で固定
 ```
 
-送信先は `[paths].plugins_dir` の `official-order-notifier/plugin.manifest.json`（ストアが入れた場所） の `allowed_domains`（既定は `hooks.slack.com`）に含まれている必要があります。他のサービスに送る場合はそのドメインを追加してください（マニフェストの変更は信頼できる管理者が行うこと）。
+- 形式は送信先ごとに決まります。Slack は `{"text": …}`、Discord は `{"content": …}`（2,000 文字以内に切り、`@everyone` などで誰にも通知しません）、Teams は Adaptive Card、`json` は `OrderStatusChange`・`NotificationMessage`・`PublishedContent` をそのまま POST します。判定できないアドレスは Slack の形です（Mattermost など互換の Webhook でも通じます）。
+- `published_types`（カンマ区切り）で、公開を通知するコンテンツの種類を絞れます。
+- 送信先は `[paths].plugins_dir` の `official-notifier/plugin.manifest.json`（ストアが入れた場所）の `allowed_domains`（Slack・Discord・Teams の既定のドメイン）か、設定 `extra_allowed_domains`（カンマ区切り）に含まれている必要があります。Teams の Workflows のアドレスはドメインが環境ごとに違うので、`extra_allowed_domains` に足してください。
+- 複数の送信先のうち 1 つが失敗しても、残りには送ります。再試行で直る失敗（通信の失敗・429・5xx）があれば再試行されるため、成功した送信先に二重に届くことがあります。
 
-このプラグインは通知のチャネル（`[notifications].channels = ["plugin:official-order-notifier"]`）にもなり、管理者のログイン・ログインのロックなどの監査イベントも含めて、ホストのテンプレートで作った件名・本文を Slack に送れます（`channel_recipients` / `channel_kinds` で絞り込み。[通知 5.1](notifications.ja.md#51-wasm-プラグインで加える)）。チャネルとして使う場合は `notify_on = "none"` にして、注文が二重に届かないようにしてください。
+このプラグインは通知のチャネル（`[notifications].channels = ["plugin:official-notifier"]`）にもなり、管理者のログイン・ログインのロックなどの監査イベントも含めて、ホストのテンプレートで作った件名・本文を送れます（`channel_recipients` / `channel_kinds` で絞り込み。[通知 5.1](notifications.ja.md#51-wasm-プラグインで加える)）。チャネルとして使う場合は `notify_on = "none"` にして、注文が二重に届かないようにしてください。
 
 ---
 

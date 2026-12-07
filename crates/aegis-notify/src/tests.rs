@@ -257,7 +257,7 @@ async fn skipped_messages_are_neither_delivered_nor_audited() {
 #[test]
 fn parses_channel_names() {
     let config: NotificationsConfig = serde_json::from_value(json!({
-        "channels": ["email", "log", "plugin:official-order-notifier"]
+        "channels": ["email", "log", "plugin:official-notifier"]
     }))
     .unwrap();
     assert_eq!(
@@ -265,10 +265,10 @@ fn parses_channel_names() {
         vec![
             ChannelKind::Email,
             ChannelKind::Log,
-            ChannelKind::Plugin("official-order-notifier".to_string()),
+            ChannelKind::Plugin("official-notifier".to_string()),
         ]
     );
-    assert_eq!(config.channels[2].name(), "plugin:official-order-notifier");
+    assert_eq!(config.channels[2].name(), "plugin:official-notifier");
     for bad in ["sms", "plugin:", "plugin:../evil"] {
         let error = serde_json::from_value::<NotificationsConfig>(json!({ "channels": [bad] }))
             .unwrap_err()

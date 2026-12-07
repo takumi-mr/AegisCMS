@@ -352,21 +352,26 @@ tax_label = "Tax"
 
 For coupons with a usage limit, the number of orders that became paid is counted in the KV store (`[cache]`). With `[cache].backend = "memory"` it resets on restart, so use `redis` when using limits.
 
-#### `official-order-notifier` (Slack / Webhook Notification)
+#### `official-notifier` (Slack / Discord / Teams / Webhook Notification)
 
 ```toml
 [plugins]
-enabled = ["official-order-notifier"]
+enabled = ["official-notifier"]
 
-[plugins.settings.official-order-notifier]
-webhook_url = "env:SLACK_WEBHOOK_URL"          # Slack Incoming Webhook
-notify_on = "pending_payment,paid,cancelled"   # statuses to notify
-format = "slack"                               # "json" POSTs OrderStatusChange as is
+[plugins.settings.official-notifier]
+webhook_url = "env:NOTIFIER_WEBHOOK_URL"       # Slack, Discord, Teams (Workflows) or any JSON webhook
+more_webhook_urls = "https://discord.com/api/webhooks/…"   # one per line; every notification goes to all (8 in total)
+notify_on = "pending_payment,paid,cancelled"   # order statuses to notify (none sends nothing)
+notify_published = "true"                      # also notify when content is published (default false)
+format = "auto"                                # detect Slack / Discord / Teams from the address; "slack" "discord" "teams" "json" fix it
 ```
 
-The destination must be included in `allowed_domains` of `official-order-notifier/plugin.manifest.json` in `[paths].plugins_dir` (where the store installed it) (default `hooks.slack.com`). To send to another service, add its domain (manifest changes are to be made by a trusted administrator).
+- The format is chosen per destination. Slack gets `{"text": …}`; Discord gets `{"content": …}` (cut to 2,000 characters, and nobody is pinged by `@everyone` and the like); Teams gets an Adaptive Card; `json` POSTs `OrderStatusChange`, `NotificationMessage` or `PublishedContent` as is. An address that cannot be recognised gets the Slack shape (compatible webhooks such as Mattermost accept it).
+- `published_types` (comma-separated) narrows the content types announced when published.
+- A destination must be included in `allowed_domains` of `official-notifier/plugin.manifest.json` in `[paths].plugins_dir` (where the store installed it; the default domains of Slack, Discord and Teams) or in the setting `extra_allowed_domains` (comma-separated). The domain of a Teams Workflows address differs by environment, so add it to `extra_allowed_domains`.
+- If one of several destinations fails, the others still receive the message. A failure that a retry can fix (a network failure, 429, 5xx) is retried, so a destination that succeeded can receive it twice.
 
-This plugin also serves as a notification channel (`[notifications].channels = ["plugin:official-order-notifier"]`), and can send subjects and bodies built from the host's templates, including audit events such as administrator logins and login lockouts, to Slack (narrowed with `channel_recipients` / `channel_kinds`; [Notifications 5.1](notifications.md#51-adding-with-a-wasm-plugin)). When using it as a channel, set `notify_on = "none"` so orders do not arrive twice.
+This plugin also serves as a notification channel (`[notifications].channels = ["plugin:official-notifier"]`), and can send subjects and bodies built from the host's templates, including audit events such as administrator logins and login lockouts (narrowed with `channel_recipients` / `channel_kinds`; [Notifications 5.1](notifications.md#51-adding-with-a-wasm-plugin)). When using it as a channel, set `notify_on = "none"` so orders do not arrive twice.
 
 ---
 
