@@ -181,6 +181,7 @@ impl Site {
         let member = service
             .register(
                 aegis_members::MemberRegisterRequest {
+                    locale: String::new(),
                     email: email.to_string(),
                     password: "password123".to_string(),
                     name: "Member".to_string(),

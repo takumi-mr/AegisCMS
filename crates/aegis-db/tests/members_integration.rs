@@ -10,6 +10,7 @@ use aegis_db::{
 
 fn member(id: &str, email: &str) -> MemberRecord {
     MemberRecord {
+        locale: String::new(),
         id: id.to_string(),
         email: email.to_string(),
         password_hash: "hash-1".to_string(),

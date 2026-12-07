@@ -31,6 +31,7 @@ mod tests {
         let member = service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: "lv@example.com".to_string(),
                     password: "password123".to_string(),
                     name: "Member".to_string(),
@@ -66,6 +67,7 @@ mod tests {
             let member = service
                 .register(
                     MemberRegisterRequest {
+                        locale: String::new(),
                         email: email.to_string(),
                         password: "password123".to_string(),
                         name: "Member".to_string(),
@@ -110,6 +112,7 @@ mod tests {
         let member = service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: "nick@example.com".to_string(),
                     password: "password123".to_string(),
                     name: "Hanako Yamada".to_string(),
@@ -189,6 +192,7 @@ break")
         let (service, _db) = setup_service().await;
 
         let reg_req = MemberRegisterRequest {
+            locale: String::new(),
             email: "alice@example.com".to_string(),
             password: "password123".to_string(),
             name: "Alice Wonderland".to_string(),
@@ -219,6 +223,7 @@ break")
         let duplicate_res = service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: "ALICE@example.com".to_string(), // 大文字小文字同一視
                     password: "anotherpassword".to_string(),
                     name: "Alice Twin".to_string(),
@@ -284,6 +289,7 @@ break")
         let member = service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: "bob@example.com".to_string(),
                     password: "oldpassword".to_string(),
                     name: "Bob".to_string(),
@@ -347,6 +353,7 @@ break")
         let member = service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: "charlie@example.com".to_string(),
                     password: "password".to_string(),
                     name: "Charlie".to_string(),
@@ -389,6 +396,7 @@ break")
 
     fn register_request(email: &str) -> MemberRegisterRequest {
         MemberRegisterRequest {
+            locale: String::new(),
             email: email.to_string(),
             password: "password123".to_string(),
             name: "Bob".to_string(),
@@ -482,6 +490,7 @@ break")
         service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: email.to_string(),
                     password: "password123".to_string(),
                     name: "Member".to_string(),

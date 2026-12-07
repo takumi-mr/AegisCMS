@@ -55,6 +55,9 @@ pub struct MemberRegisterRequest {
     pub phone: Option<String>,
     #[serde(default)]
     pub shipping_address: Option<ShippingAddress>,
+    /// 会員の言語（登録した URL の言語。サーバーが決める。原文の言語なら空文字）。メールの言語になる
+    #[serde(default, skip_deserializing)]
+    pub locale: String,
 }
 
 /// ログインリクエスト
@@ -85,6 +88,8 @@ pub struct MemberReset {
     pub token: String,
     pub email: String,
     pub name: String,
+    /// 会員の言語（メールの言語。空なら原文の言語）
+    pub locale: String,
 }
 
 /// 確認メールに載せる情報
@@ -93,6 +98,8 @@ pub struct MemberVerification {
     pub token: String,
     pub email: String,
     pub name: String,
+    /// 会員の言語（メールの言語。空なら原文の言語）
+    pub locale: String,
 }
 
 /// キャッシュに置くトークンのデータ（再設定・メールの確認）
@@ -423,6 +430,7 @@ impl MemberService {
             created_at: timestamp.clone(),
             updated_at: timestamp,
             last_login_at: None,
+            locale: req.locale.clone(),
         };
 
         self.db.insert_member(&record).await?;
@@ -467,7 +475,11 @@ impl MemberService {
                 };
                 (member, registration)
             }
-            Some(existing) if existing.status == "unverified" => {
+            Some(mut existing) if existing.status == "unverified" => {
+                // 登録し直した URL の言語でメールを送る（会員の行は書き換えない）
+                if !req.locale.is_empty() {
+                    existing.locale = req.locale.clone();
+                }
                 let registration = PendingRegistration {
                     password_hash: hash_password_blocking(&req.password).await?,
                     name: req.name.trim().to_string(),
@@ -523,6 +535,7 @@ impl MemberService {
             token,
             email: member.email,
             name,
+            locale: member.locale,
         }))
     }
 
@@ -1174,6 +1187,7 @@ impl MemberService {
             token,
             email: member.email,
             name: member.name,
+            locale: member.locale,
         }))
     }
 

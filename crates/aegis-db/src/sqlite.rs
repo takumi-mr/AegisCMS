@@ -1535,7 +1535,8 @@ fields:
                 (9, true),
                 (10, true),
                 (11, true),
-                (12, true)
+                (12, true),
+                (13, true)
             ]
         );
         adapter.set_setting("site.title", "kept").await.unwrap();
@@ -1555,7 +1556,8 @@ fields:
                 (9, true),
                 (10, true),
                 (11, true),
-                (12, true)
+                (12, true),
+                (13, true)
             ]
         );
         assert_eq!(
@@ -1580,6 +1582,10 @@ fields:
             .execute(&adapter.pool)
             .await
             .unwrap();
+        sqlx::query("ALTER TABLE _aegis_members DROP COLUMN i18n_locale;")
+            .execute(&adapter.pool)
+            .await
+            .unwrap();
         sqlx::query("ALTER TABLE _aegis_orders DROP COLUMN i18n_locale;")
             .execute(&adapter.pool)
             .await
@@ -1601,7 +1607,8 @@ fields:
                 (9, true),
                 (10, true),
                 (11, true),
-                (12, true)
+                (12, true),
+                (13, true)
             ]
         );
         assert_eq!(
