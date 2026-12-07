@@ -226,6 +226,9 @@ export const App: React.FC = () => {
   const [listPage, setListPage] = useState(1);
   const listRequest = useRef(0);
   const selectRequest = useRef(0);
+  // What the editor held when the item was last loaded or saved (to tell unsaved changes)
+  const editorBaseline = useRef<string | null>(null);
+  const [editorLoads, setEditorLoads] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // What the server has for the opened item (null for a new one)
   const [storedItem, setStoredItem] = useState<StoredContent | null>(null);
@@ -795,6 +798,7 @@ export const App: React.FC = () => {
 
   const handleCreateTranslation = async (locale: string) => {
     if (!selectedId || isTranslation) return;
+    if (!confirmDiscardChanges()) return;
     setCreatingLocale(locale);
     try {
       const created = await aegisApi.createTranslation(contentType, selectedId, locale);
@@ -810,7 +814,46 @@ export const App: React.FC = () => {
     }
   };
 
+  const editorSnapshot = () =>
+    JSON.stringify([
+      title,
+      slug,
+      status,
+      publishAt,
+      unpublishAt,
+      blocks,
+      categoryId,
+      layout,
+      access,
+      accessPassword,
+      purchasePrice,
+      extraValues,
+    ]);
+
+  // Taken after the state of a loaded (or new) item has settled
+  useEffect(() => {
+    editorBaseline.current = editorSnapshot();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorLoads]);
+
+  /** True when the editor has changes that leaving would lose (asks the user) */
+  const confirmDiscardChanges = () =>
+    editorBaseline.current === null ||
+    editorSnapshot() === editorBaseline.current ||
+    window.confirm(t('editor.discardChangesConfirm'));
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (editorBaseline.current !== null && editorSnapshot() !== editorBaseline.current) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  });
+
   const handleSelectContent = (item: ContentItem) => {
+    setEditorLoads((n) => n + 1);
     setSelectedId(item.id);
     setStoredItem({
       author_id: item.author_id,
@@ -875,6 +918,7 @@ export const App: React.FC = () => {
 
   /** Opens an item of the list: the list has summaries only, so the whole item is fetched */
   const handleSelectSummary = async (summary: ContentSummary) => {
+    if (!confirmDiscardChanges()) return;
     const requestId = ++selectRequest.current;
     try {
       const item = await aegisApi.getContent(summary.content_type, summary.id);
@@ -890,6 +934,8 @@ export const App: React.FC = () => {
   };
 
   const handleNew = () => {
+    if (!confirmDiscardChanges()) return;
+    setEditorLoads((n) => n + 1);
     tagsRequest.current += 1;
     setContentTags([]);
     selectRequest.current += 1;
@@ -925,6 +971,8 @@ export const App: React.FC = () => {
 
   const handleContentTypeChange = async (type: 'article' | 'page') => {
     if (type === contentType) return;
+    if (!confirmDiscardChanges()) return;
+    setEditorLoads((n) => n + 1);
     tagsRequest.current += 1;
     setContentTags([]);
     setContentType(type);

@@ -410,7 +410,7 @@ impl CommentService {
             .db
             .list_settings()
             .await?
-            .contains_key(&closed_key(&record.content_type, &record.id));
+            .contains_key(&closed_key(&record.content_type, source_id(&record)));
         Ok(CommentTarget {
             content_type: record.content_type,
             id: record.id,
@@ -1081,7 +1081,7 @@ impl CommentService {
             .db
             .list_settings()
             .await?
-            .contains_key(&closed_key(content_type, &record.id));
+            .contains_key(&closed_key(content_type, source_id(&record)));
         Ok((record.id, !closed))
     }
 
@@ -1115,7 +1115,7 @@ impl CommentService {
             .get_content(&schema, slug_or_id)
             .await?
             .ok_or_else(not_found)?;
-        let key = closed_key(content_type, &record.id);
+        let key = closed_key(content_type, source_id(&record));
         let saved = if open {
             self.deps.db.delete_setting(&key).await
         } else {
@@ -1593,6 +1593,11 @@ impl CommentService {
             }
         }
     }
+}
+
+/// 新しいコメントの受付は言語ごとではなく、原文に従う（翻訳版は原文の `id` の設定を見る）
+fn source_id(record: &aegis_db::ContentRecord) -> &str {
+    record.source_id.as_deref().unwrap_or(&record.id)
 }
 
 /// コンテンツごとの受付の切り替えを保存する `_aegis_settings` の名前

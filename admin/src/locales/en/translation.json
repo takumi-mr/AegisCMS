@@ -454,6 +454,7 @@
     "restoreVersion": "Restore",
     "restoreVersionAria": "Restore version {{revision}}",
     "restoreVersionConfirm": "Restore the content from version {{revision}}?",
+    "discardChangesConfirm": "You have unsaved changes. Discard them and continue?",
     "versionRestored": "Version restored",
     "versionRestoreFailed": "Failed to restore the version",
     "loadingVersions": "Loading version history…",
