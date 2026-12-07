@@ -405,8 +405,10 @@ impl DatabaseAdapter for MySqlAdapter {
         query: &aegis_schema::QueryDefinition,
         schema: &SchemaDefinition,
         max_limit: usize,
+        translated_in: &str,
     ) -> Result<crate::published_exec::QueryRows> {
-        self.run_published_query(query, schema, max_limit).await
+        self.run_published_query(query, schema, max_limit, translated_in)
+            .await
     }
 
     async fn insert_content(

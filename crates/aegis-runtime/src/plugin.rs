@@ -159,6 +159,8 @@ pub struct PluginSupervisor {
     plugins: Vec<Arc<dyn AegisPlugin>>,
     /// 宣言的クエリの結果。`on-render-page` のプラグインに、宣言した名前の分だけ渡す
     queries: Option<aegis_core::QueriesSnapshot>,
+    /// 今のページの言語（空は原文の言語）。`queries` はその言語の結果を渡す
+    queries_locale: Option<Arc<dyn Fn() -> String + Send + Sync>>,
 }
 
 impl Default for PluginSupervisor {
@@ -172,12 +174,18 @@ impl PluginSupervisor {
         Self {
             plugins: Vec::new(),
             queries: None,
+            queries_locale: None,
         }
     }
 
     /// 宣言的クエリの結果の入れ物を渡す（`apply_render_page` が、プラグインごとに宣言した名前の分だけ渡す）
     pub fn set_queries(&mut self, queries: aegis_core::QueriesSnapshot) {
         self.queries = Some(queries);
+    }
+
+    /// 今のページの言語を返す関数を渡す（`queries` に、その言語の結果を渡すため。渡さなければ原文の言語）
+    pub fn set_queries_locale(&mut self, locale: Arc<dyn Fn() -> String + Send + Sync>) {
+        self.queries_locale = Some(locale);
     }
 
     pub fn register(&mut self, plugin: Arc<dyn AegisPlugin>) {
@@ -323,9 +331,17 @@ impl PluginSupervisor {
             .read()
             .map(|g| g.clone())
             .unwrap_or_else(|e| e.into_inner().clone());
+        let locale = self
+            .queries_locale
+            .as_ref()
+            .map(|f| f())
+            .unwrap_or_default();
         wanted
             .iter()
-            .filter_map(|name| snapshot.get(name).map(|v| (name.clone(), v.clone())))
+            .filter_map(|name| {
+                aegis_core::query_result(&snapshot, name, &locale)
+                    .map(|v| (name.clone(), v.clone()))
+            })
             .collect()
     }
 

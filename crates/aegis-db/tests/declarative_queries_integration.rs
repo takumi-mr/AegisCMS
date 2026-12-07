@@ -90,14 +90,14 @@ async fn publish_new(adapter: &impl DatabaseAdapter, record: &ContentRecord) -> 
 }
 
 async fn rows(adapter: &impl DatabaseAdapter, q: &QueryDefinition) -> Result<Value> {
-    match adapter.run_query(q, &product_schema(), 100).await? {
+    match adapter.run_query(q, &product_schema(), 100, "").await? {
         QueryRows::Rows(rows) => Ok(Value::Array(rows.into_iter().map(Value::Object).collect())),
         QueryRows::Records(_) => panic!("expected aggregate rows"),
     }
 }
 
 async fn list_ids(adapter: &impl DatabaseAdapter, q: &QueryDefinition) -> Result<Vec<String>> {
-    match adapter.run_query(q, &product_schema(), 100).await? {
+    match adapter.run_query(q, &product_schema(), 100, "").await? {
         QueryRows::Records(records) => Ok(records.into_iter().map(|r| r.id).collect()),
         QueryRows::Rows(_) => panic!("expected records"),
     }
@@ -329,6 +329,42 @@ select: [{ fn: count, as: n }]
     // 強制の作り直し（`task restore`）でも同じ内容になる
     adapter.rebuild_published_columns(final_plan).await?;
     assert_eq!(rows(adapter, &by_month).await?, restored);
+
+    // 言語を指すと、その言語の公開中の翻訳版がある原文だけを数える（値は原文のもの）
+    let rows_in = |locale: &'static str| {
+        let by_month = by_month.clone();
+        async move {
+            match adapter
+                .run_query(&by_month, &product_schema(), 100, locale)
+                .await?
+            {
+                QueryRows::Rows(rows) => Ok::<Value, aegis_core::AegisError>(Value::Array(
+                    rows.into_iter().map(Value::Object).collect(),
+                )),
+                QueryRows::Records(_) => panic!("expected aggregate rows"),
+            }
+        }
+    };
+    assert_eq!(rows_in("en").await?, json!([]));
+    let mut a1_en = product("a1-en", "A", 1000, true, "2026-01-10T10:00:00Z", &[]);
+    a1_en.slug = "p-a1-en".to_string();
+    a1_en.locale = "en".to_string();
+    a1_en.source_id = Some("a1".to_string());
+    publish_new(adapter, &a1_en).await?;
+    // 翻訳版そのものは副表に入らない。原文（a1）が 1 月に 1 件
+    assert_eq!(rows_in("en").await?, json!([{"month": "2026-01", "n": 1}]));
+    assert_eq!(rows_in("fr").await?, json!([]));
+    assert_eq!(rows(adapter, &by_month).await?, restored);
+    // 翻訳版を取り下げると外れる
+    adapter
+        .update_content_with_versions(
+            &schema,
+            &a1_en,
+            &[version_of(&a1_en)],
+            ContentPublicationChange::Unpublish,
+        )
+        .await?;
+    assert_eq!(rows_in("en").await?, json!([]));
     Ok(())
 }
 

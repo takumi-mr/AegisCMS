@@ -209,6 +209,7 @@ macro_rules! impl_published_columns {
                 def: &aegis_schema::QueryDefinition,
                 schema: &aegis_schema::SchemaDefinition,
                 max_limit: usize,
+                translated_in: &str,
             ) -> aegis_core::Result<$crate::published_exec::QueryRows> {
                 use $crate::published_columns::{NullKind, PubValue};
                 use $crate::published_exec::QueryRows;
@@ -221,7 +222,7 @@ macro_rules! impl_published_columns {
                     ))
                 })?;
                 let built = $crate::published_columns::build_query(
-                    def, schema, table, $dialect, max_limit,
+                    def, schema, table, $dialect, max_limit, translated_in,
                 )?;
                 let mut q = $crate::sqlx_compat::query(&built.sql);
                 for v in built.binds.iter().cloned() {
