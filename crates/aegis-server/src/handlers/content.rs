@@ -771,8 +771,12 @@ async fn content_response(
         let schemas = state.schemas.read().await;
         resolve_relations_for_item(&*state.db, &schemas, schema, &record.custom_fields).await
     };
-    let comments_open =
-        resolve_comments_open_for_item(state, &record.content_type, &record.id).await;
+    let comments_open = resolve_comments_open_for_item(
+        state,
+        &record.content_type,
+        record.source_id.as_deref().unwrap_or(&record.id),
+    )
+    .await;
     let outdated = translations::is_outdated(state, &record).await;
     let locale = translations::locale_field(&state.config.i18n, &record.locale);
     ContentResponse {
@@ -1674,7 +1678,11 @@ pub async fn list_content(
                 state
                     .comments
                     .as_ref()?
-                    .is_content_closed_in_settings(settings, &r.content_type, &r.id)
+                    .is_content_closed_in_settings(
+                        settings,
+                        &r.content_type,
+                        r.source_id.as_deref().unwrap_or(&r.id),
+                    )
                     .map(|closed| !closed)
             });
             ContentResponse {

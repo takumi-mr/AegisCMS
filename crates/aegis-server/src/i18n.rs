@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::state::AppState;
 use aegis_db::{ContentListQuery, ContentPage, ContentRecord, LocaleFilter};
 use axum::extract::Request;
-use axum::http::{header, uri::PathAndQuery, Method, StatusCode, Uri};
+use axum::http::{header, uri::PathAndQuery, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Router;
@@ -391,8 +391,60 @@ async fn handle_prefix(
             *req.uri_mut() = uri;
         }
     }
-    scope(code, next.run(req)).await
+    let prefix = (!code.is_empty()).then(|| format!("/{code}"));
+    let mut response = scope(code, next.run(req)).await;
+    if let Some(prefix) = prefix {
+        keep_language_in_redirect(config, base_path, &prefix, &mut response);
+    }
+    response
 }
+
+/// 公開サイトの内側への 303（フォームを受けたあとの戻り先）に、今の言語の接頭辞を付ける。
+/// 外部の URL・管理画面や API・すでに言語の接頭辞がある URL は、そのままにする
+fn keep_language_in_redirect(
+    config: &I18nConfig,
+    base_path: &str,
+    prefix: &str,
+    response: &mut Response,
+) {
+    if response.status() != StatusCode::SEE_OTHER {
+        return;
+    }
+    let Some(location) = response
+        .headers()
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return;
+    };
+    let Some(inner) = location.strip_prefix(base_path) else {
+        return;
+    };
+    if !inner.starts_with('/') || inner.starts_with("//") {
+        return;
+    }
+    let first = inner[1..].split(['/', '?', '#']).next().unwrap_or_default();
+    if config.uses_path(first) || NOT_LOCALIZED.contains(&first) {
+        return;
+    }
+    if let Ok(value) = HeaderValue::from_str(&format!("{base_path}{prefix}{inner}")) {
+        response.headers_mut().insert(header::LOCATION, value);
+    }
+}
+
+/// 言語の接頭辞を付けない、公開の内容ではない URL の先頭
+const NOT_LOCALIZED: &[&str] = &[
+    "api",
+    "admin",
+    "oauth",
+    "uploads",
+    "static",
+    "assets",
+    ".well-known",
+    "sso",
+    "saml",
+    "oidc",
+];
 
 // ---- 公開の読み取り（今の言語で。docs/i18n.md 3.3 と 4.2） ----
 
@@ -788,6 +840,36 @@ mod tests {
             fallback: Fallback::Hide,
             translation: TranslationConfig::default(),
         }
+    }
+
+    fn redirected(status: StatusCode, location: &str, base_path: &str) -> String {
+        let mut response = (status, [(header::LOCATION, location.to_string())]).into_response();
+        let config = config("ja", &["ja", "en"]);
+        keep_language_in_redirect(&config, base_path, "/en", &mut response);
+        response.headers()[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn a_303_inside_the_site_keeps_the_language() {
+        let see = StatusCode::SEE_OTHER;
+        assert_eq!(redirected(see, "/forum/a/1", ""), "/en/forum/a/1");
+        assert_eq!(redirected(see, "/contact?sent=1", ""), "/en/contact?sent=1");
+        assert_eq!(redirected(see, "/cms/forum/a", "/cms"), "/cms/en/forum/a");
+        assert_eq!(redirected(see, "/", ""), "/en/");
+        // すでに接頭辞がある・公開の内容でない・外部・303 以外は、そのまま
+        assert_eq!(redirected(see, "/en/forum", ""), "/en/forum");
+        assert_eq!(redirected(see, "/ja/forum", ""), "/ja/forum");
+        assert_eq!(redirected(see, "/admin/x", ""), "/admin/x");
+        assert_eq!(redirected(see, "/api/v1/x", ""), "/api/v1/x");
+        assert_eq!(
+            redirected(see, "https://pay.example/x", ""),
+            "https://pay.example/x"
+        );
+        assert_eq!(redirected(see, "//evil.example/", ""), "//evil.example/");
+        assert_eq!(redirected(StatusCode::MOVED_PERMANENTLY, "/x", ""), "/x");
     }
 
     #[test]

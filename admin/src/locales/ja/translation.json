@@ -453,6 +453,7 @@
     "restoreVersion": "復元",
     "restoreVersionAria": "版 {{revision}} を復元",
     "restoreVersionConfirm": "版 {{revision}} の内容を復元しますか？",
+    "discardChangesConfirm": "保存していない変更があります。破棄して続けますか？",
     "versionRestored": "版を復元しました",
     "versionRestoreFailed": "版を復元できませんでした",
     "loadingVersions": "版履歴を読み込んでいます…",

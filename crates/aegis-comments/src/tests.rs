@@ -835,6 +835,47 @@ async fn test_targets_and_closing() {
 }
 
 #[tokio::test]
+async fn test_a_translation_follows_the_source_on_whether_comments_are_open() {
+    let mut config = enabled();
+    config.moderation.require_approval = false;
+    let f = fixture(config).await;
+    let schema = f.service.deps.schemas.read().await["article"].clone();
+    let mut translation = f.db.get_content(&schema, "hello").await.unwrap().unwrap();
+    translation.id = "a1-en".to_string();
+    translation.locale = "en".to_string();
+    translation.source_id = Some("a1".to_string());
+    f.db.insert_content(&schema, &translation).await.unwrap();
+
+    // Closing the source closes its translation, and the other way round
+    f.service
+        .set_content_open(&admin(), "article", "a1", false)
+        .await
+        .unwrap();
+    let target = f.service.target("article", "a1-en").await.unwrap();
+    assert!(target.comments_closed);
+    assert!(
+        !f.service
+            .get_content_open("article", "a1-en")
+            .await
+            .unwrap()
+            .1
+    );
+
+    f.service
+        .set_content_open(&admin(), "article", "a1-en", true)
+        .await
+        .unwrap();
+    assert!(f.service.get_content_open("article", "a1").await.unwrap().1);
+    assert!(
+        !f.service
+            .target("article", "a1-en")
+            .await
+            .unwrap()
+            .comments_closed
+    );
+}
+
+#[tokio::test]
 async fn test_comments_can_be_closed_per_content() {
     let mut config = enabled();
     config.moderation.require_approval = false;
