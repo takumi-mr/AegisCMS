@@ -1762,11 +1762,12 @@ pub fn build_relation_lookup(
 ) -> String {
     let placeholders: Vec<String> = (1..=count).map(placeholder).collect();
     format!(
-        "SELECT id, content_type, title, slug, {} AS ref_key FROM {} WHERE {} IN ({});",
+        "SELECT id, content_type, title, slug, {} AS ref_key FROM {} WHERE {} IN ({}) AND {} = '';",
         target_field,
         table,
         target_field,
-        placeholders.join(", ")
+        placeholders.join(", "),
+        aegis_schema::LOCALE_COLUMN
     )
 }
 
@@ -2115,7 +2116,7 @@ mod tests {
 
         assert_eq!(
             build_relation_lookup("content_category", "id", 3, |_| "?".into()),
-            "SELECT id, content_type, title, slug, id AS ref_key FROM content_category WHERE id IN (?, ?, ?);"
+            "SELECT id, content_type, title, slug, id AS ref_key FROM content_category WHERE id IN (?, ?, ?) AND i18n_locale = '';"
         );
         assert_eq!(
             build_published_relation_lookup("slug", 2, |i| format!("${}", i)).unwrap(),
