@@ -74,6 +74,14 @@ pub fn router(config: &AegisConfig, state: Arc<AppState>) -> Router {
             "/api/v1/contents/{content_type}/{id}/variants/{variant_id}",
             delete(handlers::delete_variant),
         )
+        .route(
+            "/api/v1/contents/{content_type}/{id}/variants/translations",
+            get(handlers::list_variant_translations),
+        )
+        .route(
+            "/api/v1/contents/{content_type}/{id}/variants/{variant_id}/translations/{locale}",
+            put(handlers::put_variant_translation).delete(handlers::delete_variant_translation),
+        )
         // --- タグ（[tags]） ---
         .route(
             "/api/v1/tags",

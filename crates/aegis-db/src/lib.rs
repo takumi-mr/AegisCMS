@@ -84,7 +84,10 @@ pub use translation_jobs::{
     TranslationJob, TranslationJobRelease, TranslationJobStorage, JOB_FAILED, JOB_PENDING,
     TRANSLATION_JOB_TABLE, TRANSLATION_STATE_TABLE,
 };
-pub use variants::{ProductVariantRecord, ProductVariantStorage, PRODUCT_VARIANT_TABLE};
+pub use variants::{
+    ProductVariantRecord, ProductVariantStorage, VariantTranslation, PRODUCT_VARIANT_TABLE,
+    PRODUCT_VARIANT_TRANSLATION_TABLE,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedRelation {

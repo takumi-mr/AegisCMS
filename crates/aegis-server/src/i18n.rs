@@ -614,6 +614,33 @@ pub async fn published_translations(
     found
 }
 
+/// 商品のバリエーションを、今の言語の名前・属性の表示名にする（翻訳が無いものは原文のまま。価格・在庫・SKU は共通）
+pub async fn localize_variants(
+    state: &AppState,
+    mut variants: Vec<aegis_db::ProductVariantRecord>,
+) -> Vec<aegis_db::ProductVariantRecord> {
+    let locale = current();
+    if locale.is_empty() || variants.is_empty() {
+        return variants;
+    }
+    let ids: Vec<String> = variants.iter().map(|v| v.id.clone()).collect();
+    match state
+        .db
+        .list_variant_translations(Some(&ids), Some(&locale))
+        .await
+    {
+        Ok(found) => {
+            for variant in &mut variants {
+                if let Some(translation) = found.iter().find(|t| t.variant_id == variant.id) {
+                    variant.localize(translation);
+                }
+            }
+        }
+        Err(e) => tracing::warn!("Could not read the variant translations: {}", e),
+    }
+    variants
+}
+
 /// 原文の、この言語の公開中の翻訳版。無ければ `None`
 pub async fn translation_of(
     state: &AppState,

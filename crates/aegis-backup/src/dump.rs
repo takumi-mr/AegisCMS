@@ -326,6 +326,16 @@ async fn dump_database_section<W: Write + Seek>(
         )?;
     }
 
+    // 6a. The translations of the variants
+    let variant_translations = db.list_variant_translations(None, None).await?;
+    write_table_json(
+        zip,
+        tables,
+        aegis_db::PRODUCT_VARIANT_TRANSLATION_TABLE,
+        "database/variant_translations.json",
+        variant_translations.len() as u64,
+        &variant_translations,
+    )?;
     // 6. Product variants (_aegis_product_variants)
     let variants = db.list_all_product_variants().await?;
     write_table_json(

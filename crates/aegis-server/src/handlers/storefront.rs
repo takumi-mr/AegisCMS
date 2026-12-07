@@ -340,6 +340,7 @@ pub async fn render_product(
         .list_product_variants(&product_id)
         .await
         .unwrap_or_default();
+    let variants = crate::i18n::localize_variants(&state, variants).await;
     let variants_json = serde_json::to_string(&variants).unwrap_or_else(|_| "[]".to_string());
     let mut theme_vars = HashMap::new();
     theme_vars.insert("variants_json".to_string(), variants_json);

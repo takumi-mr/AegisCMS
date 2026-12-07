@@ -1179,6 +1179,92 @@ async fn product_translations_share_the_source_product_stock_and_orders() {
         .send("GET", &format!("/api/v1/orders/{first_id}"), None)
         .await;
     assert_eq!(ja_order["locale"], "", "{ja_order}");
+
+    // バリエーションの名前と属性は言語ごとに訳せる。価格・在庫・SKU は共通
+    let (status, variant) = site
+        .send(
+            "POST",
+            "/api/v1/contents/product/mug/variants",
+            Some(json!({ "title": "赤", "stock": 5, "attributes": { "color": "赤" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{variant}");
+    let variant_id = variant["id"].as_str().unwrap().to_string();
+    let put =
+        format!("/api/v1/contents/product/{translation_id}/variants/{variant_id}/translations");
+    let (status, body) = site
+        .send("PUT", &format!("{put}/ja"), Some(json!({ "title": "Red" })))
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "the default language: {body}"
+    );
+    let (status, body) = site
+        .send(
+            "PUT",
+            &format!("{put}/en"),
+            Some(json!({ "title": "Red", "attributes": { "size": "L" } })),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an unknown attribute: {body}"
+    );
+    let (status, body) = site
+        .send(
+            "PUT",
+            &format!("{put}/en"),
+            Some(json!({ "title": "Red", "attributes": { "color": "Red" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, listed) = site
+        .send(
+            "GET",
+            "/api/v1/contents/product/mug/variants/translations",
+            None,
+        )
+        .await;
+    assert_eq!(listed[0]["locale"], "en", "{listed}");
+    let (_, en) = site
+        .send("GET", "/en/api/v1/shop/products/mug/variants", None)
+        .await;
+    assert_eq!(
+        (en[0]["title"].clone(), en[0]["attributes"]["color"].clone()),
+        (json!("Red"), json!("Red")),
+        "{en}"
+    );
+    assert_eq!(en[0]["stock"], 5);
+    let (_, ja) = site
+        .send("GET", "/api/v1/shop/products/mug/variants", None)
+        .await;
+    assert_eq!(ja[0]["title"], "赤", "{ja}");
+    let (status, order) = site
+        .send(
+            "POST",
+            "/en/api/v1/shop/checkout",
+            Some(json!({
+                "items": [{ "product": "mug", "variant": variant_id, "quantity": 1 }],
+                "email": "buyer@example.com",
+                "name": "Buyer",
+                "shipping_address": { "postal_code": "100-0001", "region": "Tokyo", "city": "Chiyoda", "line1": "1-1" }
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    assert_eq!(order["order"]["lines"][0]["title"], "Mug - Red", "{order}");
+    assert_eq!(
+        order["order"]["lines"][0]["variant_title"], "Red",
+        "{order}"
+    );
+    let (status, _) = site.send("DELETE", &format!("{put}/en"), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, en) = site
+        .send("GET", "/en/api/v1/shop/products/mug/variants", None)
+        .await;
+    assert_eq!(en[0]["title"], "赤", "{en}");
 }
 
 // ---- 自動翻訳（docs/i18n.md の 6） ----

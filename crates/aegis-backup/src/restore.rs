@@ -494,6 +494,15 @@ async fn restore_database_section<R: Read + Seek>(
         }
         summary.tables_restored += 1;
     }
+    if has_path("database/variant_translations.json") {
+        let translations: Vec<aegis_db::VariantTranslation> =
+            read_json_entry(archive, "database/variant_translations.json")?;
+        for translation in &translations {
+            db.upsert_variant_translation(translation).await?;
+            summary.records_restored += 1;
+        }
+        summary.tables_restored += 1;
+    }
 
     *current = "orders".to_string();
     // 7. Orders (_aegis_orders)
