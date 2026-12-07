@@ -1304,13 +1304,22 @@ pub async fn restore_content_version(
     restored.content_type = current.content_type.clone();
     restored.locale = current.locale.clone();
     restored.source_id = current.source_id.clone();
-    restored.source_revision = current.source_revision;
+    // 翻訳版: 共通の値は原文のものにそろえる。戻した版の文章が確認済みだった原文の版
+    // （スナップショットの `source_revision`）を引き継ぐので、原文がその後に変わっていれば「訳が古い」と出る。
+    // 記録の無い古い版は、今の記録のまま
+    let snapshot_revision = restored.source_revision;
     restored.status = current.status.clone();
     restored.author_id = current.author_id.clone();
     restored.published_at = current.published_at.clone();
     restored.unpublish_at = current.unpublish_at.clone();
     restored.created_at = current.created_at.clone();
     restored.updated_at = jiff::Timestamp::now().to_rfc3339_auto();
+    restored.source_revision = current.source_revision;
+    let mut restored =
+        translations::sync_translation_with_source(&state, &schema, restored).await?;
+    if restored.is_translation() {
+        restored.source_revision = snapshot_revision.or(current.source_revision);
+    }
     let restored_version = content_version_snapshot(
         &restored,
         Some(&session.user_id),
