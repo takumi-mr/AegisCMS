@@ -25,6 +25,39 @@ jobs:
   rust-ci:
     name: Rust Tests & Lints
     runs-on: ubuntu-latest
+    # 実機の DB / Redis を使うテストの接続先（docker-compose.test-dbs.yml と同じ版・同じ認証情報）
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: aegis_test
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: aegis_test
+          MYSQL_USER: aegis
+          MYSQL_PASSWORD: password
+          MYSQL_ROOT_PASSWORD: rootpassword
+        ports:
+          - 3306:3306
+        # 127.0.0.1 を指定する（初期化中の一時サーバーは TCP で待ち受けないので、準備ができる前に通らない）
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u aegis -ppassword"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,6 +66,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -59,8 +93,46 @@ jobs:
       - name: Static code analysis (cargo clippy)
         run: cargo clippy --workspace --all-features -- -D warnings
 
+      # テストはビルド済みの plugin.wasm を読み込む。コミットされた版のままだと SDK の変更を確かめられないので、
+      # 今のソースから作り直して上書きする（Rust のもの。AssemblyScript / TinyGo はコミットされた版を使う）
+      - name: Rebuild the Wasm plugins from the current SDK
+        run: |
+          plugins="
+            aegis-test-plugin-page:test-plugins/test-page
+            aegis-test-plugin-shop:test-plugins/test-shop
+            aegis-test-plugin-notify:test-plugins/test-notify
+            aegis-plugin-template:sdk/templates/rust
+            aegis-plugin-block-template:sdk/templates/rust-block
+            aegis-plugin-react-island-template:sdk/templates/react-island
+            aegis-plugin-vue-island-template:sdk/templates/vue-island
+          "
+          packages=""
+          for entry in $plugins; do packages="$packages -p ${entry%%:*}"; done
+          cargo build --release --target wasm32-unknown-unknown $packages
+          for entry in $plugins; do
+            name=${entry%%:*}
+            cp "target/wasm32-unknown-unknown/release/${name//-/_}.wasm" "${entry#*:}/plugin.wasm"
+          done
+
       - name: Run all workspace tests (cargo test)
-        run: cargo test --workspace --all-features
+        env:
+          POSTGRES_URL: postgres://aegis:password@127.0.0.1:5432/aegis_test
+          MYSQL_URL: mysql://aegis:password@127.0.0.1:3306/aegis_test
+          REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -o pipefail
+          cargo test --workspace --all-features -- --show-output 2>&1 | tee target/test.log
+
+      # 実機のテストは、接続できないと "Skipping ..." と出して成功扱いになる。CI では失敗にする
+      - name: Fail if a database or Redis test was skipped
+        run: |
+          if grep -E 'Skipping (PostgreSQL|MySQL|Redis|test:)' target/test.log; then
+            echo "::error::Some database or Redis tests were skipped"
+            exit 1
+          fi
+
+      - name: Run the two-server test on Redis
+        run: cargo test -p aegis-server --all-features --test cluster_settings -- --ignored
 
       - name: Verify generated code freshness (codegen drift check)
         run: |

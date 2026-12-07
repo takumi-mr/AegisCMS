@@ -24,6 +24,39 @@ jobs:
   coverage:
     name: Rust line coverage
     runs-on: ubuntu-latest
+    # 実機の DB / Redis を使うテストの接続先（docker-compose.test-dbs.yml と同じ版・同じ認証情報）
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: aegis_test
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: aegis_test
+          MYSQL_USER: aegis
+          MYSQL_PASSWORD: password
+          MYSQL_ROOT_PASSWORD: rootpassword
+        ports:
+          - 3306:3306
+        # 127.0.0.1 を指定する（初期化中の一時サーバーは TCP で待ち受けないので、準備ができる前に通らない）
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u aegis -ppassword"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -53,6 +86,10 @@ jobs:
           npm --prefix admin run build
 
       - name: Run all workspace tests with coverage
+        env:
+          POSTGRES_URL: postgres://aegis:password@127.0.0.1:5432/aegis_test
+          MYSQL_URL: mysql://aegis:password@127.0.0.1:3306/aegis_test
+          REDIS_URL: redis://127.0.0.1:6379
         run: cargo llvm-cov --workspace --all-features --no-report
 
       - name: Write the coverage summary

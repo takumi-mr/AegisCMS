@@ -57,12 +57,12 @@ At the root, use [go-task](https://taskfile.dev/)'s `task` (`task` alone lists t
 
 On pushes and PRs to `main`, it runs the following.
 
-| Job           | Description                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `rust-ci`     | `cargo fmt --check` → `cargo clippy --workspace -- -D warnings` → `cargo test --workspace`                         |
-| `frontend-ci` | `npm ci` → Prettier → oxlint → type check and build → Storybook build                                              |
-| `admin-e2e`   | Build the server and Admin Studio and run the Playwright E2E tests (on failure, the report is kept as an artifact) |
-| `docker-ci`   | Build the Docker image (in parallel with the above two; GitHub Actions cache `type=gha`, profile `ci-release`)     |
+| Job           | Description                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rust-ci`     | `cargo fmt --check` → `cargo clippy --workspace -- -D warnings` → rebuild the Wasm plugins → `cargo test --workspace` (with real PostgreSQL / MySQL / Redis) |
+| `frontend-ci` | `npm ci` → Prettier → oxlint → type check and build → Storybook build                                                                                        |
+| `admin-e2e`   | Build the server and Admin Studio and run the Playwright E2E tests (on failure, the report is kept as an artifact)                                           |
+| `docker-ci`   | Build the Docker image (in parallel with the above two; GitHub Actions cache `type=gha`, profile `ci-release`)                                               |
 
 - `docker-ci` verifies that it can build, so it builds with the `ci-release` profile that omits LTO (`--build-arg CARGO_PROFILE=ci-release`; the optimization level is the same as release). The production release profile uses `lto = "thin"` / `codegen-units = 16` (Thin LTO), which greatly shortens link and optimization time compared with Fat LTO while keeping production-equivalent execution speed.
 - Debug info for the dev / test profiles is `line-tables-only` (line numbers in backtraces remain). With full debug info, the PDB of the `aegis-server` test binary is about 500 MB (about 200 MB with `line-tables-only`; the rebuild when changing `aegis-server` on Windows goes from about 10 seconds to 6.5 seconds). When you want to see variables in a debugger, override with `CARGO_PROFILE_DEV_DEBUG=true` (dependencies are rebuilt too).
@@ -95,7 +95,7 @@ On pushes and PRs to `main`, it runs the following.
 
 Building with TinyGo needs binaryen's `wasm-opt` in addition to TinyGo itself (without it, it fails with `could not find wasm-opt, set the WASMOPT environment variable to override`). Install binaryen and put it on PATH, or specify the path of `wasm-opt` in the `WASMOPT` environment variable. On Windows with no executable, you can also make a `.cmd` that calls, via `node`, the npm version's `node_modules/binaryen/bin/wasm-opt` (a Node.js script) that comes with `npm ci` in `sdk/assemblyscript`, and specify that path in `WASMOPT`.
 
-Built `plugin.wasm` files are committed. `crates/aegis-runtime/tests/sdk_plugins.rs` runs all templates on a real host, so **when you change the SDKs, templates, or official plugins, rebuild and commit** (slack-notifier is unrelated to the SDKs).
+Built `plugin.wasm` files are committed. `crates/aegis-runtime/tests/sdk_plugins.rs` runs all templates on a real host, so **when you change the SDKs, templates, or official plugins, rebuild and commit** (slack-notifier is unrelated to the SDKs). CI's `rust-ci` rebuilds the Rust templates and `test-plugins/` from the current sources before testing, so SDK breakage is caught even if the committed binaries are stale (the AssemblyScript / TinyGo ones are used as committed).
 
 `sdk/` is for templates and samples, and `plugins/` is the installation destination. Placing something in `plugins/` alone does not load it, and only those written in `[plugins].enabled` are enabled ([architecture.md 10.2](architecture.md#102-installation-and-enabling-wasmpluginloader)).
 
@@ -257,7 +257,7 @@ task docker:dbs:down
 ```
 
 - **Automatic skipping**: in ordinary development where the containers are not running (`task test` and `task check`), a TCP port probe (timeout 150ms) skips the real-database tests immediately and does not hurt overall test execution speed.
-- **Not run in CI**: CI does not start PostgreSQL / MySQL, so all real-database tests are skipped. Verification on real databases is done in local quality checks (`task test` after `task docker:dbs:up`).
+- **Also run in CI**: `rust-ci` and `coverage.yml` start PostgreSQL / MySQL / Redis and pass their addresses in `POSTGRES_URL` / `MYSQL_URL` / `REDIS_URL`. `rust-ci` fails if any real-database test prints `Skipping ...`.
 - **Tests use the shared DB serially**: the real-database tests recreate the same `aegis_test` tables, so if tests using the same DB run in parallel they break each other's tables. aegis-server's tests hold `test_support::POSTGRES_TEST_LOCK` / `MYSQL_TEST_LOCK` and run one at a time. When adding a test that uses a real DB, take the same lock.
 - **Verification items**:
     - Initialization of the `_aegis_orders` table and indexes
@@ -275,7 +275,7 @@ The definitions of system tables (`_aegis_*`) are changed with SQL files in `cra
 
 1. Add a new step with the same number and the same name (`NNNN_description.sql`; the next after the previous number) to each of `sqlite/`, `postgres/`, and `mysql/`. **Do not rewrite the file of a published step.**
 2. Mind the dialect differences (types, the equivalent of `AUTOINCREMENT`, index syntax. MySQL has no `CREATE INDEX IF NOT EXISTS` and cannot roll back DDL partway).
-3. Run `cargo test -p aegis-db` to verify the steps of the 3 dialects line up. Then **run them on real PostgreSQL and MySQL too, with `task docker:dbs:up` → `task test:dbs`** (CI does not start real databases, so this is the only place real-database verification can be done).
+3. Run `cargo test -p aegis-db` to verify the steps of the 3 dialects line up. Then **run them on real PostgreSQL and MySQL too, with `task docker:dbs:up` → `task test:dbs`** (CI runs them as well, but check before opening the PR).
 4. When an integration test initializes a real DB and recreates it with `init`, run `aegis_db::test_support::cleanup_postgres` / `cleanup_mysql` (dropping not only `_sqlx_migrations` but all migration-managed system tables at once prevents duplicate column errors when migrations 2 and later are rerun).
 
 ---
