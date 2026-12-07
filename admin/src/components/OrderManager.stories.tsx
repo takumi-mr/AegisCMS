@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
-import { mockApi, type MockHandler } from '../../.storybook/mockApi';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import { mockApi, type MockHandler, type MockRequest } from '../../.storybook/mockApi';
 import type { Order, OrderPage, OrderStatus, SalesReport } from '../types';
 import { OrderManager } from './OrderManager';
 
@@ -44,7 +44,17 @@ const order = (id: string, number: string, status: OrderStatus, total: number): 
   supports_online_refund: false,
 });
 
+let requests: MockRequest[] = [];
+
 const handler: MockHandler = (req) => {
+  requests.push(req);
+  if (req.path === '/orders/o1/status') return order('o1', 'AE-1003', 'paid', 3400);
+  if (req.path === '/orders/o2/status') {
+    return { status: 409, body: { error: 'The order has already changed' } };
+  }
+  if (req.path === '/orders/o2/refund') {
+    return { ...order('o2', 'AE-1002', 'paid', 4400), refunded_amount: 1200 };
+  }
   if (req.path === '/orders/report') {
     return {
       start: '2026-10-14',
@@ -67,7 +77,10 @@ const handler: MockHandler = (req) => {
 };
 
 const meta = {
-  beforeEach: () => mockApi(handler),
+  beforeEach: () => {
+    requests = [];
+    return mockApi(handler, { delayMs: 0 });
+  },
   title: 'Commerce/OrderManager',
   component: OrderManager,
   args: { onShowToast: fn() },
@@ -75,3 +88,85 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
+
+const openOrder = async (canvasElement: HTMLElement, number: string) => {
+  await userEvent.click(await within(canvasElement).findByText(number));
+  return within(
+    await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: `Order ${number}` })
+  );
+};
+
+export const FiltersByStatus: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Shipped' }));
+    await waitFor(() =>
+      expect(requests.some((r) => r.query.get('status') === 'shipped')).toBe(true)
+    );
+  },
+};
+
+export const MarksAnOrderPaid: Story = {
+  play: async ({ args, canvasElement }) => {
+    const dialog = await openOrder(canvasElement, 'AE-1003');
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Note' }), ' wire received ');
+    await userEvent.click(dialog.getByRole('button', { name: 'Mark as paid' }));
+    await waitFor(() => expect(args.onShowToast).toHaveBeenCalledWith('Order AE-1003: Paid'));
+    await expect(requests.find((r) => r.path === '/orders/o1/status')?.body).toEqual({
+      status: 'paid',
+      note: 'wire received',
+    });
+    await expect(dialog.getByRole('button', { name: 'Mark as shipped' })).toBeVisible();
+  },
+};
+
+export const CancelAsksFirst: Story = {
+  play: async ({ args, canvasElement }) => {
+    const confirm = spyOn(window, 'confirm').mockReturnValue(false);
+    const dialog = await openOrder(canvasElement, 'AE-1002');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel order' }));
+    // A paid order is not refunded by cancelling it, and the question says so
+    await expect(confirm).toHaveBeenCalledWith(expect.stringContaining('not refunded'));
+    await expect(requests.some((r) => r.method === 'POST')).toBe(false);
+
+    confirm.mockReturnValue(true);
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() =>
+      expect(args.onShowToast).toHaveBeenCalledWith('The order has already changed', 'error')
+    );
+  },
+};
+
+export const RefundsPartOfAnOrder: Story = {
+  play: async ({ args, canvasElement }) => {
+    const detail = await openOrder(canvasElement, 'AE-1002');
+    await userEvent.click(detail.getByRole('button', { name: 'Refund' }));
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = within(await body.findByRole('dialog', { name: 'Refund order AE-1002' }));
+    const amount = dialog.getByRole('spinbutton', { name: 'Refund amount' });
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Full refund' }));
+    await expect(amount).toHaveValue(4400);
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '1200');
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Reason' }), 'damaged');
+    await userEvent.click(dialog.getByRole('checkbox', { name: 'Restock order items' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Process refund' }));
+    await waitFor(() =>
+      expect(args.onShowToast).toHaveBeenCalledWith('Refund processed successfully', 'success')
+    );
+    await expect(requests.find((r) => r.path === '/orders/o2/refund')?.body).toEqual({
+      amount: 1200,
+      reason: 'damaged',
+      restock: false,
+    });
+  },
+};
+
+export const ShopTurnedOff: Story = {
+  beforeEach: () => mockApi(() => ({ status: 404, body: { error: 'no' } }), { delayMs: 0 }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/The shop is not enabled/)).toBeVisible();
+  },
+};
