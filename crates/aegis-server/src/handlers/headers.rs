@@ -271,6 +271,7 @@ pub async fn update_headers_settings(
         )
         .await;
 
+    crate::cluster::announce(&state, crate::cluster::TOPIC_SITE_SETTINGS, "").await;
     // セキュリティ・カスタムレスポンスヘッダーの変更をエッジにも反映させるためCDNキャッシュをパージ
     crate::cdn::purge_site_global(&state).await;
 

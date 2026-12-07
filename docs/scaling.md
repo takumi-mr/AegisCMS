@@ -8,9 +8,6 @@ The requirements and procedures for serving one site from several AegisCMS insta
 
 If you only want to publish several **sites** from one server, you do not need this document. Use the setup in [`deploy/`](../deploy/README.md).
 
-> [!IMPORTANT]
-> Some changes made in Admin Studio do not reach every instance until it restarts. Read [4. How changes propagate](#4-how-changes-propagate) before you decide how to operate the site.
-
 ## 1. Required setup
 
 ```text
@@ -82,20 +79,18 @@ Build themes and plugins that you place by hand into the container image, or hav
 - Switching themes (**when the theme is installed on every instance**). The choice is saved in the database and takes precedence over `[theme].active`
 - Enabling, disabling, ordering, and configuring plugins (**when they are installed on every instance**)
 - The system operation settings, such as maintenance mode
+- Site name, favicon, previous/next article settings, SEO & Bot, and common HTTP headers (CSP and others)
 - Redirects, notice banners, and notification templates
 - Logins, logouts, permission changes, and rate limits
 
 Every instance runs scheduled publishing and notification delivery, but a lock in the database keeps them from happening twice. A notification can, rarely, arrive twice if the instance sending it stops midway.
 
-### Applied after restarting every instance
+### Applied on restart
 
-These are saved in the database, but instances other than the one that received the change keep the old value until they restart. After saving, restart the instances one at a time.
+As on a single instance, these take effect on restart:
 
-- Site name, favicon, and the previous/next article settings
-- SEO & Bot
-- Common HTTP headers (CSP and others)
-
-"Public URLs" takes effect on restart, as on a single instance. Restart all instances together so that old and new URLs are not mixed.
+- "Public URLs". Restart all instances together so that old and new URLs are not mixed.
+- The site name in notification emails.
 
 ### Installing themes and plugins
 

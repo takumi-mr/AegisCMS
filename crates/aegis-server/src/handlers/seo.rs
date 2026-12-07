@@ -212,6 +212,7 @@ pub async fn update_seo_settings(
         )
         .await;
 
+    crate::cluster::announce(&state, crate::cluster::TOPIC_SITE_SETTINGS, "").await;
     // SEO設定（meta/OGP/robots.txt/sitemap.xml）は公開ページ全体に影響するためCDNキャッシュをパージ
     let mut purge_tags = CacheTags::new();
     purge_tags.add_tag("site-global");
