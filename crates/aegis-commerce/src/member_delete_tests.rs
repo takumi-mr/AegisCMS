@@ -50,6 +50,7 @@ mod tests {
 
     async fn add_order(db: &Arc<dyn DatabaseAdapter>, id: &str, member_id: &str, email: &str) {
         let order = OrderRecord {
+            locale: String::new(),
             id: id.to_string(),
             number: format!("ORD-{id}"),
             status: "paid".to_string(),

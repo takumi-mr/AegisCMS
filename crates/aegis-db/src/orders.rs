@@ -97,10 +97,13 @@ pub struct OrderRecord {
     /// 会員アカウントID（会員購入の場合。ゲスト時は None）。古いバックアップの名前（`customer_id`）も読む
     #[serde(alias = "customer_id")]
     pub member_id: Option<String>,
+    /// 注文した言語（原文の言語・多言語対応が無効なら空文字。列は `i18n_locale`）
+    #[serde(default)]
+    pub locale: String,
 }
 
 /// INSERT / SELECT で使う注文テーブルのカラム（順序固定）
-pub const ORDER_COLUMNS: [&str; 25] = [
+pub const ORDER_COLUMNS: [&str; 26] = [
     "id",
     "number",
     "status",
@@ -126,6 +129,7 @@ pub const ORDER_COLUMNS: [&str; 25] = [
     "refunded_amount",
     "refunds_json",
     "member_id",
+    "i18n_locale",
 ];
 
 /// 注文の作成時に確保する在庫（variant_id があればバリエーションテーブル、無ければ商品テーブル `table` の `id` の `stock` を `quantity` 減らす）
@@ -398,6 +402,9 @@ macro_rules! order_row_from_sqlx {
                 .ok()
                 .flatten()
                 .filter(|id| !id.is_empty()),
+            locale: row
+                .try_get::<String, _>("i18n_locale")
+                .unwrap_or_default(),
         }
     }};
 }
@@ -433,6 +440,7 @@ macro_rules! bind_order_insert {
             .bind(o.refunded_amount)
             .bind(&o.refunds_json)
             .bind(&o.member_id)
+            .bind(&o.locale)
     }};
 }
 pub(crate) use bind_order_insert;

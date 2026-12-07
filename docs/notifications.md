@@ -167,7 +167,7 @@ Templates are looked up in the following order.
 
 1. Those edited in Admin Studio's **Settings › Notifications** (stored in the DB's `_aegis_settings` as `notification_template:<name>`; [6](#6-managing-from-admin-studio))
 2. Files in `[notifications].templates_dir`
-3. Built-in (in the `locale` language)
+3. Built-in (in the `locale` language. A notification to a particular person, such as a customer, uses the built-in template of that person's language, for example the language of the order. A language with no built-in text, and notifications to operators, use `locale`. 1 and 2 win whatever the language)
 
 ```text
 notifications/

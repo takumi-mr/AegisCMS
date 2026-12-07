@@ -52,6 +52,7 @@ mod tests {
         }];
 
         let order = OrderRecord {
+            locale: String::new(),
             id: order_id.to_string(),
             number: format!("ORD-{}", order_id),
             status: status.as_str().to_string(),

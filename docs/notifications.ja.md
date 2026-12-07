@@ -167,7 +167,7 @@ max_per_hour = 5
 
 1. Admin Studio の **Settings › Notifications** で編集したもの（DB の `_aegis_settings` に `notification_template:<名前>` として保存。[6](#6-admin-studio-から管理する)）
 2. `[notifications].templates_dir` のファイル
-3. 組み込み（`locale` の言語）
+3. 組み込み（`locale` の言語。顧客など特定の人向けの通知は、注文した言語のように、その人の言語の組み込みテンプレートを使います。組み込みの無い言語・運営者向けは `locale`。1・2 は言語に関係なく優先します）
 
 ```text
 notifications/

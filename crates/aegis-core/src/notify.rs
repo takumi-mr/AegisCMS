@@ -36,6 +36,10 @@ pub struct NotificationEvent {
     /// テンプレートに渡す値
     #[serde(default)]
     pub data: serde_json::Value,
+    /// 特定の人（`Recipient::Person`）向けの本文の言語（注文した言語・会員の言語など）。無ければ `[notifications].locale`。
+    /// 運営者向けは常に `[notifications].locale`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
 }
 
 impl NotificationEvent {
@@ -48,7 +52,15 @@ impl NotificationEvent {
             kind: kind.into(),
             recipients,
             data,
+            locale: None,
         }
+    }
+
+    /// 特定の人向けの本文の言語を指定する（空文字は指定なし）
+    pub fn with_locale(mut self, locale: impl Into<String>) -> Self {
+        let locale = locale.into();
+        self.locale = (!locale.is_empty()).then_some(locale);
+        self
     }
 }
 
