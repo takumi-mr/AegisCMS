@@ -21,4 +21,6 @@
 
 ## 未着手タスク (Backlog)
 
+- テーマの切り替えを DB に保存して全台に知らせる（今は操作を受けた台だけで、1 台構成でも再起動で `[theme].active` に戻る）。直したら [docs/scaling.ja.md の 4](docs/scaling.ja.md#4-変更の反映) も改める。
+- サイト名・ファビコン・前後の記事・SEO・共通ヘッダーの変更を、イベントバスでほかの台に知らせる（今は再起動まで古い値。直したら同じ節を改める）。
 - TypeScript 7.1 の安定版が出たら、`admin/package.json` の併置（`typescript` は TypeScript 6 の互換パッケージ、`@typescript/native` は `tsc` に使う 7）を `typescript` 1 つに戻す。併置は Storybook の docgen が TypeScript 7.0 の API を使えないため。戻すときは `build-storybook` に TypeScript の警告が出ず、Controls に props が出ることを確認し、ライセンス一覧を作り直す（`task licenses:generate`）。

@@ -43,3 +43,4 @@ Complete nginx examples (subdomain and subpath) and the other settings to check,
 
 - Set the canonical URL in Admin Studio under **Settings › SEO** so feeds and the sitemap use `https://`.
 - [Set up backups](backup-restore.md).
+- To run one site on several instances, read [Running several instances](scaling.md).
