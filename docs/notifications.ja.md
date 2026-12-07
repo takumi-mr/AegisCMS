@@ -281,12 +281,12 @@ HTML は、種類ごとにテンプレートを書かなくても作られます
 ```toml
 [notifications]
 enabled = true
-channels = ["email", "plugin:official-order-notifier"]
+channels = ["email", "plugin:official-notifier"]
 
 [plugins]
-enabled = ["official-order-notifier"]
+enabled = ["official-notifier"]
 
-[plugins.settings.official-order-notifier]
+[plugins.settings.official-notifier]
 webhook_url = "env:SLACK_WEBHOOK_URL"
 notify_on = "none"                # 注文の旧来の通知（on-order-status-changed）は止め、二重に届かないように
 channel_recipients = "staff"      # 運営者向けの通知だけ（all で顧客向けも）
@@ -336,9 +336,10 @@ impl NotificationChannel for SmsChannel {
 
 ### Wasm プラグインとの関係
 
-公式プラグイン [`official-order-notifier`](commerce.ja.md#official-order-notifierslack--webhook-通知) は 2 つの使い方ができます。
+公式プラグイン [`official-notifier`](commerce.ja.md#official-notifierslack--discord--teams--webhook-通知) は 3 つの使い方ができます。
 
-- `on-order-status-changed`: 注文の状態の変化を、ホストのテンプレートを通さずに Slack / Webhook に送る（従来の使い方）
+- `on-order-status-changed`: 注文の状態の変化を、ホストのテンプレートを通さずに Slack / Discord / Teams / Webhook に送る
+- `on-content-published`: コンテンツの公開を送る（`notify_published = "true"` のとき）
 - `send-notification`: 通知のチャネル（5.1）。監査イベントも含むすべての通知を、ホストのテンプレートの件名・本文で送る
 
 チャネルとして使う場合は、注文が二重に届かないよう `notify_on = "none"` にしてください。

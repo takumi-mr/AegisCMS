@@ -703,7 +703,7 @@ Reads the values of `[plugins.settings.<plugin name>]` in the server's config fi
 Dynamic settings values set from Admin Studio's plugin management screen (`PUT /api/v1/plugins/{name}/settings`) are also reflected immediately and override what is written in the config file (they are persisted in the cache and kept after restart).
 
 ```toml
-[plugins.settings.official-order-notifier]
+[plugins.settings.official-notifier]
 webhook_url = "env:SLACK_WEBHOOK_URL"   # values starting with env: come from environment variables (do not write API keys in the config file)
 notify_on = "pending_payment,paid,cancelled"
 ```

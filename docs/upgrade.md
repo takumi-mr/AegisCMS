@@ -22,7 +22,7 @@ To prepare for [multilingual content](i18n.md), the first start adds language co
 
 ### Updating to v0.13.0: the official plugins and themes come from the store
 
-From v0.13.0, **no plugin is bundled with AegisCMS**. Every official plugin (`official-*`) is installed from the [package store](store.md) instead: `official-ads`, `official-back-to-top`, `official-blocks`, `official-charts`, `official-clarity`, `official-code-enhancer`, `official-code-lines`, `official-embeds`, `official-external-links`, `official-lightbox`, `official-link-embed`, `official-mermaid`, `official-order-notifier`, `official-page-toc`, `official-plantuml`, `official-post-navigation`, `official-reading-time`, `official-share-buttons`, `official-shop-rules`.
+From v0.13.0, **no plugin is bundled with AegisCMS**. Every official plugin (`official-*`) is installed from the [package store](store.md) instead: `official-ads`, `official-back-to-top`, `official-blocks`, `official-charts`, `official-clarity`, `official-code-enhancer`, `official-code-lines`, `official-embeds`, `official-external-links`, `official-lightbox`, `official-link-embed`, `official-mermaid`, `official-notifier`, `official-page-toc`, `official-plantuml`, `official-post-navigation`, `official-reading-time`, `official-share-buttons`, `official-shop-rules`.
 
 If you have none of them enabled, there is nothing to do. If you have any enabled, **the new version does not start** until they are installed again (the log says `Plugin '…' is enabled in [plugins].enabled but not installed`). Their settings are kept. Before updating:
 

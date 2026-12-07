@@ -22,7 +22,7 @@
 
 ### v0.13.0 への更新: 公式プラグインとテーマはストアから入れる
 
-v0.13.0 から、**AegisCMS はプラグインを同梱しません**。公式プラグイン（`official-*`）は、すべて[パッケージストア](store.ja.md)から入れます: `official-ads`・`official-back-to-top`・`official-blocks`・`official-charts`・`official-clarity`・`official-code-enhancer`・`official-code-lines`・`official-embeds`・`official-external-links`・`official-lightbox`・`official-link-embed`・`official-mermaid`・`official-order-notifier`・`official-page-toc`・`official-plantuml`・`official-post-navigation`・`official-reading-time`・`official-share-buttons`・`official-shop-rules`。
+v0.13.0 から、**AegisCMS はプラグインを同梱しません**。公式プラグイン（`official-*`）は、すべて[パッケージストア](store.ja.md)から入れます: `official-ads`・`official-back-to-top`・`official-blocks`・`official-charts`・`official-clarity`・`official-code-enhancer`・`official-code-lines`・`official-embeds`・`official-external-links`・`official-lightbox`・`official-link-embed`・`official-mermaid`・`official-notifier`・`official-page-toc`・`official-plantuml`・`official-post-navigation`・`official-reading-time`・`official-share-buttons`・`official-shop-rules`。
 
 どれも有効にしていなければ、することはありません。どれかを有効にしていると、入れ直すまで**新しいバージョンが起動しません**（ログに `Plugin '…' is enabled in [plugins].enabled but not installed` と出ます）。設定は残ります。更新の前に、次のようにします。
 

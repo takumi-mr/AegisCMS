@@ -703,7 +703,7 @@ if !response.is_success() { /* response.status, response.body */ }
 また、Admin Studio のプラグイン管理画面（`PUT /api/v1/plugins/{name}/settings`）から設定された動的設定値も即座に反映され、設定ファイルの記述を上書きします（キャッシュに永続化され、再起動後も保持されます）。
 
 ```toml
-[plugins.settings.official-order-notifier]
+[plugins.settings.official-notifier]
 webhook_url = "env:SLACK_WEBHOOK_URL"   # env: で始まる値は環境変数から（API キーを設定ファイルに書かない）
 notify_on = "pending_payment,paid,cancelled"
 ```
