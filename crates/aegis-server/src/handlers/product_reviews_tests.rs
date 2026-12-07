@@ -228,3 +228,180 @@ async fn test_the_review_api_lists_only_approved_reviews_with_schema_org_json_ld
     // 公開の一覧に、投稿者のメールアドレスや IP は出ない
     assert!(!body.contains("hanako@example.com"));
 }
+
+// ---------------------------------------------------------------------------
+// 管理 API（/api/v1/admin/reviews）
+// ---------------------------------------------------------------------------
+
+impl Site {
+    async fn session(&self, role: &str) -> String {
+        self.state
+            .sessions
+            .create_session(role, role, Default::default(), None)
+            .await
+            .unwrap()
+            .id
+    }
+
+    async fn call(
+        &self,
+        token: Option<&str>,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        let response = self
+            .app
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+#[tokio::test]
+async fn test_review_admin_api_is_for_editors_only() {
+    let site = site_with(|_| {}).await;
+    site.add_review("r1", "beans", 5, "pending").await;
+    let viewer = site.session("viewer").await;
+
+    for (method, path, body) in [
+        ("GET", "/api/v1/admin/reviews/r1", None),
+        ("DELETE", "/api/v1/admin/reviews/r1/reply", None),
+        (
+            "POST",
+            "/api/v1/admin/reviews/bulk",
+            Some(json!({ "action": "delete", "ids": ["r1"] })),
+        ),
+    ] {
+        let (status, _) = site.call(None, method, path, body.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+        let (status, _) = site.call(Some(&viewer), method, path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+    }
+    assert!(site.state.db.get_review("r1").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn test_review_can_be_approved_answered_and_the_answer_removed() {
+    let site = site_with(|_| {}).await;
+    site.add_review("r1", "beans", 5, "pending").await;
+    let editor = site.session("editor").await;
+    let get = || site.call(Some(&editor), "GET", "/api/v1/admin/reviews/r1", None);
+
+    let (status, review) = get().await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(review["status"], "pending");
+
+    let (status, _) = site
+        .call(
+            Some(&editor),
+            "PATCH",
+            "/api/v1/admin/reviews/r1",
+            Some(json!({ "status": "approved" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = site
+        .call(
+            Some(&editor),
+            "POST",
+            "/api/v1/admin/reviews/r1/reply",
+            Some(json!({ "reply": "Thank you" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, review) = get().await;
+    assert_eq!(review["status"], "approved");
+    assert_eq!(review["reply"], "Thank you");
+
+    let (status, _) = site
+        .call(
+            Some(&editor),
+            "DELETE",
+            "/api/v1/admin/reviews/r1/reply",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, review) = get().await;
+    assert!(review["reply"].is_null());
+
+    let (status, _) = site
+        .call(Some(&editor), "GET", "/api/v1/admin/reviews/missing", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn test_reviews_are_changed_in_bulk() {
+    let site = site_with(|_| {}).await;
+    site.add_review("r1", "beans", 5, "pending").await;
+    site.add_review("r2", "beans", 1, "pending").await;
+    let editor = site.session("editor").await;
+    let bulk = |action: &'static str| {
+        site.call(
+            Some(&editor),
+            "POST",
+            "/api/v1/admin/reviews/bulk",
+            Some(json!({ "action": action, "ids": ["r1", "r2"] })),
+        )
+    };
+
+    for (action, expected) in [
+        ("approve", "approved"),
+        ("spam", "spam"),
+        ("trash", "trash"),
+        ("pending", "pending"),
+    ] {
+        let (status, body) = bulk(action).await;
+        assert_eq!(status, StatusCode::OK, "{action}");
+        assert_eq!(body["count"], 2, "{action}");
+        let review = site.state.db.get_review("r2").await.unwrap().unwrap();
+        assert_eq!(review.status, expected);
+    }
+
+    let (status, _) = bulk("publish").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, body) = bulk("delete").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["count"], 2);
+    assert!(site.state.db.get_review("r1").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn test_review_moderation_settings_are_saved() {
+    let site = site_with(|_| {}).await;
+    let editor = site.session("editor").await;
+    let path = "/api/v1/admin/reviews/settings";
+
+    let changed = json!({ "require_approval": false, "auto_approve_known": true });
+    let (status, saved) = site
+        .call(Some(&editor), "PUT", path, Some(changed.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved, changed);
+    let (status, reread) = site.call(Some(&editor), "GET", path, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reread, changed);
+}

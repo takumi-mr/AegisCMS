@@ -18,6 +18,8 @@ mod auth;
 #[cfg(feature = "backup")]
 mod backup;
 mod broken_links;
+#[cfg(test)]
+mod broken_links_tests;
 mod cdn;
 mod cluster;
 mod config;
