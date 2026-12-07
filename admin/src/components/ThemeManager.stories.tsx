@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import type { SessionInfo, ThemeInfo } from '../types';
 import { mockApi, type MockHandler } from '../../.storybook/mockApi';
 import { ThemeManager } from './ThemeManager';
@@ -39,3 +39,30 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Admin: Story = {};
 export const Viewer: Story = { args: { session: { ...session, role: 'viewer' } } };
+
+export const ActivatesATheme: Story = {
+  beforeEach: () =>
+    mockApi(
+      (req) =>
+        req.method === 'PUT' && req.path === '/themes/active'
+          ? theme('minimal', 'Minimal', true)
+          : handler(req),
+      { delayMs: 0 }
+    ),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Activate Theme' }));
+    await waitFor(() =>
+      expect(args.onShowToast).toHaveBeenCalledWith('Activated "Minimal" successfully!', 'success')
+    );
+  },
+};
+
+export const ReportsALoadFailure: Story = {
+  beforeEach: () => mockApi(() => ({ status: 500, body: { error: 'boom' } }), { delayMs: 0 }),
+  play: async ({ args }) => {
+    await waitFor(() =>
+      expect(args.onShowToast).toHaveBeenCalledWith('Failed to load installed themes', 'error')
+    );
+  },
+};

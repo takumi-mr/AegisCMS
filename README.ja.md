@@ -75,7 +75,7 @@ Rust ワークスペース全体の行カバレッジは **90.1%**（86,034 / 95
 > [!NOTE]
 > PostgreSQL / MySQL / Redis の実機コンテナを起動して `cargo llvm-cov --workspace --all-features` を実行したスナップショットです。コンテナが無いと該当するテストは飛ばされ、値は低くなります。同じ条件で計測するには `task docker:dbs:up && task coverage` を実行してください。
 
-フロントエンドの行カバレッジは、Admin Studio が **52.7%**（単体テストと Storybook）、Theme Builder が **18.3%**、Plugin Builder が **9.0%**（単体テスト）です（`task coverage:frontend`）。Playwright の E2E は含みません。
+フロントエンドの行カバレッジは、Admin Studio が **67.0%**（単体テストと Storybook）、Theme Builder が **23.2%**、Plugin Builder が **12.5%**（単体テスト）です（`task coverage:frontend`）。Playwright の E2E は含みません。
 
 <details>
 <summary>クレート別の行カバレッジ内訳を表示</summary>

@@ -5,6 +5,7 @@ export interface MockRequest {
   method: string;
   /** Path after `/api/v1`, without the query string (e.g. `/plugins/seo/enabled`) */
   path: string;
+  query: URLSearchParams;
   body: unknown;
 }
 
@@ -32,6 +33,7 @@ export const mockApi = (handler: MockHandler, { delayMs = 150 } = {}): (() => vo
     const result = await handler({
       method: (init?.method ?? 'GET').toUpperCase(),
       path: url.pathname.slice(marker + '/api/v1'.length),
+      query: url.searchParams,
       body: text ? JSON.parse(text) : undefined,
     });
     await new Promise<void>((resolve) => {

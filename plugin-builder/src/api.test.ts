@@ -163,4 +163,21 @@ describe('plugin-builder api', () => {
       body: JSON.stringify({ hook: 'render-blocks', output: blockOutput }),
     });
   });
+
+  it.each([
+    ['fetchPluginInfo', () => fetchPluginInfo(), 'Failed to fetch plugin info: Server Error'],
+    ['fetchFixtures', () => fetchFixtures(), 'Failed to fetch fixtures: Server Error'],
+    ['pollVersion', () => pollVersion(), 'Failed to poll version: 500'],
+    ['invokeHook', () => invokeHook({ hook: 'h', input: {} }), 'Failed to invoke hook: 500 - trap'],
+    ['triggerBuild', () => triggerBuild(), 'Failed to trigger build: 500 - trap'],
+    ['generatePreview', () => generatePreview('h', {}), 'Failed to generate preview: 500 - trap'],
+  ])('%s reports a failed request', async (_name, call, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValue(new Response('trap', { status: 500, statusText: 'Server Error' })),
+    );
+    await expect(call()).rejects.toThrow(message);
+  });
 });
