@@ -88,6 +88,7 @@ impl Site {
             .members
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: email.to_string(),
                     password: "password123".to_string(),
                     name: "Hanako Yamada".to_string(),

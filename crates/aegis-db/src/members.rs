@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub const MEMBER_TABLE: &str = "_aegis_members";
 
 /// INSERT / SELECT で使う会員テーブルのカラム（順序固定）
-pub const MEMBER_COLUMNS: [&str; 13] = [
+pub const MEMBER_COLUMNS: [&str; 14] = [
     "id",
     "email",
     "password_hash",
@@ -23,6 +23,7 @@ pub const MEMBER_COLUMNS: [&str; 13] = [
     "created_at",
     "updated_at",
     "last_login_at",
+    "i18n_locale",
 ];
 
 /// 権限レベルの既定値（古いバックアップの会員、レベルを決めていない会員）
@@ -57,6 +58,9 @@ pub struct MemberRecord {
     pub created_at: String,
     pub updated_at: String,
     pub last_login_at: Option<String>,
+    /// 会員の言語（登録したときの URL の言語。メールの言語になる。原文の言語・多言語対応が無効なら空文字。列は `i18n_locale`）
+    #[serde(default)]
+    pub locale: String,
 }
 
 /// `list_member_avatar_keys` が 1 回の SELECT で引く ID の数（バインド変数の上限に収める）
@@ -92,6 +96,7 @@ macro_rules! member_row_from_sqlx {
             created_at: row.try_get("created_at").map_err(get)?,
             updated_at: row.try_get("updated_at").map_err(get)?,
             last_login_at: row.try_get("last_login_at").map_err(get)?,
+            locale: row.try_get::<String, _>("i18n_locale").unwrap_or_default(),
         }
     }};
 }
@@ -220,6 +225,7 @@ macro_rules! impl_member_storage {
                     .bind(&c.created_at)
                     .bind(&c.updated_at)
                     .bind(&c.last_login_at)
+                    .bind(&c.locale)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;

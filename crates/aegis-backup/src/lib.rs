@@ -106,6 +106,7 @@ mod tests {
 
         // 3. Member
         let member = MemberRecord {
+            locale: String::new(),
             id: "cust-1".to_string(),
             email: "bob@example.com".to_string(),
             password_hash: "hash".to_string(),
@@ -721,6 +722,7 @@ mod tests {
         let src_db = setup_db(&schemas).await;
         src_db
             .insert_member(&MemberRecord {
+                locale: String::new(),
                 id: "cust-1".to_string(),
                 email: "old@example.com".to_string(),
                 password_hash: "hash".to_string(),

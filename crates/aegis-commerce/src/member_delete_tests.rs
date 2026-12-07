@@ -34,6 +34,7 @@ mod tests {
         service
             .register(
                 MemberRegisterRequest {
+                    locale: String::new(),
                     email: email.to_string(),
                     password: password.to_string(),
                     name: "Hanako".to_string(),

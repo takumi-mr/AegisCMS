@@ -31,6 +31,7 @@ mod tests {
 
     fn register_request(email: &str, password: &str) -> MemberRegisterRequest {
         MemberRegisterRequest {
+            locale: String::new(),
             email: email.to_string(),
             password: password.to_string(),
             name: "Hanako".to_string(),
@@ -44,6 +45,41 @@ mod tests {
             email: email.to_string(),
             password: password.to_string(),
         }
+    }
+
+    /// 会員の言語は登録した URL の言語で、確認メールの言語になる（登録し直したときは新しい言語、送り直しは保存した言語）
+    #[tokio::test]
+    async fn test_the_confirmation_email_follows_the_language_of_the_registration() {
+        let (service, db) = setup_service().await;
+        let mut request = register_request("a@example.com", "password123");
+        request.locale = "en".to_string();
+        let first = service
+            .register_pending(request.clone(), None, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.locale, "en");
+        assert_eq!(
+            db.get_member_by_email("a@example.com")
+                .await
+                .unwrap()
+                .unwrap()
+                .locale,
+            "en"
+        );
+        request.locale = "fr".to_string();
+        let again = service
+            .register_pending(request, None, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(again.locale, "fr");
+        let resent = service
+            .resend_verification("a@example.com", None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(resent.locale, "en");
     }
 
     /// 確認が要るとき、登録した会員は確認が済むまでログインできない。確認すると入れる。リンクは 1 回だけ

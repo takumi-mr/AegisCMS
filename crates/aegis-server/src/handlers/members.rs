@@ -191,9 +191,11 @@ pub async fn register(
     State(state): State<Arc<AppState>>,
     ClientIp(client_ip): ClientIp,
     headers: HeaderMap,
-    Json(req): Json<MemberRegisterRequest>,
+    Json(mut req): Json<MemberRegisterRequest>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let service = members(&state)?;
+    // 会員の言語は、登録した URL の言語（`/en/api/v1/members/register`）
+    req.locale = crate::i18n::current();
     let user_agent = headers
         .get("user-agent")
         .and_then(|h| h.to_str().ok())
@@ -247,22 +249,35 @@ fn send_verification_email(state: &AppState, verification: &MemberVerification) 
         return;
     };
     let verify_url = format!(
-        "{}/account/verify?token={}",
+        "{}{}/account/verify?token={}",
         state.config.members.public_url.trim().trim_end_matches('/'),
+        language_prefix(&verification.locale),
         verification.token
     );
-    notifier.notify(NotificationEvent::new(
-        "member.verify",
-        vec![Recipient::person(
-            &verification.email,
-            verification.name.clone(),
-        )],
-        json!({
-            "name": verification.name,
-            "verify_url": verify_url,
-            "expires_hours": EMAIL_VERIFICATION_TTL_SECS.div_ceil(3600),
-        }),
-    ));
+    notifier.notify(
+        NotificationEvent::new(
+            "member.verify",
+            vec![Recipient::person(
+                &verification.email,
+                verification.name.clone(),
+            )],
+            json!({
+                "name": verification.name,
+                "verify_url": verify_url,
+                "expires_hours": EMAIL_VERIFICATION_TTL_SECS.div_ceil(3600),
+            }),
+        )
+        .with_locale(&verification.locale),
+    );
+}
+
+/// 言語の接頭辞（`/en`。原文の言語は空）
+fn language_prefix(locale: &str) -> String {
+    if locale.is_empty() {
+        String::new()
+    } else {
+        format!("/{locale}")
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -756,19 +771,23 @@ pub async fn request_password_reset(
 
     if let (Some(requested), Some(notifier)) = (requested, state.notifier.as_ref()) {
         let reset_url = format!(
-            "{}/account/reset?token={}",
+            "{}{}/account/reset?token={}",
             state.config.members.public_url.trim().trim_end_matches('/'),
+            language_prefix(&requested.locale),
             requested.token
         );
-        notifier.notify(NotificationEvent::new(
-            "member.password_reset",
-            vec![Recipient::person(&requested.email, requested.name.clone())],
-            json!({
-                "name": requested.name,
-                "reset_url": reset_url,
-                "expires_hours": PASSWORD_RESET_TTL_SECS.div_ceil(3600),
-            }),
-        ));
+        notifier.notify(
+            NotificationEvent::new(
+                "member.password_reset",
+                vec![Recipient::person(&requested.email, requested.name.clone())],
+                json!({
+                    "name": requested.name,
+                    "reset_url": reset_url,
+                    "expires_hours": PASSWORD_RESET_TTL_SECS.div_ceil(3600),
+                }),
+            )
+            .with_locale(&requested.locale),
+        );
     }
     Ok((
         StatusCode::ACCEPTED,
