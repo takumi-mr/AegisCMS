@@ -5,7 +5,7 @@
 //! - `[cache].backend = "memory"` はセッションも知らせもプロセスの中だけなので 1 台でしか使えない。
 //!   [`SingleServerGuard`] が DB に生存の印を書き、同じ DB で 2 台目が動いていれば起動を断る
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use aegis_cache::{BusMessage, BusSubscription, CacheBackendKind};
@@ -13,6 +13,10 @@ use aegis_db::DatabaseAdapter;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::adjacent::AdjacentOverrides;
+use crate::headers::HeaderOverrides;
+use crate::seo::SeoOverrides;
+use crate::site::SiteOverrides;
 use crate::state::AppState;
 
 /// 有効なプラグインの一覧（実行順）が変わった。受け取ったら DB の一覧に揃える
@@ -30,6 +34,8 @@ pub const TOPIC_SYSTEM_SETTINGS: &str = "system.settings";
 pub const TOPIC_THEME: &str = "theme.active";
 /// プラグイン・テーマがインストールされた。受け取ったら DB から取り込む
 pub const TOPIC_PACKAGES: &str = "packages";
+/// サイト名・favicon・前後の記事・SEO・共通ヘッダーが変わった。受け取ったら DB から読み直す
+pub const TOPIC_SITE_SETTINGS: &str = "site.settings";
 
 const SYSTEM_SETTINGS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -87,6 +93,7 @@ pub async fn handle(state: &AppState, message: BusMessage) {
             TOPIC_NOTICES => reload_notices(state).await,
             TOPIC_THEME => crate::active_theme::sync_from_db(state).await,
             TOPIC_PACKAGES => crate::package_sync::sync(state).await,
+            TOPIC_SITE_SETTINGS => reload_site_settings(state).await,
             crate::queries::TOPIC_QUERIES => crate::queries::handle_event(state, &payload).await,
             TOPIC_REDIRECTS => reload_redirects(state).await,
             TOPIC_NOTIFICATION_TEMPLATES => {
@@ -98,6 +105,7 @@ pub async fn handle(state: &AppState, message: BusMessage) {
         },
         BusMessage::Resync => {
             crate::system::refresh(state).await;
+            reload_site_settings(state).await;
             reload_notices(state).await;
             reload_redirects(state).await;
             state.queries.refresh(state, None).await;
@@ -125,6 +133,27 @@ pub async fn handle(state: &AppState, message: BusMessage) {
             crate::search::rebuild(state).await;
         }
     }
+}
+
+/// DB を読めなければ、今の値を使い続ける
+async fn reload_site_settings(state: &AppState) {
+    let settings = match state.db.list_settings().await {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::warn!("Could not reload the site settings: {error}");
+            return;
+        }
+    };
+    replace(&state.site, SiteOverrides::from_settings(&settings));
+    replace(&state.adjacent, AdjacentOverrides::from_settings(&settings));
+    replace(&state.seo, SeoOverrides::from_settings(&settings));
+    replace(&state.headers, HeaderOverrides::from_settings(&settings));
+}
+
+fn replace<T>(current: &RwLock<T>, next: T) {
+    *current
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
 }
 
 async fn reload_notices(state: &AppState) {
@@ -278,6 +307,47 @@ mod tests {
 
         assert_eq!(state.notices.read().await.items()[0].message, "New notice");
         assert_eq!(state.redirects.read().await.rules()[0].to, "/new");
+    }
+
+    #[tokio::test]
+    async fn site_settings_changed_on_another_server_are_reloaded() {
+        let state = crate::test_support::test_state(PluginSupervisor::new()).await;
+        for (name, value) in [
+            (crate::site::TITLE_SETTING, "New title"),
+            (crate::adjacent::SAME_CATEGORY_SETTING, "true"),
+            (crate::seo::META_DESCRIPTION_SETTING, "New description"),
+            (crate::headers::CSP_SETTING, "default-src 'self'"),
+        ] {
+            state.db.set_setting(name, value).await.unwrap();
+        }
+
+        handle(
+            &state,
+            BusMessage::Event {
+                topic: TOPIC_SITE_SETTINGS.to_string(),
+                payload: String::new(),
+            },
+        )
+        .await;
+
+        assert_eq!(
+            state.site.read().unwrap().title.as_deref(),
+            Some("New title")
+        );
+        assert_eq!(state.adjacent.read().unwrap().same_category, Some(true));
+        assert_eq!(
+            state.seo.read().unwrap().meta_description.as_deref(),
+            Some("New description")
+        );
+        assert_eq!(
+            state
+                .headers
+                .read()
+                .unwrap()
+                .content_security_policy
+                .as_deref(),
+            Some("default-src 'self'")
+        );
     }
 
     #[tokio::test]

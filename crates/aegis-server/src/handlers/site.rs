@@ -207,6 +207,7 @@ pub async fn update_site_settings(
         )
         .await;
 
+    crate::cluster::announce(&state, crate::cluster::TOPIC_SITE_SETTINGS, "").await;
     // サイト名・favicon の変更は全公開ページに影響するため CDN キャッシュをパージ
     crate::cdn::purge_site_global(&state).await;
 
@@ -316,6 +317,7 @@ pub async fn update_adjacent_settings(
         )
         .await;
 
+    crate::cluster::announce(&state, crate::cluster::TOPIC_SITE_SETTINGS, "").await;
     // 記事のページの前後のリンクが変わるため CDN キャッシュをパージ
     crate::cdn::purge_site_global(&state).await;
 
