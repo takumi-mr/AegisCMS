@@ -168,6 +168,16 @@ Indexes are **not created automatically** from query declarations. Write the ind
 - A query whose computation fails keeps its previous result and logs a warning. An old computation that finishes late does not overwrite a newer result. They are protected by the timeout (`timeout_ms`) and the concurrency limit (`max_concurrency`).
 - After the side table definition changes (adding a query, changing a column, changing the time zone), it is recreated by a restart. With multiple servers, follow the procedure in [4.2](#42-updates-that-change-the-definition-multiple-servers).
 
+### 6.1 Languages
+
+On a multilingual site ([i18n.md](i18n.md)) every query has a result per language: the server keeps `name` for the default language and `name@en` for each other language of `[i18n].locales` (the key is what a plugin or the admin API sees; a theme just reads `queries.name`).
+
+- Under a language prefix (`/en/...`) a theme's `queries.name` is that language's result, and an `on-render-page` plugin gets the page language's result in `queries`. A name without a result for the language falls back to the default language's result. `GET /api/v1/queries?locale=en` returns one language's rows.
+- The query itself runs on the source items (their values are the shared ones: price, category and so on), then the text is replaced with the translation's. With `fallback = "hide"` only sources that have a published translation in that language are counted; with `default` every source is, and the ones without a translation keep the source's text.
+- A list result has the translation's `title`, `slug`, `excerpt` and translatable fields, and a `url` with the language prefix. A relation in a result (`group_by` of a relation, a list's relations) shows the target's translated `title` and `slug`.
+- `where`, `group_by` and `order_by` on a **translatable** field look at the source's value (the translation's text is not searched).
+- Every change of a source or a translation recomputes the results of all languages for that kind (the cost is the number of languages times the number of queries).
+
 ## 7. Examples
 
 A product site:

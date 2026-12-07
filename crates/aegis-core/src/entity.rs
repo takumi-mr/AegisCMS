@@ -66,6 +66,30 @@ pub struct ContentSummary {
 pub type QueriesSnapshot =
     std::sync::Arc<std::sync::RwLock<std::sync::Arc<serde_json::Map<String, serde_json::Value>>>>;
 
+/// 言語ごとの結果を入れる名前。原文の言語（空）は `name` のまま、ほかの言語は `name@en`
+/// （クエリ名は小文字・数字・`_` だけなので、`@` は名前と重ならない）
+pub fn query_result_key(name: &str, locale: &str) -> String {
+    if locale.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name}@{locale}")
+    }
+}
+
+/// `locale` の結果（無ければ原文の言語の結果）
+pub fn query_result<'a>(
+    results: &'a serde_json::Map<String, serde_json::Value>,
+    name: &str,
+    locale: &str,
+) -> Option<&'a serde_json::Value> {
+    if !locale.is_empty() {
+        if let Some(found) = results.get(&query_result_key(name, locale)) {
+            return Some(found);
+        }
+    }
+    results.get(name)
+}
+
 /// 空の入れ物
 pub fn new_queries_snapshot() -> QueriesSnapshot {
     std::sync::Arc::new(std::sync::RwLock::new(std::sync::Arc::new(

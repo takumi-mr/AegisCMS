@@ -68,14 +68,17 @@ pub fn new_queries_handle() -> QueriesHandle {
 
 /// テンプレートの `queries.<name>`。名前の無いクエリは未定義になる
 #[derive(Debug)]
-struct QueriesObject(QueriesHandle);
+struct QueriesObject {
+    handle: QueriesHandle,
+    /// 公開 URL の言語の接頭辞（空は原文の言語）。その言語の結果があればそれを返す
+    locale: String,
+}
 
 impl minijinja::value::Object for QueriesObject {
     fn get_value(self: &Arc<Self>, key: &minijinja::Value) -> Option<minijinja::Value> {
         let name = key.as_str()?;
-        let snapshot = self.0.read().ok()?.clone();
-        snapshot
-            .get(name)
+        let snapshot = self.handle.read().ok()?.clone();
+        aegis_core::query_result(&snapshot, name, &self.locale)
             .map(|v| minijinja::Value::from(minijinja::value::Serde(v)))
     }
 }
@@ -859,7 +862,10 @@ impl ThemeEngine {
         let admin_url = admin_url.unwrap_or_else(|| format!("{}/admin/", site_base_path));
         env.add_global(
             "queries",
-            minijinja::Value::from_object(QueriesObject(queries)),
+            minijinja::Value::from_object(QueriesObject {
+                handle: queries,
+                locale: url_locale.clone(),
+            }),
         );
         // `base_path` と記事のスキーマの `public_path`（検証済み。URL で安全な文字のみ）から作る
         env.add_global(
@@ -1879,6 +1885,26 @@ b
         assert!(engine.active_csp().is_empty());
         std::fs::remove_dir_all(&temp).ok();
     }
+    #[test]
+    fn test_queries_global_reads_the_result_of_the_page_language() {
+        let handle = new_queries_handle();
+        let engine =
+            ThemeEngine::new(Path::new("themes-none"), "none").with_queries(handle.clone());
+        engine.register_template("q.html", "{{ queries.names[0] }}|{{ queries.only_ja[0] }}");
+        let mut map = serde_json::Map::new();
+        map.insert("names".into(), serde_json::json!(["ja"]));
+        map.insert("names@en".into(), serde_json::json!(["en"]));
+        map.insert("only_ja".into(), serde_json::json!(["x"]));
+        *handle.write().unwrap() = Arc::new(map);
+        let ctx = PageRenderContext::default();
+        assert_eq!(engine.render("q.html", &ctx).unwrap().trim(), "ja|x");
+        // 言語の接頭辞の下では、その言語の結果。無い名前は原文の言語の結果
+        assert_eq!(
+            engine.render_in("en", "q.html", &ctx).unwrap().trim(),
+            "en|x"
+        );
+    }
+
     #[test]
     fn test_queries_global_reads_the_latest_results_without_rebuilding() {
         let handle = new_queries_handle();

@@ -35,8 +35,8 @@ pub use commerce::{
 };
 
 pub use entity::{
-    new_queries_snapshot, ContentSummary, LanguageLink, PageRenderContext, Pagination, PostContext,
-    PublishedContent, QueriesSnapshot,
+    new_queries_snapshot, query_result, query_result_key, ContentSummary, LanguageLink,
+    PageRenderContext, Pagination, PostContext, PublishedContent, QueriesSnapshot,
 };
 
 pub use error::{AegisError, Result};

@@ -404,7 +404,7 @@ select: [{ fn: count, as: n }]
         let service =
             crate::queries::QueryService::load(&dst_cfg.queries, &queries_dir, &schemas).unwrap();
         let rows = after
-            .run_query(&service.definitions()[0], &schema, 100)
+            .run_query(&service.definitions()[0], &schema, 100, "")
             .await
             .unwrap();
         match rows {

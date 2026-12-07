@@ -191,15 +191,17 @@ impl QueryService {
             .definitions
             .iter()
             .filter(|d| content_type.is_none_or(|t| reads_type(d, &schemas, t)));
+        let locales = result_locales(state);
         for def in targets {
-            let ticket = self.started.fetch_add(1, Ordering::SeqCst) + 1;
-            match self.run_one(state, &schemas, def).await {
-                Ok(result) => self.apply(&def.name, ticket, result),
-                Err(e) => tracing::warn!(
-                    "Query '{}' failed (keeping the last result): {}",
-                    def.name,
-                    e
-                ),
+            for locale in &locales {
+                let ticket = self.started.fetch_add(1, Ordering::SeqCst) + 1;
+                let key = aegis_core::query_result_key(&def.name, locale);
+                match self.run_one(state, &schemas, def, locale).await {
+                    Ok(result) => self.apply(&key, ticket, result),
+                    Err(e) => {
+                        tracing::warn!("Query '{}' failed (keeping the last result): {}", key, e)
+                    }
+                }
             }
         }
     }
@@ -216,11 +218,14 @@ impl QueryService {
         *guard = Arc::new(next);
     }
 
+    /// `locale`（空は原文の言語）の結果を計算する。翻訳先の言語は、同じ検索を原文の値でして、
+    /// 文章（タイトル・slug・翻訳する値・参照先の名前）をその言語のものに差し替える
     async fn run_one(
         &self,
         state: &AppState,
         schemas: &HashMap<String, SchemaDefinition>,
         def: &QueryDefinition,
+        locale: &str,
     ) -> Result<Value> {
         let schema = schemas.get(&def.from).ok_or_else(|| {
             AegisError::Schema(format!(
@@ -233,20 +238,26 @@ impl QueryService {
             .acquire()
             .await
             .map_err(|e| AegisError::Database(e.to_string()))?;
+        // `fallback = "hide"` では、その言語の翻訳版がある原文だけ。`default` では、翻訳の無いものは原文のまま出す
+        let translated_in = if state.config.i18n.fallback == crate::i18n::Fallback::Hide {
+            locale
+        } else {
+            ""
+        };
         let work = async {
             let rows = state
                 .db
-                .run_query(def, schema, self.config.max_limit)
+                .run_query(def, schema, self.config.max_limit, translated_in)
                 .await?;
             match rows {
-                QueryRows::Rows(rows) => {
-                    aggregate_to_json(state.db.as_ref(), schemas, schema, def, rows).await
-                }
+                QueryRows::Rows(rows) => aggregate_to_json(state, schemas, schema, def, rows).await,
                 QueryRows::Records(records) => Ok(Value::Array(
                     list_to_json(state, schemas, schema, records).await,
                 )),
             }
         };
+        // 参照先の名前などを、その言語で読む（`i18n::current()` を使う処理のため）
+        let work = crate::i18n::scope(locale.to_string(), work);
         tokio::time::timeout(Duration::from_millis(self.config.timeout_ms), work)
             .await
             .map_err(|_| {
@@ -256,6 +267,22 @@ impl QueryService {
                 ))
             })?
     }
+}
+
+/// 結果を持つ言語（空は原文の言語）。多言語が無効なら原文の言語だけ
+fn result_locales(state: &AppState) -> Vec<String> {
+    let config = &state.config.i18n;
+    let mut locales = vec![String::new()];
+    if config.enabled() {
+        locales.extend(
+            config
+                .locales
+                .iter()
+                .filter(|l| **l != config.default_locale)
+                .cloned(),
+        );
+    }
+    locales
 }
 
 /// クエリの結果が `content_type` のコンテンツで変わりうるか。`from` のほか、結果に参照先の
@@ -312,7 +339,7 @@ pub async fn prepare_columns_of(
 
 /// リレーション列の `group_by` の値を、参照先の `{id, title, slug}` にする（`IN (...)` で 1 回にまとめて解決）
 async fn aggregate_to_json(
-    db: &dyn DatabaseAdapter,
+    state: &AppState,
     schemas: &HashMap<String, SchemaDefinition>,
     schema: &SchemaDefinition,
     def: &QueryDefinition,
@@ -341,9 +368,12 @@ async fn aggregate_to_json(
         if ids.is_empty() {
             continue;
         }
-        let found = db
+        let mut found = state
+            .db
             .resolve_published_relations(target_schema, &target.field, &ids)
             .await?;
+        // 参照先の名前と slug は、今の言語の翻訳版のもの（原文の言語なら何もしない）
+        crate::i18n::localize_relations(state, std::slice::from_mut(&mut found)).await;
         for row in &mut rows {
             if let Some(id) = row.get(key).and_then(Value::as_str).map(str::to_string) {
                 let resolved = match found.get(&id) {
@@ -365,11 +395,25 @@ async fn list_to_json(
     schema: &SchemaDefinition,
     records: Vec<aegis_db::ContentRecord>,
 ) -> Vec<Value> {
-    let base = state
+    let mut base = state
         .config
         .server
         .normalized_base_path()
         .unwrap_or_default();
+    // 翻訳先の言語は、その言語の公開中の翻訳版に差し替える（無ければ原文のまま。`fallback = "hide"` の
+    // ときは、SQL がすでに翻訳版のある原文だけにしている）。リンクは言語の接頭辞つき
+    let locale = crate::i18n::current();
+    let mut records = records;
+    if !locale.is_empty() {
+        for record in &mut records {
+            if let Some(translation) =
+                crate::i18n::translation_of(state, schema, &record.id, &locale).await
+            {
+                *record = translation;
+            }
+        }
+        base = format!("{base}/{locale}");
+    }
     // 公開中の参照先を、リレーション列ごとに 1 回で解決する
     let mut relations: Vec<Map<String, Value>> = vec![Map::new(); records.len()];
     for (field, target) in schema.relation_fields() {
@@ -391,13 +435,14 @@ async fn list_to_json(
         if ids.is_empty() {
             continue;
         }
-        let Ok(found) = state
+        let Ok(mut found) = state
             .db
             .resolve_published_relations(target_schema, &target.field, &ids)
             .await
         else {
             continue;
         };
+        crate::i18n::localize_relations(state, std::slice::from_mut(&mut found)).await;
         for (i, r) in refs.iter().enumerate() {
             if let Some(hit) = r.as_ref().and_then(|id| found.get(id)) {
                 relations[i].insert(
@@ -461,19 +506,26 @@ pub async fn handle_event(state: &AppState, content_type: &str) {
     state.queries.refresh(state, Some(content_type)).await;
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQueriesParams {
+    /// 結果の言語（`[i18n].locales`。省略は原文の言語）。結果を持たない言語は原文の言語のもの
+    pub locale: Option<String>,
+}
+
 /// `GET /api/v1/queries`: 定義されたクエリの一覧と、サーバーが保持している現在の結果を返す（`viewer` 以上）
 pub async fn list_queries(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
     _session: crate::auth::ViewerSession,
+    axum::extract::Query(params): axum::extract::Query<ListQueriesParams>,
 ) -> impl axum::response::IntoResponse {
     let snapshot = state.queries.snapshot();
+    let locale = params.locale.unwrap_or_default();
     let queries: Vec<Value> = state
         .queries
         .definitions()
         .iter()
         .map(|def| {
-            let rows = snapshot
-                .get(&def.name)
+            let rows = aegis_core::query_result(&snapshot, &def.name, &locale)
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new()));
             json!({

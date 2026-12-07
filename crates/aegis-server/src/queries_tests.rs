@@ -418,7 +418,7 @@ select: [{ fn: count, as: n }]
 
     let service = QueryService::load(&config, &with_query, &schemas).unwrap();
     let rows = db
-        .run_query(&service.definitions()[0], &schema, 100)
+        .run_query(&service.definitions()[0], &schema, 100, "")
         .await
         .unwrap();
     let aegis_db::published_exec::QueryRows::Rows(rows) = rows else {
@@ -445,4 +445,134 @@ async fn a_broken_query_stops_the_server_from_starting() {
         .expect("must be refused")
         .to_string();
     assert!(err.contains("use 'is_null'"), "{err}");
+}
+
+/// 翻訳先の言語の結果: `fallback = "hide"` では翻訳版のある原文だけ（文章は翻訳版のもの）、
+/// `default` では全部（翻訳のあるものは翻訳版）。原文の言語の結果は変わらない
+#[tokio::test]
+async fn queries_have_a_result_per_language() {
+    for (fallback, expected_count) in [
+        (crate::i18n::Fallback::Hide, 1),
+        (crate::i18n::Fallback::Default, 2),
+    ] {
+        let schema = SchemaLoader::load_from_str(
+            "content_type: product\nlabel: P\nfields:\n  - name: price\n    type: integer\n    required: true\n  - name: brand\n    type: string\n  - name: on_sale\n    type: boolean\n",
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let queries_dir = dir.path().join("queries");
+        std::fs::create_dir_all(&queries_dir).unwrap();
+        std::fs::write(
+            queries_dir.join("how_many.yaml"),
+            "name: how_many\nfrom: product\nselect: [{ fn: count, as: n }]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            queries_dir.join("all_products.yaml"),
+            "name: all_products\nfrom: product\norder_by: [{ field: published_at, dir: asc }]\n",
+        )
+        .unwrap();
+        let mut config = AegisConfig::default();
+        config.i18n.default_locale = "ja".to_string();
+        config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+        config.i18n.fallback = fallback;
+        let mut state = test_app_state(config, PluginSupervisor::new(), vec![schema.clone()]).await;
+        let schemas = state.schemas.read().await.clone();
+        let service =
+            Arc::new(QueryService::load(&state.config.queries, &queries_dir, &schemas).unwrap());
+        state.queries = service.clone();
+        let state = Arc::new(state);
+        state.queries.prepare(&state).await.unwrap();
+
+        let publish = |record: ContentRecord| {
+            let state = state.clone();
+            let schema = schema.clone();
+            async move {
+                let version = ContentVersionRecord {
+                    content_type: record.content_type.clone(),
+                    content_id: record.id.clone(),
+                    revision: 0,
+                    snapshot_json: serde_json::to_string(&record).unwrap(),
+                    created_at: record.updated_at.clone(),
+                    created_by: None,
+                    change_note: None,
+                };
+                state
+                    .db
+                    .insert_content_with_versions(
+                        &schema,
+                        &record,
+                        &[version],
+                        ContentPublicationChange::PublishVersion(0),
+                    )
+                    .await
+                    .unwrap();
+            }
+        };
+        publish(product("a1", "A", 1000, true, 1)).await;
+        publish(product("a2", "B", 500, false, 2)).await;
+        // a1 の英語の翻訳版（公開中）
+        let mut en = product("a1-en", "A", 1000, true, 1);
+        en.title = "Product A one".to_string();
+        en.slug = "product-a-one".to_string();
+        en.locale = "en".to_string();
+        en.source_id = Some("a1".to_string());
+        en.source_revision = Some(0);
+        publish(en).await;
+        state.queries.refresh(&state, None).await;
+
+        let snapshot = state.queries.snapshot();
+        let count = |key: &str| snapshot[key][0]["n"].as_i64().unwrap();
+        assert_eq!(count("how_many"), 2, "原文の言語は変わらない");
+        assert_eq!(count("how_many@en"), expected_count, "{fallback:?}");
+        // 一覧: 原文の言語は原文、英語は翻訳版の文章とリンク（翻訳の無いものは原文のまま）
+        let titles = |key: &str| -> Vec<String> {
+            snapshot[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["title"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(titles("all_products"), ["Product a1", "Product a2"]);
+        let en_titles = titles("all_products@en");
+        assert_eq!(en_titles.len(), expected_count as usize);
+        assert_eq!(en_titles[0], "Product A one");
+        let first = &snapshot["all_products@en"][0];
+        assert_eq!(first["slug"], "product-a-one");
+        assert!(first["fields"]["url"].as_str().unwrap().contains("/en/"));
+        if expected_count == 2 {
+            assert_eq!(en_titles[1], "Product a2");
+        }
+
+        // 原文を取り下げると、英語の結果からも消える（翻訳版が公開のままでも）
+        let mut draft = product("a1", "A", 1000, true, 1);
+        draft.status = "draft".to_string();
+        let version = ContentVersionRecord {
+            content_type: draft.content_type.clone(),
+            content_id: draft.id.clone(),
+            revision: 0,
+            snapshot_json: serde_json::to_string(&draft).unwrap(),
+            created_at: draft.updated_at.clone(),
+            created_by: None,
+            change_note: None,
+        };
+        state
+            .db
+            .update_content_with_versions(
+                &schema,
+                &draft,
+                &[version],
+                ContentPublicationChange::Unpublish,
+            )
+            .await
+            .unwrap();
+        state.queries.refresh(&state, None).await;
+        let snapshot = state.queries.snapshot();
+        assert_eq!(snapshot["how_many"][0]["n"], 1);
+        assert_eq!(
+            snapshot["how_many@en"][0]["n"],
+            if expected_count == 1 { 0 } else { 1 }
+        );
+    }
 }

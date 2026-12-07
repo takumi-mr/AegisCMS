@@ -704,12 +704,15 @@ pub trait DatabaseAdapter:
     }
 
     /// 検証済みの宣言的クエリを実行する（`max_limit` は行数の上限）。
-    /// 集計は行の JSON、`select` 省略は公開版のレコードを返す
+    /// 集計は行の JSON、`select` 省略は公開版のレコードを返す。
+    /// `translated_in` が空でなければ、その言語の公開中の翻訳版がある原文だけを対象にする
+    /// （値は原文のもの。翻訳版の文章に直すのは呼び出し側）
     async fn run_query(
         &self,
         _query: &aegis_schema::QueryDefinition,
         _schema: &SchemaDefinition,
         _max_limit: usize,
+        _translated_in: &str,
     ) -> Result<published_exec::QueryRows> {
         Err(AegisError::Database(
             "This database adapter does not support declarative queries".into(),

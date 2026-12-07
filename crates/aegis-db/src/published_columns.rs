@@ -408,6 +408,7 @@ pub fn build_query(
     table: &PublishedTable,
     dialect: SqlDialect,
     max_limit: usize,
+    translated_in: &str,
 ) -> Result<BuiltQuery> {
     let col_type = |name: &str| -> Result<FieldType> {
         resolve_column(schema, name)
@@ -429,6 +430,14 @@ pub fn build_query(
     for (field, cond) in &def.conditions {
         let ty = col_type(field)?;
         b.condition(&format!("s.{field}"), ty, cond, &mut wheres);
+    }
+    // 言語を指すときは、その言語の公開中の翻訳版がある原文だけ（翻訳版は副表に入れず、原文の値で数える）
+    if !translated_in.is_empty() {
+        let locale_ph = b.bind(PubValue::Text(translated_in.to_string()));
+        wheres.push(format!(
+            "EXISTS (SELECT 1 FROM {} t JOIN _aegis_content_publications tp ON tp.content_id = t.id WHERE t.i18n_source_id = p.content_id AND tp.content_type = p.content_type AND tp.i18n_locale = {locale_ph} AND tp.status = 'published')",
+            schema.table_name()
+        ));
     }
     let limit = def.limit.unwrap_or(max_limit).min(max_limit);
     let join = format!(
@@ -721,6 +730,7 @@ mod tests {
             p.get("product").unwrap(),
             SqlDialect::Postgres,
             100,
+            "",
         )
         .unwrap();
         assert_eq!(
@@ -752,6 +762,7 @@ mod tests {
             p.get("product").unwrap(),
             SqlDialect::MySql,
             100,
+            "",
         )
         .unwrap();
         assert!(my.sql.contains("CAST(SUM(s.price) AS SIGNED)") && my.sql.contains("AS CHAR)"));
@@ -768,6 +779,7 @@ mod tests {
             p.get("product").unwrap(),
             SqlDialect::Sqlite,
             3,
+            "",
         )
         .unwrap();
         assert!(built.sql.starts_with("SELECT v.snapshot_json, p.status, p.published_at, p.unpublish_at, p.updated_at FROM _aegis_published_product s"));
@@ -777,6 +789,43 @@ mod tests {
             .sql
             .contains("(s.price) IS NULL ASC, s.price ASC, p.content_id DESC LIMIT 3"));
         assert_eq!(built.mode, QueryMode::List);
+    }
+
+    #[test]
+    fn a_language_keeps_the_sources_that_have_a_published_translation() {
+        let q = query(
+            "name: c
+from: product
+where: { price: { gte: 10 } }
+select: [{ fn: count, as: n }]
+",
+        );
+        let p = plan(&q);
+        let built = build_query(
+            &q,
+            &schema(),
+            p.get("product").unwrap(),
+            SqlDialect::Postgres,
+            100,
+            "en",
+        )
+        .unwrap();
+        // 言語の条件は最後に足し、バインドも SQL に現れる順
+        assert!(built.sql.contains(
+            "s.price >= $2 AND EXISTS (SELECT 1 FROM content_product t JOIN _aegis_content_publications tp ON tp.content_id = t.id WHERE t.i18n_source_id = p.content_id AND tp.content_type = p.content_type AND tp.i18n_locale = $3 AND tp.status = 'published')"
+        ), "{}", built.sql);
+        assert_eq!(built.binds.last(), Some(&PubValue::Text("en".into())));
+        // 空なら条件を足さない
+        let plain = build_query(
+            &q,
+            &schema(),
+            p.get("product").unwrap(),
+            SqlDialect::Postgres,
+            100,
+            "",
+        )
+        .unwrap();
+        assert!(!plain.sql.contains("EXISTS"));
     }
 
     #[test]

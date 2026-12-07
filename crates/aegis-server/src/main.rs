@@ -1252,11 +1252,12 @@ async fn run_server() -> anyhow::Result<()> {
             app_state.plugin_settings = plugin_settings;
             app_state.public_path_files = Arc::new(public_path_files);
             app_state.queries = query_service.clone();
-            app_state
-                .supervisor
-                .write()
-                .await
-                .set_queries(query_service.handle());
+            {
+                let mut supervisor = app_state.supervisor.write().await;
+                supervisor.set_queries(query_service.handle());
+                // `on-render-page` のプラグインには、そのページの言語のクエリの結果を渡す
+                supervisor.set_queries_locale(Arc::new(i18n::current));
+            }
             app_state.bus = bus;
             app_state.plugin_registry = Arc::new(plugin_registry::PluginRegistry::new(
                 plugin_loader,
