@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use aegis_core::CacheBackend;
 use aegis_core::{
     AuditAction, AuditEvent, AuditSink, NotificationEvent, Notifier, Recipient, Result,
 };
@@ -23,6 +24,8 @@ pub struct AuditNotificationSink {
     notifier: OnceLock<Arc<dyn Notifier>>,
     /// ルールごとの直近 1 時間の通知時刻（`max_per_hour` の判定）
     sent: Mutex<Vec<VecDeque<Instant>>>,
+    /// 複数台のときの、全台で合計する通知の数
+    shared: Option<Arc<dyn CacheBackend>>,
 }
 
 impl AuditNotificationSink {
@@ -32,7 +35,29 @@ impl AuditNotificationSink {
             rules,
             notifier: OnceLock::new(),
             sent: Mutex::new(sent),
+            shared: None,
         }
+    }
+
+    /// `max_per_hour` を、`cache` を共有する全サーバーの合計で数える。数え方は、最初の通知から
+    /// 1 時間の区切り（このサーバーだけで数えるときは直近 1 時間）
+    pub fn with_shared_counter(mut self, cache: Arc<dyn CacheBackend>) -> Self {
+        self.shared = Some(cache);
+        self
+    }
+
+    /// 上限を超えていなければ数えて `true`。共有のキャッシュが使えなければ、このサーバーだけで数える
+    async fn within_limit(&self, index: usize) -> bool {
+        let rule = &self.rules[index];
+        if let Some(cache) = self.shared.as_ref().filter(|_| rule.max_per_hour > 0) {
+            // ルールは全サーバーで同じ設定なので、順番で見分けられる
+            let key = format!("notify:audit-rule:{index}:{}", rule.action.as_str());
+            match cache.increment(&key, Some(HOUR.as_secs())).await {
+                Ok(count) => return count <= u64::from(rule.max_per_hour),
+                Err(e) => tracing::warn!("Could not count audit notifications in the cache: {e}"),
+            }
+        }
+        self.allow(index, Instant::now())
     }
 
     /// 通知の送り先を設定する（1 回だけ）
@@ -105,7 +130,7 @@ impl AuditSink for AuditNotificationSink {
         let Some(notifier) = self.notifier.get() else {
             return Ok(());
         };
-        if !self.allow(index, Instant::now()) {
+        if !self.within_limit(index).await {
             tracing::warn!(
                 "Audit notification for {} skipped: more than {} in the last hour",
                 event.action.as_str(),
@@ -243,5 +268,28 @@ mod tests {
             .event(AuditAction::NotificationSend, AuditOutcome::Failure);
         sink.record(&delivery).await.unwrap();
         assert_eq!(notifier.0.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn servers_sharing_a_cache_share_the_hourly_limit() {
+        let cache: Arc<dyn CacheBackend> = Arc::new(aegis_cache::MemoryCacheBackend::new());
+        let notifier = Arc::new(Recording::default());
+        let server = || {
+            let sink = AuditNotificationSink::new(vec![AuditRule {
+                max_per_hour: 3,
+                ..rule(AuditAction::AccessDenied)
+            }])
+            .with_shared_counter(cache.clone());
+            sink.attach(notifier.clone());
+            sink
+        };
+        let (first, second) = (server(), server());
+        let denied = aegis_audit::AuditOrigin::default()
+            .event(AuditAction::AccessDenied, AuditOutcome::Denied);
+        for _ in 0..3 {
+            first.record(&denied).await.unwrap();
+            second.record(&denied).await.unwrap();
+        }
+        assert_eq!(notifier.0.lock().unwrap().len(), 3);
     }
 }

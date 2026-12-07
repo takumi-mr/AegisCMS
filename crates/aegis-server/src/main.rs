@@ -1237,9 +1237,14 @@ async fn run_server() -> anyhow::Result<()> {
             let audit_notifications = (config.notifications.enabled
                 && !config.notifications.audit.rules.is_empty())
             .then(|| {
-                let sink = Arc::new(aegis_notify::AuditNotificationSink::new(
+                let mut sink = aegis_notify::AuditNotificationSink::new(
                     config.notifications.audit.rules.clone(),
-                ));
+                );
+                // 複数台では、通知の上限を全台の合計にする
+                if bus.reaches_other_servers() {
+                    sink = sink.with_shared_counter(cache.clone());
+                }
+                let sink = Arc::new(sink);
                 audit.add_sink(sink.clone());
                 sink
             });
