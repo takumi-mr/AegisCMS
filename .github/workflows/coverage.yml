@@ -1,6 +1,6 @@
 name: Coverage
 
-# テストの行カバレッジをクレートごとに測って、実行結果の要約（Job Summary）に出す。
+# テストの行カバレッジを、Rust はクレートごと、フロントエンドはディレクトリごとに測って、実行結果の要約（Job Summary）に出す。
 # 計測だけで、しきい値で落とすことはしない（どこが手薄かを数字で見るため）。
 # 計測つきで全テストを動かすので重い。PR ごとには動かさず、main への push と手動実行だけにする。
 on:
@@ -103,4 +103,59 @@ jobs:
         with:
           name: lcov
           path: target/lcov.info
+          retention-days: 30
+
+  frontend:
+    name: Frontend coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            admin/package-lock.json
+            plugin-builder/package-lock.json
+            theme-builder/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm --prefix admin ci
+          npm --prefix plugin-builder ci
+          npm --prefix theme-builder ci
+
+      # Admin Studio の Storybook のテストはブラウザで動く（ci.yml と同じキャッシュ）
+      - name: Cache Playwright browser for Storybook
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('admin/package-lock.json') }}
+
+      - name: Install Playwright browser for Storybook tests
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: admin
+        run: npx playwright install --with-deps chromium
+
+      - name: Run frontend tests with coverage
+        run: |
+          npm --prefix admin run test:coverage
+          npm --prefix plugin-builder run test:coverage
+          npm --prefix theme-builder run test:coverage
+
+      - name: Write the coverage summary
+        run: node scripts/frontend-coverage-summary.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the lcov reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcov-frontend
+          path: |
+            admin/coverage/lcov.info
+            plugin-builder/coverage/lcov.info
+            theme-builder/coverage/lcov.info
           retention-days: 30

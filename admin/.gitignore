@@ -27,3 +27,6 @@ storybook-static
 *.njsproj
 *.sln
 *.sw?
+
+# Coverage reports (npm run test:coverage)
+coverage
