@@ -211,10 +211,26 @@ pub(crate) async fn install_theme_package(
     let themes_dir = state.theme.themes_dir();
     let target_dir = themes_dir.join(&manifest.id);
 
-    // 一時ディレクトリにコピーしてから名前の付け替えで入れ替える（失敗しても元のテーマは残る）
-    let placed = super::package_dir::replace_package_dir(&pkg_root, &target_dir);
+    // 一時ディレクトリにコピーしてから名前の付け替えで入れ替える（失敗しても元のテーマは残る）。
+    // 複数台なら、先にほかのサーバー向けに保存する
+    let lock = state.package_lock.lock().await;
+    let placed = async {
+        let sha256 =
+            crate::package_sync::record(state, crate::package_sync::THEME, &manifest.id, bytes)
+                .await?;
+        super::package_dir::replace_package_dir(&pkg_root, &target_dir)
+            .map_err(InstallError::Internal)?;
+        if let Some(sha256) = &sha256 {
+            crate::package_sync::mark(themes_dir, &manifest.id, sha256);
+        }
+        Ok::<_, InstallError>(sha256.is_some())
+    }
+    .await;
+    drop(lock);
     let _ = std::fs::remove_dir_all(&temp_root);
-    placed.map_err(InstallError::Internal)?;
+    if placed? {
+        crate::cluster::announce(state, crate::cluster::TOPIC_PACKAGES, "").await;
+    }
 
     // 動いているテーマを入れ直した（更新した・設定の active が入れる前から指していた）ときは、読み直す。
     // 読み直さないと、コンパイル済みのテンプレート・CSP・文言が古いまま（無かったテーマは組み込みのまま）
@@ -259,7 +275,9 @@ pub(crate) async fn install_theme_package(
         }))
 }
 
-fn find_theme_package_root(dir: &std::path::Path) -> aegis_core::Result<std::path::PathBuf> {
+pub(crate) fn find_theme_package_root(
+    dir: &std::path::Path,
+) -> aegis_core::Result<std::path::PathBuf> {
     if dir.join("theme.json").is_file() {
         return Ok(dir.to_path_buf());
     }

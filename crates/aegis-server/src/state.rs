@@ -70,6 +70,8 @@ pub struct AppState {
     pub(crate) system_update_lock: Arc<tokio::sync::Mutex<()>>,
     /// テーマの切り替え（保存とメモリの入れ替え）を 1 つずつにする
     pub(crate) theme_switch_lock: Arc<tokio::sync::Mutex<()>>,
+    /// パッケージの導入と、ほかのサーバーからの取り込みを 1 つずつにする
+    pub(crate) package_lock: Arc<tokio::sync::Mutex<()>>,
     /// 外部 IdP ログイン（`[auth.oidc]`）。無効なら `None`
     pub oidc: Option<SsoLogin>,
     /// 外部 IdP ログイン（`[auth.saml]`）。無効なら `None`
@@ -211,6 +213,7 @@ impl AppState {
             system: Arc::new(std::sync::RwLock::new(SystemOverrides::default())),
             system_update_lock: Arc::new(tokio::sync::Mutex::new(())),
             theme_switch_lock: Arc::new(tokio::sync::Mutex::new(())),
+            package_lock: Arc::new(tokio::sync::Mutex::new(())),
             oidc: None,
             saml: None,
             commerce: None,
