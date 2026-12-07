@@ -105,6 +105,8 @@ macro_rules! register_plugin {
         }
 
         #[no_mangle]
+        /// 失敗したら 0（長さ 0 = 変更なし）を返す。入力の領域は読んだときに解放しているので、
+        /// `(ptr, len)` を返してはいけない
         pub extern "C" fn transform_content_ast(ptr: i32, len: i32) -> i64 {
             unsafe {
                 let in_bytes = $crate::abi::read_bytes_from_host(ptr, len);
@@ -113,7 +115,7 @@ macro_rules! register_plugin {
                         Ok(b) => b,
                         Err(e) => {
                             $crate::log_error!("Failed to deserialize BlockNode list: {}", e);
-                            return $crate::abi::pack_ptr_len(ptr, len);
+                            return 0;
                         }
                     };
 
@@ -126,12 +128,12 @@ macro_rules! register_plugin {
                         Ok(out_bytes) => $crate::abi::write_bytes_to_host(out_bytes),
                         Err(e) => {
                             $crate::log_error!("Failed to serialize updated BlockNode list: {}", e);
-                            $crate::abi::pack_ptr_len(ptr, len)
+                            0
                         }
                     },
                     Err(e) => {
                         $crate::log_error!("Plugin transform_content_ast error: {}", e);
-                        $crate::abi::pack_ptr_len(ptr, len)
+                        0
                     }
                 }
             }
@@ -245,6 +247,8 @@ macro_rules! register_plugin {
         }
 
         #[no_mangle]
+        /// 失敗したら 0（長さ 0 = 変更なし）を返す。入力の領域は読んだときに解放しているので、
+        /// `(ptr, len)` を返してはいけない
         pub extern "C" fn on_render_page(ptr: i32, len: i32) -> i64 {
             unsafe {
                 let in_bytes = $crate::abi::read_bytes_from_host(ptr, len);
@@ -253,7 +257,7 @@ macro_rules! register_plugin {
                         Ok(c) => c,
                         Err(e) => {
                             $crate::log_error!("Failed to deserialize PageRenderContext: {}", e);
-                            return $crate::abi::pack_ptr_len(ptr, len);
+                            return 0;
                         }
                     };
 
@@ -266,12 +270,12 @@ macro_rules! register_plugin {
                                 "Failed to serialize updated PageRenderContext: {}",
                                 e
                             );
-                            $crate::abi::pack_ptr_len(ptr, len)
+                            0
                         }
                     },
                     Err(e) => {
                         $crate::log_error!("Plugin on_render_page error: {}", e);
-                        $crate::abi::pack_ptr_len(ptr, len)
+                        0
                     }
                 }
             }

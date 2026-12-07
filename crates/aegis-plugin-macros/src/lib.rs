@@ -113,6 +113,8 @@ pub fn aegis_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
         }
 
         #[no_mangle]
+        /// 失敗したら 0（長さ 0 = 変更なし）を返す。入力の領域は読んだときに解放しているので、
+        /// `(ptr, len)` を返してはいけない
         pub extern "C" fn transform_content_ast(ptr: i32, len: i32) -> i64 {
             unsafe {
                 let in_bytes = ::aegis_plugin_sdk::abi::read_bytes_from_host(ptr, len);
@@ -120,7 +122,7 @@ pub fn aegis_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
                     Ok(b) => b,
                     Err(e) => {
                         ::aegis_plugin_sdk::log_error!("Failed to deserialize BlockNode list: {}", e);
-                        return ::aegis_plugin_sdk::abi::pack_ptr_len(ptr, len);
+                        return 0;
                     }
                 };
 
@@ -130,12 +132,12 @@ pub fn aegis_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
                         Ok(out_bytes) => ::aegis_plugin_sdk::abi::write_bytes_to_host(out_bytes),
                         Err(e) => {
                             ::aegis_plugin_sdk::log_error!("Failed to serialize updated BlockNode list: {}", e);
-                            ::aegis_plugin_sdk::abi::pack_ptr_len(ptr, len)
+                            0
                         }
                     },
                     Err(e) => {
                         ::aegis_plugin_sdk::log_error!("Plugin transform_content_ast error: {}", e);
-                        ::aegis_plugin_sdk::abi::pack_ptr_len(ptr, len)
+                        0
                     }
                 }
             }
@@ -212,6 +214,8 @@ pub fn aegis_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
         }
 
         #[no_mangle]
+        /// 失敗したら 0（長さ 0 = 変更なし）を返す。入力の領域は読んだときに解放しているので、
+        /// `(ptr, len)` を返してはいけない
         pub extern "C" fn on_render_page(ptr: i32, len: i32) -> i64 {
             unsafe {
                 let in_bytes = ::aegis_plugin_sdk::abi::read_bytes_from_host(ptr, len);
@@ -219,7 +223,7 @@ pub fn aegis_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
                     Ok(c) => c,
                     Err(e) => {
                         ::aegis_plugin_sdk::log_error!("Failed to deserialize PageRenderContext: {}", e);
-                        return ::aegis_plugin_sdk::abi::pack_ptr_len(ptr, len);
+                        return 0;
                     }
                 };
 
@@ -229,12 +233,12 @@ pub fn aegis_plugin(_attr: TokenStream, item: TokenStream) -> TokenStream {
                         Ok(out_bytes) => ::aegis_plugin_sdk::abi::write_bytes_to_host(out_bytes),
                         Err(e) => {
                             ::aegis_plugin_sdk::log_error!("Failed to serialize updated PageRenderContext: {}", e);
-                            ::aegis_plugin_sdk::abi::pack_ptr_len(ptr, len)
+                            0
                         }
                     },
                     Err(e) => {
                         ::aegis_plugin_sdk::log_error!("Plugin on_render_page error: {}", e);
-                        ::aegis_plugin_sdk::abi::pack_ptr_len(ptr, len)
+                        0
                     }
                 }
             }
