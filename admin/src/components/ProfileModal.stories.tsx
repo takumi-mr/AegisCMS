@@ -76,19 +76,17 @@ export const TurnsTwoFactorOnAndOff: Story = {
   play: async ({ args, canvasElement }) => {
     const dialog = await dialogOf(canvasElement);
     await userEvent.click(dialog.getByRole('button', { name: 'Set Up Two-Factor Authentication' }));
-    await userEvent.type(await dialog.findByPlaceholderText('123456'), '000111');
-    // The 2FA inputs have no accessible name (the visible text is not tied to them)
-    const confirmPassword = () =>
-      canvasElement.ownerDocument.querySelector(
-        'input[required][autocomplete="current-password"]'
-      ) as HTMLInputElement;
-    await userEvent.type(confirmPassword(), 'pw');
+    await userEvent.type(
+      await dialog.findByRole('textbox', { name: /Enter the 6-digit code/ }),
+      '000111'
+    );
+    await userEvent.type(dialog.getByLabelText(/password to confirm it is you/), 'pw');
     await userEvent.click(dialog.getByRole('button', { name: 'Verify & Enable' }));
     await expect(await dialog.findByText('aaaa-1111')).toBeVisible();
     await userEvent.click(dialog.getByRole('button', { name: 'I have saved them (Done)' }));
 
     await userEvent.click(dialog.getByRole('button', { name: 'Disable' }));
-    await userEvent.type(confirmPassword(), 'pw');
+    await userEvent.type(dialog.getByLabelText(/password to disable two-factor/), 'pw');
     await userEvent.click(dialog.getByRole('button', { name: 'Disable 2FA' }));
     await waitFor(() =>
       expect(args.onShowToast).toHaveBeenCalledWith('Two-factor authentication has been disabled')

@@ -351,6 +351,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   placeholder="123456"
                   maxLength={10}
                   autoComplete="one-time-code"
+                  aria-label={t('profile.twoFactor.enterCode')}
                   required
                 />
               </Field>
@@ -360,6 +361,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   value={setupPassword}
                   onChange={(e) => setSetupPassword(e.target.value)}
                   autoComplete="current-password"
+                  aria-label={t('profile.twoFactor.enterPassword')}
                   required
                 />
               </Field>
@@ -399,6 +401,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   value={disablePassword}
                   onChange={(e) => setDisablePassword(e.target.value)}
                   autoComplete="current-password"
+                  aria-label={t('profile.twoFactor.confirmDisablePrompt')}
                   required
                 />
               </Field>
