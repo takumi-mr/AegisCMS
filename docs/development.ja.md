@@ -57,12 +57,12 @@ AegisCMS の開発環境、検証、ビルド、CI、Docker イメージにつ�
 
 `main` への push と PR で次を実行します。
 
-| ジョブ        | 内容                                                                                                        |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `rust-ci`     | `cargo fmt --check` → `cargo clippy --workspace -- -D warnings` → `cargo test --workspace`                  |
-| `frontend-ci` | `npm ci` → Prettier → oxlint → 型検査とビルド → Storybook のビルド                                          |
-| `admin-e2e`   | サーバーと Admin Studio をビルドして Playwright の E2E テスト（失敗時はレポートを成果物に残す）             |
-| `docker-ci`   | Docker イメージをビルド（上の 2 つと並列。GitHub Actions キャッシュ `type=gha`、プロファイル `ci-release`） |
+| ジョブ        | 内容                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rust-ci`     | `cargo fmt --check` → `cargo clippy --workspace -- -D warnings` → Wasm の作り直し → `cargo test --workspace`（PostgreSQL / MySQL / Redis の実機つき） |
+| `frontend-ci` | `npm ci` → Prettier → oxlint → 型検査とビルド → Storybook のビルド                                                                                    |
+| `admin-e2e`   | サーバーと Admin Studio をビルドして Playwright の E2E テスト（失敗時はレポートを成果物に残す）                                                       |
+| `docker-ci`   | Docker イメージをビルド（上の 2 つと並列。GitHub Actions キャッシュ `type=gha`、プロファイル `ci-release`）                                           |
 
 - `docker-ci` はビルドできるかの検証なので、LTO を省いた `ci-release` プロファイル（`--build-arg CARGO_PROFILE=ci-release`。最適化レベルは release と同じ）でビルドする。本番 release プロファイルは `lto = "thin"` / `codegen-units = 16`（Thin LTO）を採用しており、Fat LTO に比べてリンク・最適化時間を大幅に短縮しつつ本番同等の実行速度を維持する。
 - ライセンス一覧（`THIRD_PARTY_LICENSES.md` と `admin/src/data/licenses.json`）は、`license-list.yml` が依存の変更（`Cargo.lock`・`Cargo.toml`・`package-lock.json`）のたびに作り直して、差分があれば落とします。依存を変えたら `task licenses:generate` を実行してコミットします。
@@ -84,7 +84,7 @@ AegisCMS の開発環境、検証、ビルド、CI、Docker イメージにつ�
 
 TinyGo のビルドには、TinyGo 本体のほかに binaryen の `wasm-opt` が必要です（無いと `could not find wasm-opt, set the WASMOPT environment variable to override` で失敗します）。binaryen をインストールして PATH に入れるか、`WASMOPT` 環境変数に `wasm-opt` のパスを指定してください。Windows で実行ファイルが無いときは、`sdk/assemblyscript` で `npm ci` すると入る npm 版の `node_modules/binaryen/bin/wasm-opt`（Node.js のスクリプト）を `node` 経由で呼ぶ `.cmd` を作り、`WASMOPT` にそのパスを指定する方法もあります。
 
-ビルド済みの `plugin.wasm` はコミットしています。`crates/aegis-runtime/tests/sdk_plugins.rs` が全テンプレートを実ホストで実行するので、**SDK・テンプレート・公式プラグインを変えたら再ビルドしてコミット**してください（slack-notifier は SDK と無関係）。
+ビルド済みの `plugin.wasm` はコミットしています。`crates/aegis-runtime/tests/sdk_plugins.rs` が全テンプレートを実ホストで実行するので、**SDK・テンプレート・公式プラグインを変えたら再ビルドしてコミット**してください（slack-notifier は SDK と無関係）。CI の `rust-ci` は、Rust のテンプレートと `test-plugins/` を今のソースから作り直してからテストするので、コミットした版が古くても SDK の壊れ方に気づけます（AssemblyScript / TinyGo はコミットされた版を使います）。
 
 `sdk/` はテンプレートとサンプル、`plugins/` はインストール先です。`plugins/` に置いただけでは読み込まれず、`[plugins].enabled` に書いたものだけが有効になります（[architecture.md 10.2](architecture.ja.md#102-インストールと有効化-wasmpluginloader)）。
 
@@ -246,7 +246,7 @@ task docker:dbs:down
 ```
 
 - **自動スキップ機能**: コンテナが起動していない通常開発時（`task test` や `task check`）は、TCP ポートプローブ（タイムアウト 150ms）により実機テストが即座にスキップされ、全体のテスト実行速度を損ないません。
-- **CI では実行しない**: CI は PostgreSQL / MySQL を起動しないので、実機テストはすべてスキップされる。実機での確認はローカルの品質チェック（`task docker:dbs:up` のうえで `task test`）で行う。
+- **CI でも実行する**: `rust-ci` と `coverage.yml` は PostgreSQL / MySQL / Redis を起動し、接続先を `POSTGRES_URL` / `MYSQL_URL` / `REDIS_URL` で渡す。`rust-ci` は、実機テストが 1 つでも `Skipping ...` と出したら失敗にする。
 - **テストは共有の DB を直列に使う**: 実機テストは同じ `aegis_test` のテーブルを作り直すので、同じ DB を使うテストが並列に動くと互いのテーブルを壊す。aegis-server のテストは `test_support::POSTGRES_TEST_LOCK` / `MYSQL_TEST_LOCK` を握って 1 つずつ動かす。実機の DB を使うテストを足すときは、同じロックを取る。
 - **検証項目**:
     - `_aegis_orders` テーブルおよびインデックスの初期化
@@ -264,7 +264,7 @@ task docker:dbs:down
 
 1. `sqlite/`・`postgres/`・`mysql/` のそれぞれに、同じ番号・同じ名前の新しい手順（`NNNN_説明.sql`。前の番号の次）を足す。**公開した手順のファイルは書き換えない**。
 2. 方言の違いに注意する（型、`AUTOINCREMENT` 相当、索引の書き方。MySQL は `CREATE INDEX IF NOT EXISTS` が無く、DDL を途中で戻せない）。
-3. `cargo test -p aegis-db` で、3 つの方言の手順がそろっていることを確かめる。そのうえで **`task docker:dbs:up` → `task test:dbs` で、PostgreSQL・MySQL の実機でも流す**（CI は実機を起動しないので、実機の確認はここでしかできない）。
+3. `cargo test -p aegis-db` で、3 つの方言の手順がそろっていることを確かめる。そのうえで **`task docker:dbs:up` → `task test:dbs` で、PostgreSQL・MySQL の実機でも流す**（CI でも実行するが、PR を出す前に確かめる）。
 4. 統合テストで実機 DB を初期化して `init` で作り直すときは、`aegis_db::test_support::cleanup_postgres` / `cleanup_mysql` を実行する（`_sqlx_migrations` だけでなくマイグレーション管理下の全システムテーブルを一括で消すことで、マイグレーション 2 以降を再実行した際に列の重複エラーになるのを防ぐ）。
 
 ---
