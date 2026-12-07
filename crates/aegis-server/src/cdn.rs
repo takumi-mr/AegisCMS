@@ -2,6 +2,7 @@
 //! コンテンツ・設定の更新時における CDN キャッシュの無効化ヘルパー。
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use axum::{
     http::{header, HeaderValue, StatusCode},
@@ -12,6 +13,7 @@ pub use aegis_cache::CacheTags;
 use aegis_db::ResolvedRelation;
 
 use crate::state::AppState;
+use aegis_cache::CdnPurger;
 
 /// 公開ページの `200 OK` レスポンスに `[cdn]` 設定に基づいて `Cache-Tag`、`Surrogate-Key`、
 /// および `Cache-Control` ヘッダーを付与する。`[cdn].enabled = false` のときは何もしない。
@@ -151,17 +153,38 @@ pub fn content_invalidation_tags(
     tags
 }
 
+/// ほかのサーバーに変更が行き渡るのを待ってから、もう一度パージするまでの時間
+const REPURGE_DELAY: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(10)
+};
+
 /// 指定したタグを CDN からパージする（`[cdn].enabled = false` または `provider = "none"` なら何もしない）。
 /// 外部 CDN API の一時的なエラーは警告ログに記録し、呼び出し元のリクエストは失敗させない。
 pub async fn purge_tags(state: &AppState, tags: &CacheTags) {
     if !state.config.cdn.enabled || !state.cdn.is_enabled() || tags.is_empty() {
         return;
     }
-    if let Err(e) = state.cdn.purge_tags(tags.tags()).await {
+    purge_now(state.cdn.as_ref(), tags.tags()).await;
+    // 複数台では、ほかのサーバーが新しい値を読み込む前の応答を、CDN がもう一度覚えることがある。
+    // 行き渡る時間をおいて、もう一度パージする
+    if state.bus.reaches_other_servers() {
+        let cdn = state.cdn.clone();
+        let tags = tags.tags().to_vec();
+        tokio::spawn(async move {
+            tokio::time::sleep(REPURGE_DELAY).await;
+            purge_now(cdn.as_ref(), &tags).await;
+        });
+    }
+}
+
+async fn purge_now(cdn: &dyn CdnPurger, tags: &[String]) {
+    if let Err(e) = cdn.purge_tags(tags).await {
         tracing::warn!(
             "CDN cache purge failed (provider: {}, tags: {:?}): {}",
-            state.cdn.name(),
-            tags.tags(),
+            cdn.name(),
+            tags,
             e
         );
     }
@@ -230,6 +253,26 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::Json;
     use std::sync::Arc;
+
+    #[tokio::test]
+    async fn several_servers_purge_again_once_the_change_has_spread() {
+        let purger = Arc::new(RecordingCdnPurger::new());
+        let mut config = AegisConfig::default();
+        config.cdn.enabled = true;
+        let mut state = test_app_state(config, PluginSupervisor::new(), Vec::new()).await;
+        state.cdn = purger.clone();
+
+        purge_site_global(&state).await;
+        tokio::time::sleep(REPURGE_DELAY * 2).await;
+        assert_eq!(purger.take_batches().len(), 1);
+
+        state.bus = Arc::new(crate::test_support::SharedBus(Default::default()));
+        purge_site_global(&state).await;
+        let first = purger.take_batches();
+        assert_eq!(first.len(), 1);
+        tokio::time::sleep(REPURGE_DELAY * 2).await;
+        assert_eq!(purger.take_batches(), first);
+    }
 
     fn take_tags(purger: &RecordingCdnPurger) -> Vec<String> {
         purger.take_batches().into_iter().flatten().collect()

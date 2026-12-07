@@ -69,6 +69,7 @@ Build themes and plugins that you place by hand into the container image, or hav
 - **Health check**: `GET /health`. It only shows that the process answers; it says nothing about the database or Redis, so monitor those separately. Do not expose it to the internet.
 - **Metrics**: `/metrics` reports one instance. Scrape every instance and aggregate ([Audit log](audit.md)).
 - **Shutdown**: on `SIGTERM`, the server finishes the requests in progress and then stops.
+- **CDN** (`[cdn]`): so that the CDN does not keep a response made before the other instances picked up a change, each purge is repeated 10 seconds later. This doubles the calls to the CDN's API compared with a single instance.
 
 ## 4. How changes propagate
 

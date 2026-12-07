@@ -156,3 +156,21 @@ pub fn shared_captcha(
         targets,
     }
 }
+
+/// A bus that behaves like Redis (several servers), delivering only inside the test
+pub struct SharedBus(pub aegis_cache::MemoryEventBus);
+
+#[async_trait::async_trait]
+impl aegis_cache::EventBus for SharedBus {
+    async fn publish(&self, topic: &str, payload: &str) -> aegis_core::Result<()> {
+        self.0.publish(topic, payload).await
+    }
+
+    fn subscribe(&self) -> aegis_cache::BusSubscription {
+        self.0.subscribe()
+    }
+
+    fn reaches_other_servers(&self) -> bool {
+        true
+    }
+}

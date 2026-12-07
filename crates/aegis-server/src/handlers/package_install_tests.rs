@@ -435,24 +435,6 @@ async fn test_reinstalling_the_active_theme_reloads_it() {
     let _ = std::fs::remove_dir_all(&themes_dir);
 }
 
-/// A bus that behaves like Redis (several servers), delivering only inside the test
-struct SharedBus(aegis_cache::MemoryEventBus);
-
-#[async_trait::async_trait]
-impl aegis_cache::EventBus for SharedBus {
-    async fn publish(&self, topic: &str, payload: &str) -> aegis_core::Result<()> {
-        self.0.publish(topic, payload).await
-    }
-
-    fn subscribe(&self) -> aegis_cache::BusSubscription {
-        self.0.subscribe()
-    }
-
-    fn reaches_other_servers(&self) -> bool {
-        true
-    }
-}
-
 /// A server sharing `state`'s database but with its own, empty package directories
 fn another_server(state: &crate::state::AppState, dir: &std::path::Path) -> crate::state::AppState {
     let mut other = state.clone();
@@ -469,7 +451,9 @@ fn another_server(state: &crate::state::AppState, dir: &std::path::Path) -> crat
 async fn test_installed_packages_reach_the_other_servers() {
     let (state, token, _plugins, _themes) = test_site().await;
     let mut state = (*state).clone();
-    state.bus = Arc::new(SharedBus(aegis_cache::MemoryEventBus::new()));
+    state.bus = Arc::new(crate::test_support::SharedBus(
+        aegis_cache::MemoryEventBus::new(),
+    ));
     let state = Arc::new(state);
     let app = crate::app::router(&state.config, state.clone());
     let install = |path: &'static str, zip: Vec<u8>| {
