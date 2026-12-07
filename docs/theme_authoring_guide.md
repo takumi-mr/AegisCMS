@@ -400,7 +400,7 @@ The built-in default theme serves the Latin subsets of Plus Jakarta Sans and Jet
 
 1. Copy an existing theme (such as `default`, or an official one from [AegisCMS-Plugin](https://github.com/takumi-mr/AegisCMS-Plugin/tree/main/themes)) into `themes/` and change the directory name and the `id` in `theme.json`.
 2. Set `[theme].reload_templates = true` in the settings. Templates are reread on every render, so you can check without restarting the server (`false` in production). Assets such as CSS are served from files each time.
-3. Switch to the theme. Switch in Admin Studio's **Settings → Themes**, with `PUT /api/v1/themes/active` (`{"theme_id": "my-theme"}`, admin only), or with `[theme].active`.
+3. Switch to the theme. Switch in Admin Studio's **Settings → Themes**, with `PUT /api/v1/themes/active` (`{"theme_id": "my-theme"}`, admin only), or with `[theme].active`. A switch made in Admin Studio or with the API is saved in the database and takes precedence over `[theme].active` from then on.
 4. Check with a site that has content. Using the sample shop (`task demo:shop`, and `task demo:shop:seed` in another terminal; for steps see [examples/coffee-shop](../examples/coffee-shop)) gives you articles, static pages, products, and categories.
 
 ### `theme dev` (Check Quickly Without a DB)

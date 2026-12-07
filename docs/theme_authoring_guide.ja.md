@@ -400,7 +400,7 @@ latest_types = ["article", "works"]   # 記事と works をまとめて新着に
 
 1. `themes/` に既存のテーマ（`default` や、[AegisCMS-Plugin](https://github.com/takumi-mr/AegisCMS-Plugin/tree/main/themes) の公式のテーマなど）をコピーし、ディレクトリ名と `theme.json` の `id` を変える。
 2. 設定で `[theme].reload_templates = true` にする。描画のたびにテンプレートを読み直すので、サーバーを再起動せずに確かめられます（本番では `false`）。CSS などのアセットは毎回ファイルから配信されます。
-3. テーマを切り替える。Admin Studio の **Settings → Themes**、`PUT /api/v1/themes/active`（`{"theme_id": "my-theme"}`、admin のみ）、または `[theme].active` で切り替えます。
+3. テーマを切り替える。Admin Studio の **Settings → Themes**、`PUT /api/v1/themes/active`（`{"theme_id": "my-theme"}`、admin のみ）、または `[theme].active` で切り替えます。Admin Studio か API で切り替えると DB に保存し、以後は `[theme].active` より優先します。
 4. 中身のあるサイトで確かめる。サンプルショップ（`task demo:shop` と、別のターミナルで `task demo:shop:seed`。手順は [examples/coffee-shop](../examples/coffee-shop)）を使うと、記事・固定ページ・商品・カテゴリが揃います。
 
 ### `theme dev`（DB なしで素早く確かめる）
