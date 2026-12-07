@@ -229,7 +229,7 @@ Transforms the article body's block AST array. It runs on save and on the admin 
 - **Input**: a UTF-8 JSON-encoded `BlockNode[]` array
 - **Return value**: the transformed `BlockNode[]` array as UTF-8 JSON, packed into an `i64`
 - **Notes**:
-    - If you do not change the block array, you can pack and return the `(ptr, len)` passed in as is.
+    - If you do not change the block array, you can return `0` (length 0 = unchanged), or pack and return the `(ptr, len)` passed in as is. Never return `(ptr, len)` after freeing the input buffer: return `0` instead (the Rust SDK frees the buffer as it reads it, so it returns `0`).
     - It runs on every preview, so do not give it external side effects (HTTP requests or KVS writes).
 
 ### 4.3 `on_render_page`

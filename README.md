@@ -10,7 +10,7 @@
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-000000?logo=rust&logoColor=white">
   <img alt="WebAssembly plugins" src="https://img.shields.io/badge/plugins-WebAssembly-654FF0?logo=webassembly&logoColor=white">
   <img alt="Databases" src="https://img.shields.io/badge/DB-SQLite%20%7C%20PostgreSQL%20%7C%20MySQL-336791?logo=postgresql&logoColor=white">
-  <a href="#test-coverage"><img alt="Line coverage: 89.8%" src="https://img.shields.io/badge/coverage-89.8%25-brightgreen"></a>
+  <a href="#test-coverage"><img alt="Line coverage: 90.1%" src="https://img.shields.io/badge/coverage-90.1%25-brightgreen"></a>
   <a href="https://conventionalcommits.org"><img alt="Conventional Commits" src="https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?logo=conventionalcommits&logoColor=white"></a>
 </p>
 
@@ -73,7 +73,7 @@ AegisCMS is a single binary with a built-in database (SQLite), so a small server
 
 ## Test Coverage
 
-Line coverage across the Rust workspace is **89.8%** (85,798 / 95,491 lines, measured with `task coverage` / `cargo-llvm-cov`).
+Line coverage across the Rust workspace is **90.1%** (86,034 / 95,491 lines, measured with `task coverage` / `cargo-llvm-cov`).
 
 > [!NOTE]
 > Snapshot measured with `cargo llvm-cov --workspace --all-features` against live PostgreSQL, MySQL and Redis containers. Without them, those tests are skipped and the figure is lower. To include them, run `task docker:dbs:up && task coverage`. The frontends (Admin Studio and the builders) are not included.
@@ -91,6 +91,7 @@ Line coverage across the Rust workspace is **89.8%** (85,798 / 95,491 lines, mea
 | `(other)`             |        610 |        583 |     95.6% |
 | `aegis-members`       |      1,415 |      1,336 |     94.4% |
 | `aegis-auth`          |      5,159 |      4,837 |     93.8% |
+| `aegis-plugin-sdk`    |        743 |        696 |     93.7% |
 | `aegis-tags`          |        250 |        234 |     93.6% |
 | `aegis-theme`         |      2,032 |      1,901 |     93.6% |
 | `aegis-contact`       |      1,411 |      1,318 |     93.4% |
@@ -111,9 +112,8 @@ Line coverage across the Rust workspace is **89.8%** (85,798 / 95,491 lines, mea
 | `aegis-storage`       |        636 |        551 |     86.6% |
 | `aegis-db`            |      5,864 |      4,995 |     85.2% |
 | `aegis-plugin-dev`    |      1,759 |      1,494 |     84.9% |
-| `aegis-plugin-sdk`    |        743 |        462 |     62.2% |
-| `aegis-plugin-macros` |         16 |          8 |     50.0% |
-| **Total**             | **95,491** | **85,798** | **89.8%** |
+| `aegis-plugin-macros` |         16 |         10 |     62.5% |
+| **Total**             | **95,491** | **86,034** | **90.1%** |
 
 </details>
 
