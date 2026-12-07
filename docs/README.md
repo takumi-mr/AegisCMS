@@ -18,6 +18,7 @@ Refer to the most suitable document for what you want to know and for your role 
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------ |
 | [Installing (`install.md`)](install.md)                                    | Start with Docker, a Linux binary, or a Windows binary, and create the first administrator                  | Operators          |
 | [Publishing on the internet (`publish.md`)](publish.md)                    | HTTPS with the Caddy setup or your own reverse proxy                                                        | Operators          |
+| [Running several instances (`scaling.md`)](scaling.md)                     | Requirements for serving one site from several instances, how changes propagate, and upgrades               | Operators          |
 | [Backup and restore (`backup-restore.md`)](backup-restore.md)              | Taking, verifying and restoring backups                                                                     | Operators          |
 | [Moving from WordPress (`wordpress-migration.md`)](wordpress-migration.md) | Importing a WordPress export and carrying a theme over: posts, media, comments, redirects, template mapping | Operators          |
 | [Updating (`upgrade.md`)](upgrade.md)                                      | Updating Docker and binary installs, and going back                                                         | Operators          |
