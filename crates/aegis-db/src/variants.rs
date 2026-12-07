@@ -22,6 +22,40 @@ pub const PRODUCT_VARIANT_COLUMNS: [&str; 10] = [
     "updated_at",
 ];
 
+/// バリエーションの名前と属性の翻訳の表
+pub const PRODUCT_VARIANT_TRANSLATION_TABLE: &str = "_aegis_product_variant_translations";
+
+/// バリエーションの名前と属性の翻訳（1 行 = 1 バリエーション × 1 言語。価格・在庫・SKU は全言語で共通）
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct VariantTranslation {
+    pub variant_id: String,
+    pub locale: String,
+    pub title: String,
+    /// 属性の表示名（`{ "color": "赤" }`。キーは原文のバリエーションの属性のもの。無い属性は原文のまま出す）
+    pub attributes_json: String,
+    pub updated_at: String,
+}
+
+impl ProductVariantRecord {
+    /// 翻訳の名前と属性で置き換える（属性は、翻訳にあるキーだけ値を差し替える）
+    pub fn localize(&mut self, translation: &VariantTranslation) {
+        if !translation.title.trim().is_empty() {
+            self.title = translation.title.clone();
+        }
+        let mut attributes: std::collections::HashMap<String, String> =
+            serde_json::from_str(&self.attributes_json).unwrap_or_default();
+        let translated: std::collections::HashMap<String, String> =
+            serde_json::from_str(&translation.attributes_json).unwrap_or_default();
+        for (key, value) in translated {
+            if attributes.contains_key(&key) && !value.trim().is_empty() {
+                attributes.insert(key, value);
+            }
+        }
+        self.attributes_json =
+            serde_json::to_string(&attributes).unwrap_or_else(|_| "{}".to_string());
+    }
+}
+
 /// 商品バリエーション（`_aegis_product_variants` の 1 行）
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ProductVariantRecord {
@@ -133,6 +167,19 @@ pub trait ProductVariantStorage: Send + Sync {
 
     /// 指定商品の全バリエーションの削除（商品削除時に呼び出す）
     async fn delete_product_variants_by_product_id(&self, product_id: &str) -> Result<u64>;
+
+    /// バリエーションの名前と属性の翻訳を保存する（あれば置き換える）
+    async fn upsert_variant_translation(&self, translation: &VariantTranslation) -> Result<()>;
+
+    /// バリエーションの翻訳を消す。無ければ false
+    async fn delete_variant_translation(&self, variant_id: &str, locale: &str) -> Result<bool>;
+
+    /// 翻訳の一覧（`variant_ids` と `locale` で絞る。どちらも `None` なら全部: バックアップ用）
+    async fn list_variant_translations(
+        &self,
+        variant_ids: Option<&[String]>,
+        locale: Option<&str>,
+    ) -> Result<Vec<VariantTranslation>>;
 
     /// 全バリエーションの取得（バックアップ・ダンプ用）
     async fn list_all_product_variants(&self) -> Result<Vec<ProductVariantRecord>> {
@@ -323,6 +370,15 @@ macro_rules! impl_product_variant_storage {
                 );
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                sqlx::query(&format!(
+                    "DELETE FROM {} WHERE variant_id = {};",
+                    $crate::variants::PRODUCT_VARIANT_TRANSLATION_TABLE,
+                    ph(1)
+                ))
+                .bind(id)
+                .execute(&self.pool)
+                .await
+                .map_err(db_err)?;
                 let res = sqlx::query(&sql)
                     .bind(id)
                     .execute(&self.pool)
@@ -343,12 +399,137 @@ macro_rules! impl_product_variant_storage {
                 );
                 let db_err =
                     |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                sqlx::query(&format!(
+                    "DELETE FROM {} WHERE variant_id IN (SELECT id FROM {} WHERE product_id = {});",
+                    $crate::variants::PRODUCT_VARIANT_TRANSLATION_TABLE,
+                    $crate::variants::PRODUCT_VARIANT_TABLE,
+                    ph(1)
+                ))
+                .bind(product_id)
+                .execute(&self.pool)
+                .await
+                .map_err(db_err)?;
                 let res = sqlx::query(&sql)
                     .bind(product_id)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;
                 Ok(res.rows_affected())
+            }
+
+            async fn upsert_variant_translation(
+                &self,
+                t: &$crate::variants::VariantTranslation,
+            ) -> aegis_core::Result<()> {
+                let ph = $ph;
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let mut tx = self.pool.begin().await.map_err(db_err)?;
+                sqlx::query(&format!(
+                    "DELETE FROM {} WHERE variant_id = {} AND i18n_locale = {};",
+                    $crate::variants::PRODUCT_VARIANT_TRANSLATION_TABLE,
+                    ph(1),
+                    ph(2)
+                ))
+                .bind(&t.variant_id)
+                .bind(&t.locale)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+                sqlx::query(&format!(
+                    "INSERT INTO {} (variant_id, i18n_locale, title, attributes_json, updated_at) VALUES ({}, {}, {}, {}, {});",
+                    $crate::variants::PRODUCT_VARIANT_TRANSLATION_TABLE,
+                    ph(1),
+                    ph(2),
+                    ph(3),
+                    ph(4),
+                    ph(5)
+                ))
+                .bind(&t.variant_id)
+                .bind(&t.locale)
+                .bind(&t.title)
+                .bind(&t.attributes_json)
+                .bind(&t.updated_at)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+                tx.commit().await.map_err(db_err)?;
+                Ok(())
+            }
+
+            async fn delete_variant_translation(
+                &self,
+                variant_id: &str,
+                locale: &str,
+            ) -> aegis_core::Result<bool> {
+                let ph = $ph;
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let res = sqlx::query(&format!(
+                    "DELETE FROM {} WHERE variant_id = {} AND i18n_locale = {};",
+                    $crate::variants::PRODUCT_VARIANT_TRANSLATION_TABLE,
+                    ph(1),
+                    ph(2)
+                ))
+                .bind(variant_id)
+                .bind(locale)
+                .execute(&self.pool)
+                .await
+                .map_err(db_err)?;
+                Ok(res.rows_affected() > 0)
+            }
+
+            async fn list_variant_translations(
+                &self,
+                variant_ids: Option<&[String]>,
+                locale: Option<&str>,
+            ) -> aegis_core::Result<Vec<$crate::variants::VariantTranslation>> {
+                let ph = $ph;
+                if matches!(variant_ids, Some([])) {
+                    return Ok(Vec::new());
+                }
+                let mut sql = format!(
+                    "SELECT variant_id, i18n_locale, title, attributes_json, updated_at FROM {}",
+                    $crate::variants::PRODUCT_VARIANT_TRANSLATION_TABLE
+                );
+                let mut conditions: Vec<String> = Vec::new();
+                let mut n = 0;
+                if locale.is_some() {
+                    n += 1;
+                    conditions.push(format!("i18n_locale = {}", ph(n)));
+                }
+                if let Some(ids) = variant_ids {
+                    let marks: Vec<String> = (0..ids.len()).map(|i| ph(n + 1 + i)).collect();
+                    conditions.push(format!("variant_id IN ({})", marks.join(", ")));
+                }
+                if !conditions.is_empty() {
+                    sql.push_str(&format!(" WHERE {}", conditions.join(" AND ")));
+                }
+                sql.push_str(" ORDER BY variant_id ASC, i18n_locale ASC;");
+                let db_err =
+                    |e: sqlx::Error| aegis_core::AegisError::Database(format!("{}: {}", $label, e));
+                let mut q = sqlx::query(&sql);
+                if let Some(locale) = locale {
+                    q = q.bind(locale);
+                }
+                if let Some(ids) = variant_ids {
+                    for id in ids {
+                        q = q.bind(id);
+                    }
+                }
+                let rows = q.fetch_all(&self.pool).await.map_err(db_err)?;
+                let get = |e: sqlx::Error| aegis_core::AegisError::Database(e.to_string());
+                let mut out = Vec::with_capacity(rows.len());
+                for r in &rows {
+                    out.push($crate::variants::VariantTranslation {
+                        variant_id: r.try_get("variant_id").map_err(get)?,
+                        locale: r.try_get("i18n_locale").map_err(get)?,
+                        title: r.try_get("title").map_err(get)?,
+                        attributes_json: r.try_get("attributes_json").map_err(get)?,
+                        updated_at: r.try_get("updated_at").map_err(get)?,
+                    });
+                }
+                Ok(out)
             }
 
             async fn list_all_product_variants(

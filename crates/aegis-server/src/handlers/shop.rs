@@ -613,14 +613,17 @@ pub async fn get_public_product_variants(
         .ok_or_else(not_found)?;
     // 翻訳版の `id` や slug で指されても、バリエーションは原文の商品のもの
     let product_id = product.source_id.unwrap_or(product.id);
-    let variants: Vec<aegis_core::ProductVariant> = state
+    let variants = state
         .db
         .list_product_variants(&product_id)
         .await
-        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .into_iter()
-        .map(Into::into)
-        .collect();
+        .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let variants: Vec<aegis_core::ProductVariant> =
+        crate::i18n::localize_variants(&state, variants)
+            .await
+            .into_iter()
+            .map(Into::into)
+            .collect();
     Ok(Json(variants))
 }
 

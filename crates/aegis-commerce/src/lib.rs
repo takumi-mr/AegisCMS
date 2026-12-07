@@ -352,6 +352,35 @@ impl CommerceService {
         ))
     }
 
+    /// バリエーションの名前と属性を `locale` の言語で。翻訳が無ければそのまま
+    async fn localized_variant(
+        &self,
+        mut variant: aegis_db::ProductVariantRecord,
+        locale: &str,
+    ) -> aegis_db::ProductVariantRecord {
+        if locale.is_empty() {
+            return variant;
+        }
+        match self
+            .deps
+            .db
+            .list_variant_translations(Some(std::slice::from_ref(&variant.id)), Some(locale))
+            .await
+        {
+            Ok(found) => {
+                if let Some(translation) = found.first() {
+                    variant.localize(translation);
+                }
+            }
+            Err(e) => tracing::warn!(
+                "Could not read the translation of variant '{}': {}",
+                variant.id,
+                e
+            ),
+        }
+        variant
+    }
+
     /// 商品名を `locale` の言語で。その言語の公開中の翻訳版が無ければ原文の名前
     async fn localized_title(
         &self,
@@ -489,6 +518,8 @@ impl CommerceService {
                             ))
                         })?,
                 };
+                // 明細に出すバリエーションの名前・属性は、注文した言語のもの（無ければ原文）
+                let v = self.localized_variant(v, locale).await;
                 if v.product_id != product.id {
                     return Err(CommerceError::Invalid(format!(
                         "Variant '{}' does not belong to product '{}'",

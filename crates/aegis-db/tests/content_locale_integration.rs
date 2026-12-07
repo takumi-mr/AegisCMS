@@ -353,6 +353,71 @@ where
         .is_empty());
     assert!(!adapter.delete_tag_translation("tag1", "en").await.unwrap());
 
+    // バリエーションの名前と属性の翻訳（バリエーションを消すと一緒に消える）
+    let variant = aegis_db::ProductVariantRecord {
+        id: "v1".to_string(),
+        product_id: "1".to_string(),
+        title: "Red".to_string(),
+        attributes_json: r#"{"color":"red"}"#.to_string(),
+        created_at: "2026-01-01".to_string(),
+        updated_at: "2026-01-01".to_string(),
+        ..Default::default()
+    };
+    adapter.upsert_product_variant(&variant).await.unwrap();
+    let variant_translation = |title: &str| aegis_db::VariantTranslation {
+        variant_id: "v1".to_string(),
+        locale: "en".to_string(),
+        title: title.to_string(),
+        attributes_json: r#"{"color":"rouge"}"#.to_string(),
+        updated_at: "2026-01-02".to_string(),
+    };
+    adapter
+        .upsert_variant_translation(&variant_translation("One"))
+        .await
+        .unwrap();
+    adapter
+        .upsert_variant_translation(&variant_translation("Two"))
+        .await
+        .unwrap();
+    let ids = ["v1".to_string()];
+    let found = adapter
+        .list_variant_translations(Some(&ids), Some("en"))
+        .await
+        .unwrap();
+    assert_eq!(found, [variant_translation("Two")]);
+    let mut localized = variant.clone();
+    localized.localize(&found[0]);
+    assert_eq!(localized.title, "Two");
+    assert_eq!(localized.attributes_json, r#"{"color":"rouge"}"#);
+    assert!(adapter
+        .list_variant_translations(Some(&ids), Some("fr"))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(adapter.delete_product_variant("v1").await.unwrap());
+    assert!(adapter
+        .list_variant_translations(None, None)
+        .await
+        .unwrap()
+        .is_empty());
+    adapter.upsert_product_variant(&variant).await.unwrap();
+    adapter
+        .upsert_variant_translation(&variant_translation("Three"))
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .delete_product_variants_by_product_id("1")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(adapter
+        .list_variant_translations(None, None)
+        .await
+        .unwrap()
+        .is_empty());
+
     let columns = adapter.content_columns(&schema).await.unwrap();
     let column = |name: &str| columns.iter().find(|c| c.name == name).cloned().unwrap();
     assert!(!column("slug").unique);
