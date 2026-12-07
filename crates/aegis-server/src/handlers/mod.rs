@@ -152,9 +152,13 @@ mod access_tests;
 #[cfg(test)]
 mod account_pages_tests;
 #[cfg(test)]
+mod account_recovery_disabled_tests;
+#[cfg(test)]
 mod content_write_tests;
 #[cfg(test)]
 mod email_verification_tests;
+#[cfg(test)]
+mod forum_admin_tests;
 #[cfg(test)]
 mod forum_members_tests;
 #[cfg(test)]
@@ -175,5 +179,7 @@ mod public_path_tests;
 mod purchase_tests;
 #[cfg(test)]
 mod tags_tests;
+#[cfg(test)]
+mod theme_asset_tests;
 #[cfg(test)]
 mod translations_tests;

@@ -10,7 +10,7 @@
   <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-000000?logo=rust&logoColor=white">
   <img alt="WebAssembly plugins" src="https://img.shields.io/badge/plugins-WebAssembly-654FF0?logo=webassembly&logoColor=white">
   <img alt="Databases" src="https://img.shields.io/badge/DB-SQLite%20%7C%20PostgreSQL%20%7C%20MySQL-336791?logo=postgresql&logoColor=white">
-  <a href="#test-coverage"><img alt="Line coverage: 89.5%" src="https://img.shields.io/badge/coverage-89.5%25-brightgreen"></a>
+  <a href="#test-coverage"><img alt="Line coverage: 89.8%" src="https://img.shields.io/badge/coverage-89.8%25-brightgreen"></a>
   <a href="https://conventionalcommits.org"><img alt="Conventional Commits" src="https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?logo=conventionalcommits&logoColor=white"></a>
 </p>
 
@@ -73,47 +73,47 @@ AegisCMS is a single binary with a built-in database (SQLite), so a small server
 
 ## Test Coverage
 
-Line coverage across the Rust workspace is **89.5%** (95,062 / 106,223 lines, measured with `task coverage` / `cargo-llvm-cov`).
+Line coverage across the Rust workspace is **89.8%** (85,798 / 95,491 lines, measured with `task coverage` / `cargo-llvm-cov`).
 
 > [!NOTE]
-> Snapshot measured with `cargo llvm-cov --workspace --all-features` on SQLite only (tests targeting live PostgreSQL, MySQL, and Redis containers are skipped). To include live database containers, run `task docker:dbs:up && task coverage`.
+> Snapshot measured with `cargo llvm-cov --workspace --all-features` against live PostgreSQL, MySQL and Redis containers. Without them, those tests are skipped and the figure is lower. To include them, run `task docker:dbs:up && task coverage`. The frontends (Admin Studio and the builders) are not included.
 
 <details>
 <summary>Line coverage breakdown by crate</summary>
 
-| Crate                 |       Lines |    Covered |  Coverage |
-| --------------------- | ----------: | ---------: | --------: |
-| `aegis-captcha`       |         229 |        228 |     99.6% |
-| `aegis-headless`      |         804 |        792 |     98.5% |
-| `aegis-ast`           |       2,636 |      2,570 |     97.5% |
-| `aegis-schema`        |       2,415 |      2,343 |     97.0% |
-| `aegis-search`        |         645 |        621 |     96.3% |
-| `aegis-members`       |       1,423 |      1,361 |     95.6% |
-| `(other)`             |         635 |        606 |     95.4% |
-| `aegis-auth`          |       4,981 |      4,719 |     94.7% |
-| `aegis-core`          |       3,350 |      3,155 |     94.2% |
-| `aegis-contact`       |       1,459 |      1,370 |     93.9% |
-| `aegis-tags`          |         259 |        242 |     93.4% |
-| `aegis-wordpress`     |       2,031 |      1,895 |     93.3% |
-| `aegis-theme`         |       3,077 |      2,857 |     92.9% |
-| `aegis-comments`      |       1,651 |      1,532 |     92.8% |
-| `aegis-notify`        |       2,048 |      1,899 |     92.7% |
-| `aegis-runtime`       |       5,203 |      4,812 |     92.5% |
-| `aegis-analytics`     |         670 |        610 |     91.0% |
-| `aegis-newsletter`    |         614 |        559 |     91.0% |
-| `aegis-theme-dev`     |       3,484 |      3,164 |     90.8% |
-| `aegis-server`        |      51,969 |     45,727 |     88.0% |
-| `aegis-plugin-dev`    |       2,174 |      1,910 |     87.9% |
-| `aegis-forum`         |       1,097 |        962 |     87.7% |
-| `aegis-backup`        |       2,140 |      1,875 |     87.6% |
-| `aegis-storage`       |         488 |        420 |     86.1% |
-| `aegis-commerce`      |       2,102 |      1,805 |     85.9% |
-| `aegis-db`            |       6,192 |      5,287 |     85.4% |
-| `aegis-audit`         |         328 |        268 |     81.7% |
-| `aegis-cache`         |       1,068 |        829 |     77.6% |
-| `aegis-plugin-sdk`    |       1,033 |        635 |     61.5% |
-| `aegis-plugin-macros` |          18 |          9 |     50.0% |
-| **Total**             | **106,223** | **95,062** | **89.5%** |
+| Crate                 |      Lines |    Covered |  Coverage |
+| --------------------- | ---------: | ---------: | --------: |
+| `aegis-headless`      |        813 |        801 |     98.5% |
+| `aegis-captcha`       |        227 |        223 |     98.2% |
+| `aegis-schema`        |      2,433 |      2,378 |     97.7% |
+| `aegis-ast`           |      1,922 |      1,865 |     97.0% |
+| `aegis-search`        |        633 |        611 |     96.5% |
+| `(other)`             |        610 |        583 |     95.6% |
+| `aegis-members`       |      1,415 |      1,336 |     94.4% |
+| `aegis-auth`          |      5,159 |      4,837 |     93.8% |
+| `aegis-tags`          |        250 |        234 |     93.6% |
+| `aegis-theme`         |      2,032 |      1,901 |     93.6% |
+| `aegis-contact`       |      1,411 |      1,318 |     93.4% |
+| `aegis-core`          |      2,705 |      2,517 |     93.0% |
+| `aegis-comments`      |      1,657 |      1,525 |     92.0% |
+| `aegis-notify`        |      2,182 |      2,006 |     91.9% |
+| `aegis-newsletter`    |        623 |        567 |     91.0% |
+| `aegis-analytics`     |        695 |        629 |     90.5% |
+| `aegis-backup`        |      2,943 |      2,653 |     90.1% |
+| `aegis-runtime`       |      3,461 |      3,116 |     90.0% |
+| `aegis-wordpress`     |      1,910 |      1,715 |     89.8% |
+| `aegis-forum`         |      1,092 |        975 |     89.3% |
+| `aegis-server`        |     46,659 |     41,572 |     89.1% |
+| `aegis-audit`         |        317 |        280 |     88.3% |
+| `aegis-theme-dev`     |      1,994 |      1,759 |     88.2% |
+| `aegis-commerce`      |      2,206 |      1,913 |     86.7% |
+| `aegis-cache`         |      1,124 |        974 |     86.7% |
+| `aegis-storage`       |        636 |        551 |     86.6% |
+| `aegis-db`            |      5,864 |      4,995 |     85.2% |
+| `aegis-plugin-dev`    |      1,759 |      1,494 |     84.9% |
+| `aegis-plugin-sdk`    |        743 |        462 |     62.2% |
+| `aegis-plugin-macros` |         16 |          8 |     50.0% |
+| **Total**             | **95,491** | **85,798** | **89.8%** |
 
 </details>
 

@@ -1547,6 +1547,8 @@ pub fn order_context(order: &OrderRecord) -> OrderContext {
 }
 
 #[cfg(test)]
+mod cart_tests;
+#[cfg(test)]
 mod member_delete_tests;
 #[cfg(test)]
 mod review_tests;
