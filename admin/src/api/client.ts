@@ -64,6 +64,7 @@ import type {
   PreviewRequest,
   PreviewResult,
   ProductVariant,
+  VariantTranslation,
   QueriesResponse,
   Redirect,
   RefundOrderPayload,
@@ -684,6 +685,52 @@ export const aegisApi = {
     if (res.status === 401 && token) unauthorizedHandler?.();
     const err = await res.json().catch(() => ({ error: i18n.t('api.deleteVariantFailed') }));
     throw new ApiError(res.status, err.error || i18n.t('api.deleteVariantFailed'));
+  },
+
+  /** The translations of every variant of a product (every language) */
+  async listVariantTranslations(
+    contentType: string,
+    productId: string
+  ): Promise<VariantTranslation[]> {
+    return request(
+      `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(productId)}/variants/translations`,
+      {},
+      i18n.t('api.variantTranslationsFailed')
+    );
+  },
+
+  /** Saves the name and the attribute labels of a variant in a language */
+  async putVariantTranslation(
+    contentType: string,
+    productId: string,
+    variantId: string,
+    locale: string,
+    payload: { title: string; attributes: Record<string, string> }
+  ): Promise<VariantTranslation> {
+    return request(
+      `/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/translations/${encodeURIComponent(locale)}`,
+      { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(payload) },
+      i18n.t('api.variantTranslationsFailed')
+    );
+  },
+
+  async deleteVariantTranslation(
+    contentType: string,
+    productId: string,
+    variantId: string,
+    locale: string
+  ): Promise<void> {
+    const token = getSessionToken();
+    const headers = new Headers();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const res = await fetch(
+      `${API_BASE}/contents/${encodeURIComponent(contentType)}/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}/translations/${encodeURIComponent(locale)}`,
+      { method: 'DELETE', headers }
+    );
+    if (res.ok || res.status === 404) return;
+    if (res.status === 401 && token) unauthorizedHandler?.();
+    const err = await res.json().catch(() => ({ error: i18n.t('api.variantTranslationsFailed') }));
+    throw new ApiError(res.status, err.error || i18n.t('api.variantTranslationsFailed'));
   },
 
   async getShopConfig(): Promise<ShopConfig> {

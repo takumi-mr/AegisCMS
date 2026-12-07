@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ExternalLink,
   Images,
+  Languages,
   MessageSquare,
   MessageSquareOff,
   Package,
@@ -20,10 +21,13 @@ import i18n from '../i18n';
 import type {
   ContentItem,
   FieldDefinition,
+  I18nInfo,
   ProductVariant,
   ShopConfig,
   StorageMeta,
+  TranslationJob,
   UpsertVariantPayload,
+  VariantTranslation,
   ContentSummary,
   Tag,
 } from '../types';
@@ -47,6 +51,8 @@ import { Button } from './ui/Button';
 import { Field, FieldRow } from './ui/Field';
 import { Modal } from './ui/Modal';
 import { TagPicker } from './TagPicker';
+import { TranslationPanel } from './TranslationPanel';
+import { VariantTranslationModal } from './VariantTranslationModal';
 import styles from './Shop.module.css';
 
 /** A product field as a number (the API may return numbers or numeric strings) */
@@ -106,6 +112,20 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
   // undefined = closed, null = new product
   const [editing, setEditing] = useState<ContentItem | null | undefined>(undefined);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [i18nInfo, setI18nInfo] = useState<I18nInfo | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    aegisApi
+      .getI18nInfo()
+      .then((info) => {
+        if (!cancelled) setI18nInfo(info.enabled ? info : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -435,7 +455,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({
 
       {editing !== undefined && (
         <ProductEditor
+          // Opening another language of the product starts the form again
+          key={editing?.id ?? 'new'}
           product={editing}
+          i18n={i18nInfo}
+          onOpenProduct={(id) => void handleOpen({ id } as ContentSummary)}
           productType={productType ?? 'product'}
           currency={currency}
           categories={categories}
@@ -592,6 +616,10 @@ interface ProductEditorProps {
   currency: string;
   categories: ContentSummary[];
   tagsEnabled: boolean;
+  /** The languages of the site (null when `[i18n]` is off) */
+  i18n: I18nInfo | null;
+  /** Opens another product (a language of this one) in the form */
+  onOpenProduct: (id: string) => void;
   onSaved: (saved: ContentItem, created: boolean) => void;
   onCommentsOpenChanged: (id: string, open: boolean) => void;
   onShowToast: (message: string, type?: 'success' | 'error') => void;
@@ -611,6 +639,8 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
   currency,
   categories,
   tagsEnabled,
+  i18n: i18nInfo,
+  onOpenProduct,
   onSaved,
   onCommentsOpenChanged,
   onShowToast,
@@ -618,6 +648,17 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
+  // A translation shares its price, stock, image, category, tags and variants with the source
+  const isTranslation = Boolean(product?.source_id);
+  const sourceId = product?.source_id ?? product?.id;
+  const [translations, setTranslations] = useState<ContentSummary[]>([]);
+  const [translationsLoading, setTranslationsLoading] = useState<boolean>(false);
+  const [translationSource, setTranslationSource] = useState<ContentItem | null>(null);
+  const [creatingLocale, setCreatingLocale] = useState<string | null>(null);
+  const [jobs, setJobs] = useState<TranslationJob[]>([]);
+  const [requesting, setRequesting] = useState<boolean>(false);
+  const [variantTranslations, setVariantTranslations] = useState<VariantTranslation[]>([]);
+  const [translatingVariant, setTranslatingVariant] = useState<ProductVariant | null>(null);
   const initialNumber = (name: string) => {
     const value = product ? numberField(product, name) : null;
     return value === null ? '' : String(value);
@@ -741,6 +782,108 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
     });
   };
 
+  // The other languages of the product (and, for a translation, its source)
+  const translationsOn = Boolean(i18nInfo && product && sourceId);
+  useEffect(() => {
+    if (!translationsOn || !sourceId) return;
+    let cancelled = false;
+    setTranslationsLoading(true);
+    Promise.all([
+      aegisApi.listTranslations(productType, sourceId),
+      isTranslation ? aegisApi.getContent(productType, sourceId) : Promise.resolve(null),
+    ])
+      .then(([found, source]) => {
+        if (cancelled) return;
+        setTranslations(found);
+        setTranslationSource(source);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) onShowToast(messageOf(err, t('api.translationsFailed')), 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setTranslationsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [translationsOn, sourceId, productType, isTranslation]);
+
+  // The translations of the variants (a translation of the product shows none: it uses the source's)
+  const variantTranslationsOn = translationsOn && !isTranslation;
+  useEffect(() => {
+    if (!variantTranslationsOn || !product) return;
+    let cancelled = false;
+    aegisApi
+      .listVariantTranslations(productType, product.id)
+      .then((found) => {
+        if (!cancelled) setVariantTranslations(found);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) onShowToast(messageOf(err, t('api.variantTranslationsFailed')), 'error');
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variantTranslationsOn, product?.id, productType]);
+
+  const handleCreateTranslation = async (locale: string) => {
+    if (!product || isTranslation) return;
+    setCreatingLocale(locale);
+    try {
+      const created = await aegisApi.createTranslation(productType, product.id, locale);
+      onShowToast(t('translations.created', { locale }));
+      onOpenProduct(created.id);
+    } catch (err) {
+      onShowToast(messageOf(err, t('api.createTranslationFailed')), 'error');
+    } finally {
+      setCreatingLocale(null);
+    }
+  };
+
+  const handleAutoTranslate = async (locales?: string[]) => {
+    if (!product || isTranslation) return;
+    setRequesting(true);
+    try {
+      setJobs(await aegisApi.requestTranslation(productType, product.id, locales));
+      onShowToast(t('translations.autoQueued'));
+    } catch (err) {
+      onShowToast(messageOf(err, t('api.requestTranslationFailed')), 'error');
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const handleSaveVariantTranslation = async (
+    variant: ProductVariant,
+    locale: string,
+    payload: { title: string; attributes: Record<string, string> }
+  ) => {
+    if (!product) return;
+    const saved = await aegisApi.putVariantTranslation(
+      productType,
+      product.id,
+      variant.id,
+      locale,
+      payload
+    );
+    setVariantTranslations((prev) => [
+      ...prev.filter((tr) => !(tr.variant_id === variant.id && tr.locale === locale)),
+      saved,
+    ]);
+    onShowToast(t('products.variants.translationSaved', { locale }));
+  };
+
+  const handleDeleteVariantTranslation = async (variant: ProductVariant, locale: string) => {
+    if (!product) return;
+    await aegisApi.deleteVariantTranslation(productType, product.id, variant.id, locale);
+    setVariantTranslations((prev) =>
+      prev.filter((tr) => !(tr.variant_id === variant.id && tr.locale === locale))
+    );
+    onShowToast(t('products.variants.translationDeleted', { locale }));
+  };
+
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -829,7 +972,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
       const saved = product
         ? await aegisApi.updateContent(productType, product.id, payload)
         : await aegisApi.createContent(productType, payload as never);
-      if (tagsEnabled) {
+      if (tagsEnabled && !isTranslation) {
         // The product is saved: a failure to save its tags is reported without undoing that
         try {
           await aegisApi.setContentTags(
@@ -851,7 +994,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
   // The tags of an existing product are loaded when it is opened
   const productId = product?.id;
   useEffect(() => {
-    if (!tagsEnabled || !productId) return;
+    if (!tagsEnabled || !productId || isTranslation) return;
     let cancelled = false;
     aegisApi
       .getContentTags(productType, productId)
@@ -879,6 +1022,33 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
         flush
       >
         <form className={styles.form} onSubmit={handleSubmit}>
+          {i18nInfo && product && (
+            <TranslationPanel
+              defaultLocale={i18nInfo.default_locale}
+              locales={i18nInfo.locales}
+              currentLocale={product.locale || i18nInfo.default_locale}
+              translations={translations}
+              outdated={product.outdated === true}
+              sourcePublished={translationSource ? translationSource.status === 'published' : true}
+              sourceTitle={translationSource?.title}
+              sourceText={
+                translationSource ? blocksToMarkdown(translationSource.blocks ?? []) : undefined
+              }
+              loading={translationsLoading}
+              creating={creatingLocale}
+              canCreate={!isTranslation}
+              autoTranslate={i18nInfo.auto_translate === true}
+              jobs={jobs}
+              requesting={requesting}
+              onAutoTranslate={(locales) => void handleAutoTranslate(locales)}
+              onOpenSource={() => product.source_id && onOpenProduct(product.source_id)}
+              onOpenTranslation={onOpenProduct}
+              onCreate={(locale) => void handleCreateTranslation(locale)}
+            />
+          )}
+          {isTranslation && (
+            <span className={styles.hint}>{t('products.translatedSharedHint')}</span>
+          )}
           <FieldRow>
             <Field label={t('products.fields.title')}>
               <input
@@ -944,6 +1114,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
               <input
                 inputMode="numeric"
                 value={price}
+                disabled={isTranslation}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder={t('products.placeholders.price')}
                 aria-label={t('products.aria.price')}
@@ -953,6 +1124,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
               <input
                 inputMode="numeric"
                 value={compareAt}
+                disabled={isTranslation}
                 onChange={(e) => setCompareAt(e.target.value)}
                 placeholder={t('products.placeholders.optional')}
                 aria-label={t('products.aria.compareAt')}
@@ -962,6 +1134,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
               <input
                 inputMode="numeric"
                 value={stock}
+                disabled={isTranslation}
                 onChange={(e) => setStock(e.target.value)}
                 placeholder={t('products.placeholders.unlimited')}
                 aria-label={t('products.aria.stock')}
@@ -970,6 +1143,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
             <Field label={t('products.fields.sku')}>
               <input
                 value={sku}
+                disabled={isTranslation}
                 onChange={(e) => setSku(e.target.value)}
                 placeholder={t('products.placeholders.optional')}
                 aria-label={t('products.aria.sku')}
@@ -991,18 +1165,22 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
               <div className={styles.preview} />
             )}
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <ImageUploader onUploaded={(meta: StorageMeta) => setImageUrl(meta.url)} />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Button variant="tool" onClick={() => setIsLibraryOpen(true)}>
-                  <Images size={14} />
-                  <span>{t('products.chooseFromLibrary')}</span>
-                </Button>
-                {imageUrl && (
-                  <Button variant="tool" onClick={() => setImageUrl('')}>
-                    <span>{t('products.removeImage')}</span>
-                  </Button>
-                )}
-              </div>
+              {!isTranslation && (
+                <>
+                  <ImageUploader onUploaded={(meta: StorageMeta) => setImageUrl(meta.url)} />
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <Button variant="tool" onClick={() => setIsLibraryOpen(true)}>
+                      <Images size={14} />
+                      <span>{t('products.chooseFromLibrary')}</span>
+                    </Button>
+                    {imageUrl && (
+                      <Button variant="tool" onClick={() => setImageUrl('')}>
+                        <span>{t('products.removeImage')}</span>
+                      </Button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -1023,7 +1201,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
             placeholder={t('products.placeholders.description')}
             aria-label={t('products.aria.description')}
           />
-          {tagsEnabled && (
+          {tagsEnabled && !isTranslation && (
             <FieldRow>
               <Field label={t('tags.label')}>
                 <TagPicker selected={tags} onChange={setTags} onShowToast={onShowToast} />
@@ -1034,6 +1212,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
             <Field label={t('products.fields.category')}>
               <select
                 value={categoryId}
+                disabled={isTranslation}
                 onChange={(e) => setCategoryId(e.target.value)}
                 aria-label={t('products.aria.category')}
               >
@@ -1048,6 +1227,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
             <Field label={t('products.fields.buyUrl')}>
               <input
                 value={buyUrl}
+                disabled={isTranslation}
                 onChange={(e) => setBuyUrl(e.target.value)}
                 placeholder={t('products.placeholders.buyUrl')}
                 aria-label={t('products.aria.buyUrl')}
@@ -1081,7 +1261,7 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
             style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
           >
             <span>{t('products.variants.title')}</span>
-            {product && (
+            {product && !isTranslation && (
               <Button type="button" variant="tool" onClick={() => setEditingVariant(null)}>
                 <Plus size={14} />
                 <span>{t('products.variants.add')}</span>
@@ -1091,6 +1271,10 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
           {!product ? (
             <p className={styles.hint} style={{ margin: '8px 0 16px' }}>
               {t('products.variants.createFirstHint')}
+            </p>
+          ) : isTranslation ? (
+            <p className={styles.hint} style={{ margin: '8px 0 16px' }}>
+              {t('products.translatedSharedHint')}
             </p>
           ) : (
             <div style={{ marginBottom: 16 }}>
@@ -1127,6 +1311,17 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
                           </td>
                           <td>
                             <div className={styles.rowActions}>
+                              {i18nInfo && (
+                                <Button
+                                  type="button"
+                                  variant="icon"
+                                  title={t('products.variants.translate')}
+                                  aria-label={t('products.variants.translate')}
+                                  onClick={() => setTranslatingVariant(v)}
+                                >
+                                  <Languages size={14} />
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 variant="icon"
@@ -1200,6 +1395,18 @@ const ProductEditor: React.FC<ProductEditorProps> = ({
             setIsLibraryOpen(false);
           }}
           onClose={() => setIsLibraryOpen(false)}
+        />
+      )}
+      {translatingVariant && i18nInfo && (
+        <VariantTranslationModal
+          variant={translatingVariant}
+          locales={i18nInfo.locales}
+          translations={variantTranslations.filter((tr) => tr.variant_id === translatingVariant.id)}
+          onSave={(locale, payload) =>
+            handleSaveVariantTranslation(translatingVariant, locale, payload)
+          }
+          onDelete={(locale) => handleDeleteVariantTranslation(translatingVariant, locale)}
+          onClose={() => setTranslatingVariant(null)}
         />
       )}
       {editingVariant !== undefined && (
