@@ -15,6 +15,7 @@ task dev:plugin-builder                             # http://localhost:5175/
 | --------------------------------------- | --------------------------------------------------- |
 | `npm run dev`                           | 開発サーバー（`PLUGIN_DEV_URL` で接続先を変更可能） |
 | `npm run test`                          | ユニットテスト（Vitest）                            |
+| `npm run test:e2e`                      | E2E テスト（Playwright。下記）                      |
 | `npm run lint` / `npm run format:check` | oxlint（ゼロ警告）/ Prettier                        |
 | `npm run build`                         | 型チェックと本番ビルド（`dist/`）                   |
 
@@ -34,3 +35,7 @@ task dev:plugin-builder                             # http://localhost:5175/
   - KVS（`kv_get` / `kv_set`）の初期データ設定
   - 外部 API（Slack や Webhook 等）のモック応答ルールの定義
 - **ホットリロード**: Wasm バイナリやマニフェストが再コンパイルされると自動でメタデータを同期
+
+## E2E テスト
+
+`npm run test:e2e`（または `task test:e2e:plugin-builder`）。`e2e/start-servers.mjs` が、`aegis-server plugin dev`（ポート 18091）と Vite（ポート 15175）を、Rust のテンプレート（`sdk/templates/rust` のマニフェストとコミット済みの `plugin.wasm`）のコピー（`target/e2e-plugins/`）に対して起動するので、`task dev:plugin` と同時でも動きます。ビルドは小さなスクリプトに差し替えるので、Wasm のツールチェーンは要りません。初回はサーバーをビルドします（`E2E_SKIP_BUILD=1` で省略）。ブラウザーは `npx playwright install chromium` で入れます。テストは 1 つずつ実行し、各テストの前にプラグインを元に戻します。
