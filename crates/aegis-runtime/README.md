@@ -1,7 +1,5 @@
 # aegis-runtime
 
-**English** | [日本語](README.ja.md)
-
 A zero-trust WebAssembly (Wasm) plugin execution engine and supervisor built on Wasmtime.
 
 ## Overview

@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](mcp.ja.md)
-
 # Using AegisCMS from AI Agents (MCP)
 
 AegisCMS has a built-in [MCP](https://modelcontextprotocol.io/) (Model Context Protocol) server. An AI assistant such as Claude Code or Cursor can then read your site and write drafts, with no script in between.

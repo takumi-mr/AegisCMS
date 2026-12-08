@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](theme_and_publishing_guide.ja.md)
-
 # AegisCMS Content Publishing & Theme Engine Development Guide
 
 Explains AegisCMS's Public Publishing Engine, the theme engine (MiniJinja), and the specification for dynamic theme rewriting by plugins.

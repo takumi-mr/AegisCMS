@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](comments.ja.md)
-
 # Comments
 
 Lets readers write comments on articles, static pages, and product pages on the public site (`[comments]`). Submissions are moderated with the same thinking as WordPress (an approval workflow, auto-approval of already-approved posters, banned words, and link counts), and in Admin Studio's **Comments** tab you approve, mark as spam, and reply. Email notifies you of new comments, of items awaiting approval, of replies, and of your comment being approved ([Notifications](notifications.md)).

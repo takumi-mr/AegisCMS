@@ -1,7 +1,5 @@
 # Versioning and Releases
 
-**English** | [日本語](versioning.ja.md)
-
 AegisCMS follows [Semantic Versioning 2.0.0](https://semver.org/). Raising versions and creating tags and the CHANGELOG are done automatically by [release-please](https://github.com/googleapis/release-please) from Conventional Commits.
 
 ## 1. What Gets a Version

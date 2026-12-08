@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](admin-settings.ja.md)
-
 # Site Settings in Admin Studio
 
 Open the **Settings** tab. The menu on the left lists the sections. You see only the sections your role may use, and the ones for a feature that is turned off on your server are hidden or explain what must be enabled. Most of the sections below are for **administrators**.

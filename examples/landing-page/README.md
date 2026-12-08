@@ -1,7 +1,5 @@
 # Sample Landing Page "Hiyori Booking" (ひより予約)
 
-**English** | [日本語](README.ja.md)
-
 A landing page (LP) for "Hiyori Booking", a fictional booking service. A theme made for it (`hiyori`), the landing page body, and news, company and other pages make one site. The service, the company, the figures and the testimonials are all fictional. The sample content is in Japanese.
 
 ![First view of the sample landing page "Hiyori Booking"](../../docs/images/landing-page-hero.png)

@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](benchmark.ja.md)
-
 # Benchmark Comparison with WordPress
 
 A record of running AegisCMS and WordPress in Docker environments with the same conditions and comparing them, and the steps to reproduce it. Its purpose is a **comparison with another CMS**, separate from the server's standalone HTTP benchmark (`task bench`, `scripts/benchmark.mjs`).

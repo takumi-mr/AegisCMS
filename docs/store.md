@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](store.ja.md)
-
 # Package store
 
 > [!NOTE]

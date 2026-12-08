@@ -1,7 +1,5 @@
 # aegis-notify
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's notification delivery engine, localized templates, and outbox queue worker crate (`[notifications]`).
 
 ## Overview

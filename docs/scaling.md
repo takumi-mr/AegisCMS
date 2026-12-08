@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](scaling.ja.md)
-
 # Running several instances
 
 The requirements and procedures for serving one site from several AegisCMS instances behind a load balancer. They are the same on Kubernetes (k3s and others), Docker Compose, or VMs.

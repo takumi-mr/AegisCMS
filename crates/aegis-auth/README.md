@@ -1,7 +1,5 @@
 # aegis-auth
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for user authentication, session management, SSO (OpenID Connect / SAML 2.0), and security features.
 
 ## Overview

@@ -1,7 +1,5 @@
 # AegisCMS Rust Block Plugin Template
 
-**English** | [日本語](README.ja.md)
-
 A template for a plugin that adds a **custom block** that can be placed in the body (the `render-blocks` hook). It is a minimal example that adds one note (a callout for supplementary information or warnings), and includes the input field declaration (`blocks` in `plugin.manifest.json`), HTML generation (`render_blocks` in `src/lib.rs`), and native unit tests.
 
 **The steps are collected in [Creating your first block plugin](../../../docs/plugin_block_tutorial.md)** (a Japanese document: copy → edit → test → build → dev server → an article on a real server).

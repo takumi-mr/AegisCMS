@@ -1,7 +1,5 @@
 # aegis-newsletter
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for newsletters (email magazines), double opt-in subscription, and bulk delivery (`[newsletter]`).
 
 ## Overview

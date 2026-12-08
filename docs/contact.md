@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](contact.ja.md)
-
 # Contact Form
 
 Place a contact form on the public site and read the messages that arrive in Admin Studio's **Contact** (Inbox) tab (`[contact]`). The form's fields are decided in the config file and displayed on the `/contact` page or with a body block (`core/contact-form`). Operators are notified by email when one arrives, and an auto-reply to the sender can be chosen per form ([Notifications](notifications.md)).
@@ -156,7 +154,7 @@ type = "file"
 - The form is sent as `multipart/form-data` (works without JavaScript). Attachments are not possible with the JSON API (`POST /api/v1/contact/forms/{form}`).
 - One file per field. The size is limited by `max_attachment_mb` and the type by `attachment_extensions` (extensions; case-insensitive). Formats that could execute when opened, such as HTML, SVG, and scripts, are not in the default. Add extensions only after understanding the risk on the side that opens them.
 - The `code`s for input errors are `required` for a missing file that is `required`, `file_too_large` for too large, and `invalid_file_type` for a disallowed extension.
-- Attachments keep the logical key `contact/{inquiry id}/` ([Storage](architecture.md)). Local storage puts the files in a sibling directory named `<upload directory>.contact-private`. Upgrading moves the old `contact` directory there on the same filesystem. For Docker and custom mounts, persist the parent of the upload directory. Backup keys stay the same. The editor inbox downloads attachments through an authenticated API with `Content-Disposition: attachment` and `nosniff`. With S3-compatible storage, keep the `contact/` prefix private in both the bucket and the CDN.
+- Attachments keep the logical key `contact/{inquiry id}/` ([Storage](architecture.md)). Local storage puts the files in a sibling directory named `<upload directory>.contact-private`. Upgrading moves the old `contact` directory there on the same filesystem. For Docker and custom mounts, persist the parent of the upload directory. Backup keys stay the same. **Attachments have no public URL**: local storage answers `404` for `/uploads/contact/...`, and the editor inbox downloads attachments through an authenticated API with `Content-Disposition: attachment` and `nosniff`. With S3-compatible storage, keep the `contact/` prefix private in both the bucket and the CDN.
 - When an inquiry is deleted, or removed by the retention period (`retention_days`), its attachments are deleted too. Attachments of inquiries judged to be spam are also stored (you can check and delete them from "Spam" in the inbox).
 - Notification emails include only the attachment's file name (the file itself is not attached).
 

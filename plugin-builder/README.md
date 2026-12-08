@@ -1,7 +1,5 @@
 # Plugin Builder
 
-**English** | [日本語](README.ja.md)
-
 A development tool for building AegisCMS Wasm plugins with an editor and an instant-execution sandbox (React 19 + Vite + CodeMirror 6).
 It needs no database and no login, and connects to the JSON API of `aegis-server plugin dev`.
 

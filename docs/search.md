@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](search.ja.md)
-
 # Site Search
 
 Makes published articles and static pages full-text searchable (`[search]`). There is a search page `/search` and an API `GET /api/v1/search` for themes and external use. The index is built with [tantivy](https://github.com/quickwit-oss/tantivy), and Japanese is indexed two characters at a time without a dictionary (N-gram).

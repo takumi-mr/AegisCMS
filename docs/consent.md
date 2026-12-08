@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](consent.ja.md)
-
 # Cookie Consent Banner
 
 Shows a banner that asks for consent, for sites that use cookies or scripts requiring visitor consent, such as ads, analytics, and external videos or maps (`[consent]`). It keeps the visitor's choice in a first-party cookie and **does not run scripts or iframes that need consent until consent is given**.

@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](plugin_block_tutorial.ja.md)
-
 # Creating Your First Block Plugin (15 Minutes)
 
 You will create a Rust plugin that adds a **custom block** that can be placed in the body, from the template, and take it as far as showing it in an article on a real server. Here we build a "note" (a callout that makes supplementary information or warnings stand out) as a plugin called `my-note`.

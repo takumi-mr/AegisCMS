@@ -1,7 +1,5 @@
 # aegis-backup
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for one-shot backup and restore (dump / restore) of the database and upload storage (`feature = "backup"`).
 
 ## Overview

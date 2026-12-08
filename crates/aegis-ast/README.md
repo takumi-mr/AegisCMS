@@ -1,7 +1,5 @@
 # aegis-ast
 
-**English** | [日本語](README.ja.md)
-
 The abstract syntax tree (AST) data structure for block content, a deterministic HTML renderer, and a streaming HTML rewriter based on Cloudflare's `lol-html`.
 
 ## Overview

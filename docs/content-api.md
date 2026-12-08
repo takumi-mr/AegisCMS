@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](content-api.ja.md)
-
 # Content Posting API (Content Management API)
 
 A REST API guide for automatically posting, editing, and publishing content such as articles and static pages to AegisCMS from external tools, CI/CD pipelines, static-site integrations, and CLI scripts.

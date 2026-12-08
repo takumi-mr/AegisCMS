@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](members.ja.md)
-
 # Member Accounts
 
 Accounts that site visitors create. They are **completely separate from the CMS's admin accounts (`_aegis_users`)**, and share no tables, sessions, or permissions. Purchasers in the shop ([E-commerce](commerce.md)) use them to check order history, post product reviews, and save shipping addresses. **The same accounts are planned to be usable in the forum ([forum](forum.md)) too** (§12).

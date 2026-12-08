@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](publish.ja.md)
-
 # Publishing Your Site on the Internet
 
 AegisCMS serves plain HTTP. To publish it, put an HTTPS front end (a reverse proxy) in front of it. There are two ways.

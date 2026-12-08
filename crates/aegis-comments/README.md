@@ -1,7 +1,5 @@
 # aegis-comments
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for comment posting, threaded replies, moderation, and spam protection (`[comments]`).
 
 ## Overview

@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](backup-restore.ja.md)
-
 # Backup and Restore
 
 ## What Is Backed Up

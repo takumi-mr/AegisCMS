@@ -1,7 +1,5 @@
 # aegis-theme-dev
 
-**English** | [日本語](README.ja.md)
-
 A standalone local development server for AegisCMS theme authors, plus the API that integrates with Theme Builder.
 
 ## Overview

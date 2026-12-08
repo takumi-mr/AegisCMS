@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](architecture.ja.md)
-
 # AegisCMS Internal Architecture
 
 A design document collecting AegisCMS's implementation-level design decisions and the assumptions to respect when changing code. For the design philosophy and overall layout, see the [README](../README.md); for how to use each feature, its API, and settings, see the references (the table below). This document covers what those do not: "why it is the way it is" and "where to change things".

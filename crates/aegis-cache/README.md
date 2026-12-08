@@ -1,7 +1,5 @@
 # aegis-cache
 
-**English** | [日本語](README.ja.md)
-
 Cache and session backend implementations for AegisCMS (in-memory / Redis), an inter-server event bus, and a CDN purge mechanism.
 
 ## Overview

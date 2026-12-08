@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](plugin_hooks.ja.md)
-
 # AegisCMS Plugin Hooks & Host API Reference
 
 A list of the hooks, manifest items, and host APIs available to Wasm plugins.

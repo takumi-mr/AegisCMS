@@ -1,5 +1,3 @@
-**English** | [日本語](README.ja.md)
-
 # Test themes
 
 Themes for AegisCMS's own tests. They are **not shipped** and **not in the store** (the official themes are in [AegisCMS-Plugin](https://github.com/takumi-mr/AegisCMS-Plugin/tree/main/themes)).

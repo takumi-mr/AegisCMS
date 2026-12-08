@@ -1,7 +1,5 @@
 # aegis-schema
 
-**English** | [日本語](README.ja.md)
-
 Declarative YAML schema definitions, multi-dialect DDL auto-migration, and a TypeScript / OpenAPI 3.1 code generation engine.
 
 ## Overview

@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](newsletter.ja.md)
-
 # Newsletter
 
 Lets readers register their email address and receive notices of new articles by email (`[newsletter]`). After signing up, a confirmation email arrives, and the subscription starts **only once they open its link** (double opt-in). Each email includes an unsubscribe link. In Admin Studio's **Settings › Newsletter**, administrators can send a published article to all subscribers.

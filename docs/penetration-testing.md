@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](penetration-testing.ja.md)
-
 # Local Penetration Testing Environment
 
 This procedure is only for a local environment you own and control, targeting AegisCMS. Do not point scans at external hosts or production environments.

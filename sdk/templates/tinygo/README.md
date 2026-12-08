@@ -1,7 +1,5 @@
 # AegisCMS TinyGo WebAssembly Plugin Template
 
-**English** | [日本語](README.ja.md)
-
 The official AegisCMS template for developing TinyGo (Go language) WebAssembly plugins.  
 Taking advantage of Go's intuitive syntax and its ability to produce lightweight Wasm binaries, you can build high-performance and safe Wasm plugins.
 

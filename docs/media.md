@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](media.ja.md)
-
 # Media (Uploaded Files) API
 
 Uploaded files such as images are stored in the `[storage]` backend (local disk / S3-compatible; [Configuration reference](configuration.md#23-storage--asset-storage)) and served at public URLs. In Admin Studio you use them through image block uploads and the **Media Library** (list, select, delete).

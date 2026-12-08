@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](analytics.ja.md)
-
 # Analytics
 
 Counts page views and visitors on the public site without using cookies (`[analytics]`). In Admin Studio's **Analytics** tab you can see day-by-day trends, the most viewed pages, referrers, and device types. It does not hand visitors' data to an external service like Google Analytics, and no cookie consent banner is needed.

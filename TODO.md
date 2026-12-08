@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > 作業の再開時はここを読む。各作業の完了時に更新する。
-> 完了したタスクは残さない。仕様は `docs/*.md`・`admin/README.md`、設計判断・注意点は [docs/architecture.ja.md](docs/architecture.ja.md)、開発手順は [docs/development.ja.md](docs/development.ja.md) に書いてから消す。
+> 完了したタスクは残さない。仕様は `docs/*.md`・`admin/README.md`、設計判断・注意点は [docs/architecture.md](docs/architecture.md)、開発手順は [docs/development.md](docs/development.md) に書いてから消す。
 > **技術メモ・申し送り事項は変更ログ（CHANGELOG）を書く場所ではない**。単純な実装ログや変更履歴は記載せず、未解決の設計課題や既知の注意点のみを記録する。経緯は Git のコミットログや PR で追う。
 
 ---
@@ -15,7 +15,7 @@
 
 ## 技術メモ・申し送り事項
 
-- 公式の翻訳プラグイン（AegisCMS-Plugin の `official-translate`）は、Claude で長い記事を訳したときに 1 回の HTTP の 10 秒に収まるかを実機で測っていない。収まらなければ、`translate` フックだけ HTTP の上限を延ばすかを決める（[docs/i18n.ja.md の 6.3](docs/i18n.ja.md#63-ジョブ)）。
+- 公式の翻訳プラグイン（AegisCMS-Plugin の `official-translate`）は、Claude で長い記事を訳したときに 1 回の HTTP の 10 秒に収まるかを実機で測っていない。収まらなければ、`translate` フックだけ HTTP の上限を延ばすかを決める（[docs/i18n.md の 6.3](docs/i18n.md#63-jobs)）。
 
 ---
 

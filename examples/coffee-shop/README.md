@@ -1,7 +1,5 @@
 # Sample Shop "Asanagi Coffee" (朝凪珈琲)
 
-**English** | [日本語](README.ja.md)
-
 A sample online coffee bean shop built with AegisCMS's e-commerce feature ([docs/commerce.md](../../docs/commerce.md)). The products, orders, and shop name are all fictional. The sample content (product names, article text) is in Japanese.
 
 ![Product list page of the sample shop "Asanagi Coffee"](../../docs/images/commerce-storefront.png)

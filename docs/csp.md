@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](csp.ja.md)
-
 # Content-Security-Policy (CSP) Policy
 
 The current state of the CSP for the public site and Admin Studio, and the design for making public pages a Strict CSP (which does not allow inline scripts).

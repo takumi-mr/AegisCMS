@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](admin-studio.ja.md)
-
 # Admin Studio: Getting Started
 
 Admin Studio is the screen where you write and manage your site. Open `/admin/` on your site (for example, `http://localhost:8080/admin/`).

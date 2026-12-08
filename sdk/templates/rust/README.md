@@ -1,7 +1,5 @@
 # AegisCMS Rust WebAssembly Plugin Template
 
-**English** | [日本語](README.ja.md)
-
 The official AegisCMS template for developing Rust Wasm plugins.  
 With the high-level `#[aegis_plugin]` macro, you can implement type-safe lifecycle hooks and host APIs without having to think about low-level Wasm memory management or JSON packing.
 

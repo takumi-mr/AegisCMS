@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](commerce.ja.md)
-
 # E-Commerce (Shop Features)
 
 AegisCMS has cart, order, inventory, and payment features (`[commerce]`). Products are ordinary content (the `product` schema) managed in Admin Studio, and the public site gains a product list, product pages, a cart, and an order confirmation page. Shipping, tax, coupons, and order notifications can be swapped with Wasm plugins.

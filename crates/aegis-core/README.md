@@ -1,7 +1,5 @@
 # aegis-core
 
-**English** | [日本語](README.ja.md)
-
 The lowest-level crate of AegisCMS: shared interfaces, core data types, and contract definitions.
 
 ## Overview

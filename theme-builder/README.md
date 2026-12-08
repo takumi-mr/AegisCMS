@@ -1,7 +1,5 @@
 # Theme Builder
 
-**English** | [日本語](README.ja.md)
-
 A development tool for building AegisCMS themes with an editor and a live preview (React 19 + Vite + CodeMirror 6).
 It needs no database and no login. It connects to the JSON API of `aegis-server theme dev`.
 
