@@ -688,6 +688,7 @@ where
         user_agent: Some("agent".to_string()),
         created_at: "2026-10-26T00:00:00Z".to_string(),
         updated_at: "2026-10-26T00:00:00Z".to_string(),
+        locale: "en".to_string(),
     };
     adapter
         .delete_reviews(&["r-gone".to_string(), "r-stays".to_string()])
@@ -709,6 +710,8 @@ where
     assert_eq!(anonymous.ip, None);
     assert_eq!(anonymous.user_agent, None);
     assert_eq!(anonymous.body, "Nice");
+    // 言語は個人の情報ではないので残す
+    assert_eq!(anonymous.locale, "en");
     assert_eq!(anonymous.reply.as_deref(), Some("Thanks"));
     let other = adapter.get_review("r-stays").await?.unwrap();
     assert_eq!(other.member_id.as_deref(), Some("cust-stays"));

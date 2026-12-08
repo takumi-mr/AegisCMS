@@ -98,6 +98,7 @@ mod tests {
             user_agent: Some("Mozilla/5.0".to_string()),
             created_at: "2026-10-25T12:00:00Z".to_string(),
             updated_at: "2026-10-25T12:00:00Z".to_string(),
+            locale: String::new(),
         })
         .await
         .unwrap();

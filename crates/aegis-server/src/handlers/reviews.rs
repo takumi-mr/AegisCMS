@@ -119,8 +119,9 @@ pub async fn submit_product_review(
     ClientIp(client_ip): ClientIp,
     headers: HeaderMap,
     Path(product_id): Path<String>,
-    Json(submission): Json<ReviewSubmission>,
+    Json(mut submission): Json<ReviewSubmission>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    submission.locale = crate::i18n::current();
     let service = reviews(&state)?;
     let product_id = source_product_id(&state, product_id).await;
     let user_agent = headers

@@ -131,6 +131,7 @@ impl Site {
             user_agent: None,
             created_at: "2026-10-02T00:00:00Z".to_string(),
             updated_at: "2026-10-02T00:00:00Z".to_string(),
+            locale: String::new(),
         };
         self.state.db.insert_review(&review).await.unwrap();
     }
@@ -404,4 +405,61 @@ async fn test_review_moderation_settings_are_saved() {
     let (status, reread) = site.call(Some(&editor), "GET", path, None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(reread, changed);
+}
+
+#[tokio::test]
+async fn test_a_review_records_the_language_of_the_url_it_was_sent_to() {
+    let site = site_with(|config| {
+        config.i18n.default_locale = "ja".to_string();
+        config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+    })
+    .await;
+    site.add_product("beans", "Beans").await;
+
+    for (order, path, expected) in [
+        ("o-source", "/api/v1/products/beans/reviews", ""),
+        ("o-en", "/en/api/v1/products/beans/reviews", "en"),
+    ] {
+        let record = aegis_db::OrderRecord {
+            id: order.to_string(),
+            number: order.to_string(),
+            status: "paid".to_string(),
+            lines_json: json!([{
+                "product_id": "beans", "slug": "beans", "title": "Beans",
+                "unit_price": 1200, "quantity": 1, "line_total": 1200
+            }])
+            .to_string(),
+            access_token_hash: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"tok")),
+            ..Default::default()
+        };
+        site.state
+            .db
+            .create_order(&record, &[])
+            .await
+            .unwrap()
+            .unwrap();
+
+        let (status, body) = site
+            .call(
+                None,
+                "POST",
+                path,
+                Some(json!({
+                    "order_id": order, "access_token": "tok", "rating": 5,
+                    "title": "Great", "body": "Really good",
+                    // 言語は URL で決まり、本文の値は使わない
+                    "locale": "fr"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let review = site
+            .state
+            .db
+            .get_review_by_order_product(order, "beans")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(review.locale, expected, "{path}");
+    }
 }
