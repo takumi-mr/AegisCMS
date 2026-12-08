@@ -68,6 +68,15 @@ export interface InvokeResponse {
   http_requests: HttpRequest[];
 }
 
+/** What `POST /__dev/api/build` answers (`BuildStatus` in crates/aegis-plugin-dev) */
+export interface BuildStatus {
+  is_building: boolean;
+  last_error: string | null;
+  last_built_at: number | null;
+  command: string | null;
+}
+
+/** The result of a rebuild, as the header shows it */
 export interface BuildResponse {
   success: boolean;
   duration_ms: number;

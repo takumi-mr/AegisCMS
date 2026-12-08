@@ -3,6 +3,7 @@ import type {
   InvokeRequest,
   InvokeResponse,
   BuildResponse,
+  BuildStatus,
   PreviewRequest,
   PreviewResponse,
 } from './types.ts';
@@ -52,6 +53,7 @@ export async function pollVersion(since?: number): Promise<number> {
 }
 
 export async function triggerBuild(): Promise<BuildResponse> {
+  const started = Date.now();
   const res = await fetch('/__dev/api/build', {
     method: 'POST',
     headers: {
@@ -62,7 +64,15 @@ export async function triggerBuild(): Promise<BuildResponse> {
     const errorText = await res.text();
     throw new Error(`Failed to trigger build: ${res.status} - ${errorText}`);
   }
-  return res.json();
+  const status: BuildStatus = await res.json();
+  // The server answers when the build has finished. Without a command nothing was built
+  const error = status.command ? status.last_error : 'No build command was found for this plugin';
+  return {
+    success: error === null,
+    duration_ms: Date.now() - started,
+    output: status.command ? `$ ${status.command}` : '',
+    error,
+  };
 }
 
 export async function generatePreview(hook: string, output: unknown): Promise<string> {
