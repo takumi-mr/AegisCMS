@@ -128,6 +128,10 @@ Frontend line coverage is **67.0%** for Admin Studio (unit and Storybook tests),
 5. [Data Model and Configuration Management](#5-data-model-and-configuration-management)
 6. [Technology Stack Rationale](#6-technology-stack-rationale)
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 Licensed under either of
