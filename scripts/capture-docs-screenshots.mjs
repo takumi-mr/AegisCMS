@@ -3,7 +3,7 @@
 // target/docs-shots/ に立て、Playwright で画面を開いて docs/images/ に PNG を書き出す。
 // 事前に Admin Studio と aegis-server をビルドしておく（task docs:screenshots がやる）。
 //
-//   node scripts/capture-docs-screenshots.mjs [--only shop,forum,theme,plugin] [--filter <ファイル名の一部>]
+//   node scripts/capture-docs-screenshots.mjs [--only shop,forum,lp,theme,plugin] [--filter <ファイル名の一部>]
 //
 // 撮る画面の定義は scenes/ ではなく下の SITES にまとめてある。UI が変わったら撮り直して差分をコミットする。
 import { spawn, spawnSync } from 'node:child_process';
@@ -62,6 +62,25 @@ const call = async (method, path, headers, body) => {
   const res = await fetch(`${BASE}${path}`, { method, headers, body: body && JSON.stringify(body) });
   if (!res.ok) throw new Error(`${method} ${path} failed (${res.status}): ${await res.text()}`);
   return res.status === 204 ? null : res.json().catch(() => null);
+};
+
+/**
+ * サンプルのショップが使う公式パッケージ（同梱していない）を、README の手順と同じくストアから入れる。
+ * 送料のプラグインは有効にする。ほかのプラグインは、一覧の画面に並べるために入れるだけ
+ */
+const installShopPackages = async () => {
+  const auth = await adminHeaders();
+  const { catalogs } = await call('GET', '/api/v1/store/packages', auth);
+  const catalog = catalogs[0].name;
+  for (const [kind, id] of [
+    ['theme', 'roastery'],
+    ['plugin', 'official-shop-rules'],
+    ['plugin', 'official-blocks'],
+    ['plugin', 'official-code-enhancer'],
+  ]) {
+    await call('POST', '/api/v1/store/install', auth, { catalog, kind, id });
+  }
+  await call('PUT', '/api/v1/plugins/official-shop-rules/enabled', auth, { enabled: true });
 };
 
 /** 注文一覧・売上レポートが空にならないよう、顧客として注文を入れて、いくつかを入金済み・発送済みにする */
@@ -216,7 +235,11 @@ const openArticle = async (page) => {
   await tab('エディタ')(page);
   await page.getByRole('button', { name: /はじめてのハンドドリップ/ }).first().click();
   await page.waitForLoadState('networkidle');
-  await page.getByText('サーバーで描画中').waitFor({ state: 'detached' });
+  // 開いた直後はプレビューが前の記事のままなので、この記事の本文が描画されるまで待つ
+  await page
+    .frameLocator('iframe[title="描画した HTML 出力"]')
+    .getByRole('heading', { name: '基本のレシピ（1 杯分）' })
+    .waitFor();
 };
 
 /** ブロックの追加ボタンと、並んだブロックが見えるところまでスクロールする */
@@ -267,6 +290,7 @@ locale = "ja"
 enabled = true
 `,
     after: async () => {
+      await installShopPackages();
       await placeShopOrders();
       await seedExtras();
       await seedLinkSample();
@@ -343,6 +367,26 @@ enabled = true
       },
     ],
   },
+  lp: {
+    config: 'examples/landing-page/aegis.toml',
+    seed: 'examples/landing-page/seed.mjs',
+    users: [['owner', 'admin', '運営担当']],
+    user: 'owner',
+    shots: [
+      { file: 'landing-page-hero.png', public: '/', viewport: { width: 1280, height: 800 } },
+      {
+        file: 'landing-page-pricing.png',
+        public: '/',
+        viewport: { width: 1280, height: 900 },
+        // ヘッダーのリンクで料金まで移動して、年払いの表示にする
+        act: async (page) => {
+          await page.getByRole('banner').getByRole('link', { name: '料金' }).click();
+          await page.getByRole('button', { name: /^年払い/ }).click();
+          await page.waitForTimeout(500);
+        },
+      },
+    ],
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -362,8 +406,10 @@ const writeConfig = (name, site) => {
     .replace(/^port = \d+/m, `port = ${PORT}`)
     .replace(/examples\/[\w-]+\/(shop|site|forum)\.db/g, `${rel}/$1.db`)
     .replace(/examples\/[\w-]+\/uploads/g, `${rel}/uploads`)
-    // 公開ページの組み込みの文言を日本語にする（ドキュメントが日本語なので）
-    .replace(/^\[theme\]\r?\n/m, '[theme]\nlocale = "ja"\n')
+    // ストアから入れるテーマ・プラグインも、examples/ ではなく作業フォルダに置く
+    .replace(/^(themes_dir|plugins_dir) = "examples\/[\w-]+\//gm, `$1 = "${rel}/`)
+    // 公開ページの組み込みの文言を、サンプルのデータと同じ日本語にする（設定済みならそのまま）
+    .replace(/^\[theme\]\r?\n(?![^[]*^locale =)/m, '[theme]\nlocale = "ja"\n')
     .concat(site.extraConfig ?? '');
   const path = join(dir, 'aegis.toml');
   writeFileSync(path, text);
@@ -424,6 +470,11 @@ const captureSite = async (name, site) => {
         await anonymous.close();
       } else if (shot.public) {
         const publicPage = await context.newPage();
+        if (shot.viewport) {
+          // 表示のアニメーションが途中の状態で写らないようにする
+          await publicPage.emulateMedia({ reducedMotion: 'reduce' });
+          await publicPage.setViewportSize(shot.viewport);
+        }
         const path = typeof shot.public === 'function' ? await shot.public() : shot.public;
         await publicPage.goto(`${BASE}${path}`);
         await publicPage.waitForLoadState('networkidle');
@@ -431,6 +482,7 @@ const captureSite = async (name, site) => {
           await publicPage.locator(shot.scrollTo).first().scrollIntoViewIfNeeded();
           await publicPage.evaluate(() => window.scrollBy(0, -120));
         }
+        await shot.act?.(publicPage);
         // `clip` があれば、画面のその範囲だけを撮る
         await publicPage.screenshot({ path: join(imagesDir, shot.file), clip: shot.clip });
         await publicPage.close();
@@ -462,10 +514,10 @@ const captureThemeBuilder = async () => {
   const themesDir = join(workDir, 'theme');
   rmSync(themesDir, { recursive: true, force: true });
   mkdirSync(themesDir, { recursive: true });
-  cpSync(join(root, 'themes', 'default'), join(themesDir, 'default'), { recursive: true });
+  cpSync(join(root, 'themes', 'wordpress-classic'), join(themesDir, 'wordpress-classic'), { recursive: true });
 
   const children = [
-    spawn(serverBin, ['theme', 'dev', join(themesDir, 'default'), '--port', String(devPort)], {
+    spawn(serverBin, ['theme', 'dev', join(themesDir, 'wordpress-classic'),'--port', String(devPort)], {
       cwd: root,
       stdio: 'inherit',
       env: { ...process.env, RUST_LOG: 'warn' },
@@ -533,6 +585,19 @@ const captureThemeBuilder = async () => {
   }
 };
 
+const NOTE_BLOCKS = {
+  blocks: [
+    {
+      name: 'aegis-plugin-block-template/note',
+      attributes: { tone: 'info', text: 'Beans taste best within two weeks of roasting.' },
+    },
+    {
+      name: 'aegis-plugin-block-template/note',
+      attributes: { tone: 'warning', text: 'The kettle is hot. Pour slowly.' },
+    },
+  ],
+};
+
 /** Plugin Builder（開発サーバー `plugin dev` + Vite）。プラグインはコピーに対して開くので、元のプラグインは変わらない */
 const capturePluginBuilder = async () => {
   const devPort = 18093;
@@ -574,15 +639,19 @@ const capturePluginBuilder = async () => {
       await page.goto(builder);
       await page.locator('select').first().selectOption(hook);
       await page.getByRole('button', { name: 'Fixture' }).click();
+      // 標準の入力例は別のプラグインのブロックなので、このテンプレートのブロックに置き換える
+      await page.locator('.cm-content').first().click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText(JSON.stringify(NOTE_BLOCKS, null, 2));
       await page.getByRole('button', { name: /^Run/ }).click();
       await page.getByRole('button', { name: /^Logs \(\d+\)/ }).waitFor();
       await page.waitForTimeout(1200);
     };
     const pluginBuilderShots = [
-      { file: 'plugin-builder.png', hook: 'on-render-page', run: async () => {} },
+      { file: 'plugin-builder.png', hook: 'render-blocks', run: async () => {} },
       {
         file: 'plugin-builder-output.png',
-        hook: 'on-render-page',
+        hook: 'render-blocks',
         run: async () => {
           await page.getByRole('button', { name: 'Output', exact: true }).click();
           await page.waitForTimeout(500);
