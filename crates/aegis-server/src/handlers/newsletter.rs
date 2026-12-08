@@ -23,11 +23,14 @@ use crate::render;
 use crate::state::AppState;
 use aegis_captcha::CaptchaError;
 use aegis_core::PageRenderContext;
-use aegis_db::{NewsletterIssueRecord, NewsletterListQuery, NewsletterSubscriberRecord};
+use aegis_db::{
+    ContentRecord, NewsletterIssueRecord, NewsletterListQuery, NewsletterSubscriberRecord,
+};
 use aegis_newsletter::{
-    ClientInfo, ConfirmOutcome, IssueContent, NewsletterError, NewsletterService,
+    ClientInfo, ConfirmOutcome, IssueContent, IssueTranslation, NewsletterError, NewsletterService,
     UnsubscribeOutcome, STATUSES,
 };
+use aegis_schema::SchemaDefinition;
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
 
@@ -602,6 +605,40 @@ pub struct SendIssueRequest {
     pub force: bool,
 }
 
+/// 公開中の翻訳版がある言語の、題名・要約・URL。手で書いた要約は原文のものなので、翻訳版の要約は
+/// 翻訳版の本文から作る
+async fn issue_translations(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    source: &ContentRecord,
+) -> HashMap<String, IssueTranslation> {
+    let i18n = &state.config.i18n;
+    let mut found = HashMap::new();
+    if !i18n.enabled() || source.is_translation() {
+        return found;
+    }
+    for locale in i18n.locales.iter().filter(|l| **l != i18n.default_locale) {
+        let Some(record) = crate::i18n::translation_of(state, schema, &source.id, locale).await
+        else {
+            continue;
+        };
+        let url =
+            crate::site::content_url_in(&state.config, locale, &record.content_type, &record.slug);
+        found.insert(
+            locale.clone(),
+            IssueTranslation {
+                summary: summary_excerpt(&record)
+                    .chars()
+                    .take(MAX_SUMMARY_CHARS)
+                    .collect(),
+                title: record.title,
+                url,
+            },
+        );
+    }
+    found
+}
+
 /// 公開中のコンテンツ（訪問者が今見ている版）から配信の内容を作る
 async fn issue_content(
     state: &AppState,
@@ -657,7 +694,9 @@ async fn issue_content(
             .take(MAX_SUMMARY_CHARS)
             .collect(),
     };
+    let translations = issue_translations(state, &schema, &record).await;
     Ok(IssueContent {
+        translations,
         content_type: record.content_type,
         content_id: record.id,
         title: record.title,

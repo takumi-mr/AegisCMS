@@ -125,6 +125,16 @@ impl SiteInfo {
 /// 公開サイトでのコンテンツの URL（通知の本文用。`[commerce].public_url` が無い、公開ページの無い種類なら空）。
 /// `page` / `article` は `/{slug}`、商品（`[commerce].product_type`）は `/products/{slug}`
 pub fn content_url(config: &AegisConfig, content_type: &str, slug: &str) -> String {
+    content_url_in(config, "", content_type, slug)
+}
+
+/// [`content_url`] の `locale` の言語の URL（原文の言語は空文字）
+pub fn content_url_in(
+    config: &AegisConfig,
+    locale: &str,
+    content_type: &str,
+    slug: &str,
+) -> String {
     let site = config.commerce.public_url.trim().trim_end_matches('/');
     let path = match content_type {
         "page" | "article" => format!("/{}", slug),
@@ -134,7 +144,10 @@ pub fn content_url(config: &AegisConfig, content_type: &str, slug: &str) -> Stri
     if site.is_empty() {
         return String::new();
     }
-    format!("{}{}", site, path)
+    if locale.is_empty() {
+        return format!("{}{}", site, path);
+    }
+    format!("{}/{}{}", site, locale, path)
 }
 
 /// サイト名の検査（前後の空白は除いてから渡す）

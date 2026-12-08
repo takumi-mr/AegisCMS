@@ -16,10 +16,10 @@
 ## 技術メモ・申し送り事項
 
 - 公式の翻訳プラグイン（AegisCMS-Plugin の `official-translate`）は、Claude で長い記事を訳したときに 1 回の HTTP の 10 秒に収まるかを実機で測っていない。収まらなければ、`translate` フックだけ HTTP の上限を延ばすかを決める（[docs/i18n.md の 6.3](docs/i18n.md#63-jobs)）。
-- 問い合わせフォームは、設定ファイルに書いた見出し・項目名をどの言語のページでもそのまま出す（組み込みの既定だけがページの言語になる）。言語ごとに書けるようにするかと、その設定の形は未決（[docs/i18n.md の 8](docs/i18n.md#8-apis-and-related-features)）。
 
 ---
 
 ## 未着手タスク (Backlog)
 
+- （後回し）問い合わせフォームの、設定ファイルに書いた見出し・項目名を言語ごとに書けるようにする。今は組み込みの既定だけがページの言語になる。当面はこのままにする（作り込みすぎず、足りないサイトは外部のフォームサービスを使う方針。[docs/i18n.md の 8](docs/i18n.md#8-apis-and-related-features)）。
 - TypeScript 7.1 の安定版が出たら、`admin/package.json` の併置（`typescript` は TypeScript 6 の互換パッケージ、`@typescript/native` は `tsc` に使う 7）を `typescript` 1 つに戻す。併置は Storybook の docgen が TypeScript 7.0 の API を使えないため。戻すときは `build-storybook` に TypeScript の警告が出ず、Controls に props が出ることを確認し、ライセンス一覧を作り直す（`task licenses:generate`）。

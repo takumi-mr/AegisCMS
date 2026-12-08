@@ -101,6 +101,7 @@ fn content() -> IssueContent {
         title: "Autumn blend".to_string(),
         summary: "Beans have arrived.".to_string(),
         url: "https://example.com/articles/autumn-blend".to_string(),
+        translations: HashMap::new(),
     }
 }
 
@@ -892,4 +893,60 @@ async fn test_built_in_text_follows_the_page_and_falls_back_to_the_configured_lo
         .service
         .form_html("en", "/en/newsletter/subscribe", "", None);
     assert!(html.contains(f.service.text_in("en", "submit")), "{html}");
+}
+
+/// 翻訳版のある言語の購読者には翻訳版を、無い言語の購読者には原文を送る。履歴は原文のまま
+#[tokio::test]
+async fn test_an_issue_uses_the_translation_of_the_subscribers_language() {
+    let f = fixture(|c| c.max_per_ip_per_hour = 0).await;
+    for (email, locale) in [
+        ("source@example.com", ""),
+        ("english@example.com", "en"),
+        ("french@example.com", "fr"),
+    ] {
+        let client = ClientInfo {
+            locale: locale.to_string(),
+            ..client("203.0.113.1")
+        };
+        f.service
+            .subscribe(email, None, None, &client)
+            .await
+            .unwrap();
+        let token = f.notifier.take().remove(0).data["confirm_url"]
+            .as_str()
+            .unwrap()
+            .rsplit('=')
+            .next()
+            .unwrap()
+            .to_string();
+        f.service.confirm(&token).await.unwrap();
+    }
+
+    let mut content = content();
+    content.translations.insert(
+        "en".to_string(),
+        IssueTranslation {
+            title: "Autumn blend (English)".to_string(),
+            summary: "In English.".to_string(),
+            url: "https://example.com/en/autumn".to_string(),
+        },
+    );
+    let issue = f
+        .service
+        .send_issue(&admin(), &content, None, false)
+        .await
+        .unwrap();
+    assert_eq!(issue.title, content.title);
+    assert_eq!(issue.url, content.url);
+
+    for event in f.notifier.take() {
+        let english = event.locale.as_deref() == Some("en");
+        let (title, url) = if english {
+            ("Autumn blend (English)", "https://example.com/en/autumn")
+        } else {
+            (content.title.as_str(), content.url.as_str())
+        };
+        assert_eq!(event.data["title"], title, "{:?}", event.locale);
+        assert_eq!(event.data["url"], url, "{:?}", event.locale);
+    }
 }
