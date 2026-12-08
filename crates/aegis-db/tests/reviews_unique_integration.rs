@@ -27,6 +27,7 @@ fn review(id: &str, order_id: &str, product_id: &str, created_at: &str) -> Revie
         user_agent: None,
         created_at: created_at.to_string(),
         updated_at: created_at.to_string(),
+        locale: String::new(),
     }
 }
 

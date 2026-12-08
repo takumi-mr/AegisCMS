@@ -31,7 +31,7 @@ pub const REVIEW_COLUMNS: [&str; 17] = [
     // Note: updated_at is at index 17
 ];
 
-pub const ALL_REVIEW_COLUMNS: [&str; 18] = [
+pub const ALL_REVIEW_COLUMNS: [&str; 19] = [
     "id",
     "product_id",
     "order_id",
@@ -50,6 +50,7 @@ pub const ALL_REVIEW_COLUMNS: [&str; 18] = [
     "user_agent",
     "created_at",
     "updated_at",
+    "i18n_locale",
 ];
 
 /// 商品レビュー（`_aegis_reviews` の 1 行）
@@ -82,6 +83,9 @@ pub struct ReviewRecord {
     pub user_agent: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// 投稿した言語（投稿した URL の言語。原文の言語・多言語対応が無効なら空文字。列は `i18n_locale`）
+    #[serde(default)]
+    pub locale: String,
 }
 
 /// レビュー一覧の条件
@@ -149,6 +153,7 @@ macro_rules! review_row_from_sqlx {
             user_agent: row.try_get("user_agent").map_err(get)?,
             created_at: row.try_get("created_at").map_err(get)?,
             updated_at: row.try_get("updated_at").map_err(get)?,
+            locale: row.try_get("i18n_locale").map_err(get)?,
         }
     }};
 }
@@ -279,6 +284,7 @@ macro_rules! impl_review_storage {
                     .bind(&r.user_agent)
                     .bind(&r.created_at)
                     .bind(&r.updated_at)
+                    .bind(&r.locale)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;

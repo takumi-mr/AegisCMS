@@ -51,6 +51,9 @@ pub struct ReviewSubmission {
     /// ゲストの場合の注文確認アクセストークン
     #[serde(default)]
     pub access_token: Option<String>,
+    /// 投稿した言語（投稿した URL の言語。サーバーが決める。原文の言語なら空文字）
+    #[serde(default, skip_deserializing)]
+    pub locale: String,
 }
 
 /// 公開用のレビュー表示構造体
@@ -320,6 +323,7 @@ impl ReviewService {
             user_agent: user_agent.clone(),
             created_at: timestamp.clone(),
             updated_at: timestamp,
+            locale: submission.locale,
         };
 
         // 1 注文・1 商品・1 件は DB の一意の索引でも守る。同時に送られた 2 件目は、ここで断る

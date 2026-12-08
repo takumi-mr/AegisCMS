@@ -104,6 +104,7 @@ mod tests {
             body: "Very tactile and comfortable typing experience.".to_string(),
             author_name: None,
             access_token: None,
+            locale: String::new(),
         };
         let author = ReviewAuthor::Member {
             member_id: member_id.to_string(),
@@ -158,6 +159,7 @@ mod tests {
             body: "Terrible".to_string(),
             author_name: None,
             access_token: None,
+            locale: String::new(),
         };
         let author = ReviewAuthor::Member {
             member_id: member_id.to_string(),
@@ -199,6 +201,7 @@ mod tests {
             body: "Smooth movement".to_string(),
             author_name: Some("Guesty".to_string()),
             access_token: Some("invalid_token".to_string()),
+            locale: String::new(),
         };
         let bad_author = ReviewAuthor::GuestWithToken {
             order_id: order_id.to_string(),
@@ -218,6 +221,7 @@ mod tests {
             body: "Smooth movement".to_string(),
             author_name: Some("Guesty".to_string()),
             access_token: Some(valid_token.to_string()),
+            locale: String::new(),
         };
         let good_author = ReviewAuthor::GuestWithToken {
             order_id: order_id.to_string(),
@@ -260,6 +264,7 @@ mod tests {
             body: "Stopped working after two days.".to_string(),
             author_name: None,
             access_token: None,
+            locale: String::new(),
         };
         let author = ReviewAuthor::Member {
             member_id: "cust_spk".to_string(),
@@ -332,6 +337,7 @@ mod tests {
                 body: "Content test".to_string(),
                 author_name: None,
                 access_token: None,
+                locale: String::new(),
             };
             let author = ReviewAuthor::Member {
                 member_id: format!("cust_{}", i),
@@ -386,6 +392,7 @@ mod tests {
             body: body.to_string(),
             author_name: None,
             access_token: None,
+            locale: String::new(),
         }
     }
 
@@ -797,6 +804,7 @@ mod tests {
             body: "Typing feels good.".to_string(),
             author_name: None,
             access_token: None,
+            locale: String::new(),
         };
         let author = ReviewAuthor::Member {
             member_id: "cust_9".to_string(),
@@ -849,6 +857,7 @@ mod tests {
                             body: "Fast".to_string(),
                             author_name: None,
                             access_token: None,
+                            locale: String::new(),
                         },
                         ReviewAuthor::Member {
                             member_id: "cust_r".to_string(),

@@ -313,6 +313,7 @@ mod tests {
             user_agent: None,
             created_at: "2026-10-29T01:15:00Z".to_string(),
             updated_at: "2026-10-29T01:15:00Z".to_string(),
+            locale: String::new(),
         };
         src_db.insert_review(&review).await.unwrap();
 

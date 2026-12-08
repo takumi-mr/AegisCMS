@@ -1545,7 +1545,8 @@ fields:
                 (12, true),
                 (13, true),
                 (14, true),
-                (15, true)
+                (15, true),
+                (16, true)
             ]
         );
         adapter.set_setting("site.title", "kept").await.unwrap();
@@ -1568,7 +1569,8 @@ fields:
                 (12, true),
                 (13, true),
                 (14, true),
-                (15, true)
+                (15, true),
+                (16, true)
             ]
         );
         assert_eq!(
@@ -1601,6 +1603,10 @@ fields:
             .execute(&adapter.pool)
             .await
             .unwrap();
+        sqlx::query("ALTER TABLE _aegis_reviews DROP COLUMN i18n_locale;")
+            .execute(&adapter.pool)
+            .await
+            .unwrap();
 
         adapter.init().await.unwrap();
         // 0001 は採用し、0002 以降は流す（0002 は列を足す）
@@ -1621,7 +1627,8 @@ fields:
                 (12, true),
                 (13, true),
                 (14, true),
-                (15, true)
+                (15, true),
+                (16, true)
             ]
         );
         assert_eq!(
