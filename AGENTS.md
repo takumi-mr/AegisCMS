@@ -1,6 +1,6 @@
 # AegisCMS エージェント運用規約 (AGENTS.md)
 
-本プロジェクトにおける AI エージェントおよび共同作業者の開発運用規約です。
+本プロジェクトにおける AI エージェントおよび共同作業者の開発運用規約です。外部の貢献者向けの案内は [CONTRIBUTING.md](CONTRIBUTING.md) にあり、検証コマンドなどの規約を変えるときは両方を直します。
 
 ---
 
@@ -180,7 +180,7 @@ Conventional Commits 形式に準拠します。
     - [ ] （Plugin Builder 変更時）`npm --prefix plugin-builder run test`・`run test:e2e`・`run build`・`run format:check`・`run lint` がすべてパスすること
     - [ ] （Theme Builder 変更時）`npm --prefix theme-builder run test`・`run test:e2e`・`run build`・`run format:check`・`run lint` がすべてパスすること
     - [ ] （DB・マイグレーション・Redis 変更時）本ファイルの 2a のとおり、実機コンテナで `task test:dbs` を動かし、結果を PR の検証結果に書くこと
-3. **PR テンプレート構造**:
+3. **PR テンプレート構造**（[.github/pull_request_template.md](.github/pull_request_template.md)。本文は日本語でも英語でも構いません。テンプレートに HTML コメントは足さない: `commit-lint.yml` が弾きます）:
     - **概要 (Summary)**: 変更の背景と目的を簡潔に記述。
     - **変更内容 (Changes)**: 具体的な追加・修正内容を箇条書き。
     - **検証結果 (Verification)**: 実行したテスト、E2E動作確認、キャプチャや実行ログ。
