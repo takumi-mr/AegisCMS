@@ -12,7 +12,7 @@ pub const NEWSLETTER_SUBSCRIBER_TABLE: &str = "_aegis_newsletter_subscribers";
 pub const NEWSLETTER_ISSUE_TABLE: &str = "_aegis_newsletter_issues";
 
 /// `_aegis_newsletter_subscribers` のカラム（順序固定）
-pub const NEWSLETTER_SUBSCRIBER_COLUMNS: [&str; 9] = [
+pub const NEWSLETTER_SUBSCRIBER_COLUMNS: [&str; 10] = [
     "id",
     "email",
     "status",
@@ -22,6 +22,7 @@ pub const NEWSLETTER_SUBSCRIBER_COLUMNS: [&str; 9] = [
     "confirmed_at",
     "unsubscribed_at",
     "updated_at",
+    "i18n_locale",
 ];
 
 /// `_aegis_newsletter_issues` のカラム（順序固定）
@@ -53,6 +54,9 @@ pub struct NewsletterSubscriberRecord {
     pub unsubscribed_at: Option<String>,
     /// 最後に変えた日時。`pending` のときは確認メールを送った日時（有効期限の起点）
     pub updated_at: String,
+    /// 申し込んだ言語（メールの言語。原文の言語・多言語対応が無効なら空文字。列は `i18n_locale`）
+    #[serde(default)]
+    pub locale: String,
 }
 
 /// 配信の履歴（`_aegis_newsletter_issues` の 1 行）。コンテンツを購読者に送ったことの記録
@@ -175,12 +179,12 @@ pub fn build_subscriber_insert(placeholder: impl Fn(usize) -> String) -> String 
     )
 }
 
-/// 購読者の UPDATE 文。バインド順は status, token, ip, confirmed_at, unsubscribed_at, updated_at, id,
+/// 購読者の UPDATE 文。バインド順は status, token, ip, confirmed_at, unsubscribed_at, updated_at, i18n_locale, id,
 /// 読んだときの status, 読んだときの updated_at（楽観ロック）
 pub fn build_subscriber_update(placeholder: impl Fn(usize) -> String) -> String {
     format!(
         "UPDATE {} SET status = {}, token = {}, ip = {}, confirmed_at = {}, unsubscribed_at = {}, \
-         updated_at = {} WHERE id = {} AND status = {} AND updated_at = {};",
+         updated_at = {}, i18n_locale = {} WHERE id = {} AND status = {} AND updated_at = {};",
         NEWSLETTER_SUBSCRIBER_TABLE,
         placeholder(1),
         placeholder(2),
@@ -191,6 +195,7 @@ pub fn build_subscriber_update(placeholder: impl Fn(usize) -> String) -> String 
         placeholder(7),
         placeholder(8),
         placeholder(9),
+        placeholder(10),
     )
 }
 
@@ -301,6 +306,7 @@ macro_rules! newsletter_subscriber_from_sqlx {
             confirmed_at: row.try_get("confirmed_at").map_err(get)?,
             unsubscribed_at: row.try_get("unsubscribed_at").map_err(get)?,
             updated_at: row.try_get("updated_at").map_err(get)?,
+            locale: row.try_get("i18n_locale").map_err(get)?,
         }
     }};
 }
@@ -346,6 +352,7 @@ macro_rules! impl_newsletter_storage {
                     .bind(&s.confirmed_at)
                     .bind(&s.unsubscribed_at)
                     .bind(&s.updated_at)
+                    .bind(&s.locale)
                     .execute(&self.pool)
                     .await
                     .map_err(db_err)?;
@@ -387,6 +394,7 @@ macro_rules! impl_newsletter_storage {
                     .bind(&s.confirmed_at)
                     .bind(&s.unsubscribed_at)
                     .bind(&s.updated_at)
+                    .bind(&s.locale)
                     .bind(&s.id)
                     .bind(expected.0)
                     .bind(expected.1)

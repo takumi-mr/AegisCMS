@@ -768,3 +768,42 @@ async fn test_newsletter_is_a_reserved_name() {
     config.server.admin_path = "/newsletter".to_string();
     assert!(config.server.normalized_admin_path().is_err());
 }
+
+/// 言語の接頭辞のあるページは、その言語の文言を出し、送信しても言語が続く
+#[tokio::test]
+async fn test_the_pages_of_another_language_keep_that_language() {
+    let site = site(|config| {
+        config.i18n.default_locale = "ja".to_string();
+        config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+        config.newsletter.locale = "ja".to_string();
+    })
+    .await;
+    let service = site.state.newsletter.clone().unwrap();
+    let english = service.text_in("en", "submit");
+
+    let page = site
+        .send("GET", "/en/newsletter", None, String::new(), None)
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(english), "{}", page.body);
+    assert!(page.body.contains("action=\"/en/newsletter/subscribe\""));
+
+    let sent = site
+        .send(
+            "POST",
+            "/en/newsletter/subscribe",
+            Some("application/x-www-form-urlencoded"),
+            "email=reader%40example.com".to_string(),
+            None,
+        )
+        .await;
+    assert_eq!(sent.location(), "/en/newsletter?sent=1");
+    let mail = site.mails.take().remove(0);
+    assert_eq!(mail.locale.as_deref(), Some("en"));
+
+    let source = site
+        .send("GET", "/newsletter", None, String::new(), None)
+        .await;
+    assert!(source.body.contains(service.text("submit")));
+    assert!(source.body.contains("action=\"/newsletter/subscribe\""));
+}

@@ -718,6 +718,32 @@ where
     assert_eq!(other.author_name, "cust-stays");
     assert_eq!(other.ip.as_deref(), Some("203.0.113.9"));
 
+    // ニュースレターの購読者の言語は、追加と書き換えの両方で残る
+    let mut subscriber = aegis_db::NewsletterSubscriberRecord {
+        id: "n-locale".to_string(),
+        email: "n-locale@example.com".to_string(),
+        status: "pending".to_string(),
+        token: "n-locale-token".to_string(),
+        updated_at: "2026-10-26T00:00:00Z".to_string(),
+        created_at: "2026-10-26T00:00:00Z".to_string(),
+        locale: "en".to_string(),
+        ..Default::default()
+    };
+    adapter
+        .delete_newsletter_subscribers(std::slice::from_ref(&subscriber.id))
+        .await?;
+    adapter.insert_newsletter_subscriber(&subscriber).await?;
+    let stored = adapter.get_newsletter_subscriber("n-locale").await?;
+    assert_eq!(stored.as_ref(), Some(&subscriber));
+    subscriber.locale = "ja".to_string();
+    assert!(
+        adapter
+            .update_newsletter_subscriber(&subscriber, ("pending", "2026-10-26T00:00:00Z"))
+            .await?
+    );
+    let stored = adapter.get_newsletter_subscriber("n-locale").await?;
+    assert_eq!(stored, Some(subscriber));
+
     Ok(())
 }
 

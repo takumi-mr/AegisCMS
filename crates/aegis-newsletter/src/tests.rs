@@ -80,6 +80,7 @@ async fn fixture(configure: impl FnOnce(&mut NewsletterConfig)) -> Fixture {
 fn client(ip: &str) -> ClientInfo {
     ClientInfo {
         ip: Some(ip.to_string()),
+        locale: String::new(),
     }
 }
 
@@ -432,6 +433,7 @@ async fn test_japanese_texts() {
 async fn test_forms_are_escaped_and_carry_the_trap() {
     let f = fixture(|_| {}).await;
     let html = f.service.form_html(
+        "",
         "/newsletter/subscribe",
         "\"><script>x</script>",
         Some("<b>bad</b>"),
@@ -445,7 +447,7 @@ async fn test_forms_are_escaped_and_carry_the_trap() {
 
     let confirm = f
         .service
-        .token_form_html("confirm", "/newsletter/confirm", "ab\"cd");
+        .token_form_html("", "confirm", "/newsletter/confirm", "ab\"cd");
     assert!(confirm.contains("method=\"post\""));
     assert!(confirm.contains("name=\"token\" value=\"ab&quot;cd\""));
     assert!(confirm.contains("Confirm subscription"));
@@ -771,6 +773,7 @@ async fn test_many_subscribers_are_sent_in_batches() {
             confirmed_at: Some(at.clone()),
             unsubscribed_at: None,
             updated_at: at.clone(),
+            locale: String::new(),
         })
         .await
         .unwrap();
@@ -833,4 +836,60 @@ async fn test_concurrent_sends_of_one_issue_send_once() {
     }
     assert_eq!(sent, 1);
     assert_eq!(f.notifier.take().len(), 1);
+}
+
+/// 申し込んだページの言語を残して、確認メール・配信のメールと、その中のリンクをその言語にする
+#[tokio::test]
+async fn test_emails_follow_the_language_of_the_sign_up_page() {
+    let f = fixture(|c| c.locale = "ja".into()).await;
+    let english = ClientInfo {
+        locale: "en".to_string(),
+        ..client("203.0.113.1")
+    };
+    f.service
+        .subscribe("reader@example.com", None, None, &english)
+        .await
+        .unwrap();
+    let confirm = f.notifier.take().remove(0);
+    assert_eq!(confirm.locale.as_deref(), Some("en"));
+    let url = confirm.data["confirm_url"].as_str().unwrap();
+    assert!(
+        url.starts_with("https://example.com/en/newsletter/confirm?token="),
+        "{url}"
+    );
+
+    let token = url.rsplit('=').next().unwrap().to_string();
+    f.service.confirm(&token).await.unwrap();
+    f.service
+        .send_issue(&admin(), &content(), None, false)
+        .await
+        .unwrap();
+    let issue = f.notifier.take().remove(0);
+    assert_eq!(issue.locale.as_deref(), Some("en"));
+    let url = issue.data["unsubscribe_url"].as_str().unwrap();
+    assert!(
+        url.starts_with("https://example.com/en/newsletter/unsubscribe?token="),
+        "{url}"
+    );
+
+    // 原文の言語の申し込みは、これまでどおり（言語を指定せず、接頭辞も付けない）
+    sign_up(&f, "other@example.com").await;
+    let confirm = f.notifier.take().remove(0);
+    assert_eq!(confirm.locale, None);
+    assert!(confirm.data["confirm_url"]
+        .as_str()
+        .unwrap()
+        .starts_with("https://example.com/newsletter/confirm?token="));
+}
+
+#[tokio::test]
+async fn test_built_in_text_follows_the_page_and_falls_back_to_the_configured_locale() {
+    let f = fixture(|c| c.locale = "ja".into()).await;
+    let ja = f.service.text("submit");
+    assert_ne!(f.service.text_in("en", "submit"), ja);
+    assert_eq!(f.service.text_in("fr", "submit"), ja);
+    let html = f
+        .service
+        .form_html("en", "/en/newsletter/subscribe", "", None);
+    assert!(html.contains(f.service.text_in("en", "submit")), "{html}");
 }

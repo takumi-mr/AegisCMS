@@ -118,6 +118,8 @@ pub struct NewsletterDeps {
 #[derive(Debug, Clone, Default)]
 pub struct ClientInfo {
     pub ip: Option<String>,
+    /// 申し込んだページの言語（URL の言語。原文の言語・多言語対応が無効なら空文字）
+    pub locale: String,
 }
 
 /// 確認リンクを開いた結果
@@ -245,19 +247,36 @@ impl NewsletterService {
 
     /// 組み込みの文言（`[newsletter].locale`。[`messages::text`]）
     pub fn text(&self, key: &str) -> &'static str {
-        messages::text(&self.config.locale, key)
+        self.text_in("", key)
+    }
+
+    /// `locale` のページの組み込みの文言。組み込みの無い言語と空文字は `[newsletter].locale`
+    pub fn text_in(&self, locale: &str, key: &str) -> &'static str {
+        let locale = if messages::LOCALES.contains(&locale) {
+            locale
+        } else {
+            &self.config.locale
+        };
+        messages::text(locale, key)
     }
 
     fn site_url(&self) -> &str {
         self.deps.site_url.trim().trim_end_matches('/')
     }
 
-    fn confirm_url(&self, token: &str) -> String {
-        format!("{}/newsletter/confirm?token={}", self.site_url(), token)
-    }
-
-    fn unsubscribe_url(&self, token: &str) -> String {
-        format!("{}/newsletter/unsubscribe?token={}", self.site_url(), token)
+    /// メールに入れるリンク。`locale` があれば、その言語の URL にする
+    fn link(&self, locale: &str, action: &str, token: &str) -> String {
+        let prefix = match locale {
+            "" => String::new(),
+            locale => format!("/{locale}"),
+        };
+        format!(
+            "{}{}/newsletter/{}?token={}",
+            self.site_url(),
+            prefix,
+            action,
+            token
+        )
     }
 
     /// 送られてきた値の中の CAPTCHA のトークン（CAPTCHA をかけていなければ `None`）
@@ -276,7 +295,13 @@ impl NewsletterService {
 
     /// 申し込みフォームの HTML（エスケープ済み）。`email` は再表示する入力、`error` はフォームの上に出す知らせ。
     /// ボット除けの見えない欄と、あれば CAPTCHA のウィジェットが入る
-    pub fn form_html(&self, action: &str, email: &str, error: Option<&str>) -> String {
+    pub fn form_html(
+        &self,
+        locale: &str,
+        action: &str,
+        email: &str,
+        error: Option<&str>,
+    ) -> String {
         let mut html = String::new();
         if let Some(error) = error {
             html.push_str(&format!(
@@ -297,7 +322,7 @@ impl NewsletterService {
         html.push_str(&format!(
             "<label for=\"aegis-newsletter-email\">{}</label>\n\
              <input id=\"aegis-newsletter-email\" type=\"email\" name=\"email\" required maxlength=\"254\" autocomplete=\"email\" value=\"{}\">\n",
-            escape_html(self.text("email")),
+            escape_html(self.text_in(locale, "email")),
             escape_html(email)
         ));
         if let Some(captcha) = &self.captcha {
@@ -308,21 +333,21 @@ impl NewsletterService {
         }
         html.push_str(&format!(
             "<button type=\"submit\" class=\"aegis-newsletter-submit\">{}</button>\n</form>",
-            escape_html(self.text("submit"))
+            escape_html(self.text_in(locale, "submit"))
         ));
         html
     }
 
     /// 確認・解除のページのボタン（`POST` でトークンを送る）。`kind` は `confirm` / `unsubscribe`
-    pub fn token_form_html(&self, kind: &str, action: &str, token: &str) -> String {
+    pub fn token_form_html(&self, locale: &str, kind: &str, action: &str, token: &str) -> String {
         format!(
             "<p>{}</p>\n<form class=\"aegis-newsletter-form\" method=\"post\" action=\"{}\">\n\
              <input type=\"hidden\" name=\"token\" value=\"{}\">\n\
              <button type=\"submit\" class=\"aegis-newsletter-submit\">{}</button>\n</form>",
-            escape_html(self.text(&format!("{}_lead", kind))),
+            escape_html(self.text_in(locale, &format!("{}_lead", kind))),
             escape_html(action),
             escape_html(token),
-            escape_html(self.text(&format!("{}_button", kind))),
+            escape_html(self.text_in(locale, &format!("{}_button", kind))),
         )
     }
 
@@ -342,8 +367,9 @@ impl NewsletterService {
             tracing::info!("Newsletter: dropped a bot sign-up");
             return Ok(());
         }
-        let email = normalize_email(email)
-            .ok_or_else(|| NewsletterError::Invalid(self.text("invalid_email").to_string()))?;
+        let email = normalize_email(email).ok_or_else(|| {
+            NewsletterError::Invalid(self.text_in(&client.locale, "invalid_email").to_string())
+        })?;
         // 検証サービスへの問い合わせ・IP の枠は、アドレスが正しいときだけ使う
         if let Some(captcha) = &self.captcha {
             captcha
@@ -384,6 +410,7 @@ impl NewsletterService {
                     confirmed_at: None,
                     unsubscribed_at: None,
                     updated_at: at,
+                    locale: client.locale.clone(),
                 };
                 if let Err(e) = self.deps.db.insert_newsletter_subscriber(&subscriber).await {
                     // 同時に同じアドレスが申し込まれた: 先に入ったほうが確認メールを送っている
@@ -408,6 +435,7 @@ impl NewsletterService {
                         subscriber.token = new_token();
                         subscriber.updated_at = at;
                         subscriber.ip = client.ip.clone();
+                        subscriber.locale = client.locale.clone();
                         // 同時の申し込みで確認メールを何通も送らない（書けた 1 本だけが送る）
                         if self
                             .deps
@@ -427,6 +455,7 @@ impl NewsletterService {
                     subscriber.confirmed_at = None;
                     subscriber.unsubscribed_at = None;
                     subscriber.ip = client.ip.clone();
+                    subscriber.locale = client.locale.clone();
                     subscriber.updated_at = at;
                     if self
                         .deps
@@ -449,15 +478,18 @@ impl NewsletterService {
             );
             return;
         };
-        notifier.notify(NotificationEvent::new(
-            "newsletter.confirm",
-            vec![Recipient::person(subscriber.email.clone(), "")],
-            json!({
-                "email": subscriber.email,
-                "confirm_url": self.confirm_url(&subscriber.token),
-                "expires_hours": self.config.confirm_ttl_hours,
-            }),
-        ));
+        notifier.notify(
+            NotificationEvent::new(
+                "newsletter.confirm",
+                vec![Recipient::person(subscriber.email.clone(), "")],
+                json!({
+                    "email": subscriber.email,
+                    "confirm_url": self.link(&subscriber.locale, "confirm", &subscriber.token),
+                    "expires_hours": self.config.confirm_ttl_hours,
+                }),
+            )
+            .with_locale(&subscriber.locale),
+        );
     }
 
     /// 確認リンクのトークンで購読を確定する
@@ -633,7 +665,13 @@ impl NewsletterService {
             .await?)
     }
 
-    fn issue_event(&self, content: &IssueContent, email: &str, token: &str) -> NotificationEvent {
+    fn issue_event(
+        &self,
+        content: &IssueContent,
+        email: &str,
+        token: &str,
+        locale: &str,
+    ) -> NotificationEvent {
         NotificationEvent::new(
             "newsletter.issue",
             vec![Recipient::person(email.to_string(), "")],
@@ -641,9 +679,10 @@ impl NewsletterService {
                 "title": content.title,
                 "summary": content.summary,
                 "url": content.url,
-                "unsubscribe_url": self.unsubscribe_url(token),
+                "unsubscribe_url": self.link(locale, "unsubscribe", token),
             }),
         )
+        .with_locale(locale)
     }
 
     /// 1 つのアドレスにだけ送って見え方を確かめる（履歴には残さない。解除のリンクは見本）
@@ -651,7 +690,7 @@ impl NewsletterService {
         let to = normalize_email(to)
             .ok_or_else(|| NewsletterError::Invalid(self.text("invalid_email").to_string()))?;
         let notifier = self.notifier()?;
-        notifier.notify(self.issue_event(content, &to, TEST_TOKEN));
+        notifier.notify(self.issue_event(content, &to, TEST_TOKEN, ""));
         Ok(())
     }
 
@@ -764,7 +803,12 @@ impl NewsletterService {
             };
             after = Some(last.id.clone());
             for subscriber in &batch {
-                notifier.notify(self.issue_event(content, &subscriber.email, &subscriber.token));
+                notifier.notify(self.issue_event(
+                    content,
+                    &subscriber.email,
+                    &subscriber.token,
+                    &subscriber.locale,
+                ));
                 recipients += 1;
             }
         }

@@ -100,6 +100,8 @@ pub struct ContactDeps {
 pub struct ClientInfo {
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    /// 送信したページの言語（URL の言語。原文の言語・多言語対応が無効なら空文字）
+    pub locale: String,
 }
 
 /// Admin Studio の一覧の条件
@@ -152,6 +154,8 @@ pub struct FormSummary {
 
 pub struct ContactService {
     pub config: ContactConfig,
+    /// 言語ごとのフォーム。設定に書いていない文言・項目を、その言語の既定で埋めたもの
+    localized: HashMap<&'static str, ContactConfig>,
     deps: ContactDeps,
     /// `[captcha]` の `targets` に `contact` があるとき
     captcha: Option<Arc<Captcha>>,
@@ -162,13 +166,31 @@ pub fn form_path(form: &str) -> String {
     format!("/contact/{}", form)
 }
 
+/// 値の項目名を、`form` の項目名にそろえる
+fn relabel(values: &mut [FieldValue], form: &FormConfig) {
+    for value in values {
+        if let Some(field) = form.fields.iter().find(|f| f.name == value.name) {
+            value.label.clone_from(&field.label);
+        }
+    }
+}
+
 impl ContactService {
     /// `config` の空の文言・項目は `locale` の既定で埋める
     pub fn new(config: ContactConfig, deps: ContactDeps) -> aegis_core::Result<Self> {
         config.validate()?;
         let captcha = deps.captcha.clone();
+        let localized = messages::LOCALES
+            .iter()
+            .map(|locale| {
+                let mut config = config.clone();
+                config.locale = locale.to_string();
+                (*locale, config.resolved())
+            })
+            .collect();
         Ok(Self {
             config: config.resolved(),
+            localized,
             deps,
             captcha,
         })
@@ -208,13 +230,23 @@ impl ContactService {
         )
     }
 
-    /// 組み込みの文言（`[contact].locale`。[`messages::text`]）
-    pub fn text(&self, key: &str) -> &'static str {
-        messages::text(&self.config.locale, key)
+    /// `locale` のページで使う設定。組み込みの文言が無い言語と空文字は `[contact].locale`
+    fn config_in(&self, locale: &str) -> &ContactConfig {
+        self.localized.get(locale).unwrap_or(&self.config)
+    }
+
+    /// 組み込みの文言（ページの言語。[`messages::text`]）
+    pub fn text_in(&self, locale: &str, key: &str) -> &'static str {
+        messages::text(&self.config_in(locale).locale, key)
     }
 
     pub fn form(&self, name: &str) -> ContactResult<&FormConfig> {
-        self.config
+        self.form_in("", name)
+    }
+
+    /// [`form`](Self::form) を、`locale` のページに出す形で返す
+    pub fn form_in(&self, locale: &str, name: &str) -> ContactResult<&FormConfig> {
+        self.config_in(locale)
             .form(name)
             .ok_or_else(|| ContactError::NotFound(format!("No contact form named '{}'", name)))
     }
@@ -225,7 +257,11 @@ impl ContactService {
     }
 
     pub fn forms(&self) -> Vec<FormSummary> {
-        self.config
+        self.forms_in("")
+    }
+
+    pub fn forms_in(&self, locale: &str) -> Vec<FormSummary> {
+        self.config_in(locale)
             .forms
             .iter()
             .map(|f| FormSummary {
@@ -279,7 +315,8 @@ impl ContactService {
         files: &[UploadedFile],
         client: &ClientInfo,
     ) -> ContactResult<Option<ContactMessageRecord>> {
-        let form = self.form(form_name)?;
+        // 入力の誤りは、送信したページの言語で返す
+        let form = self.form_in(&client.locale, form_name)?;
         if values
             .get(config::HONEYPOT_FIELD)
             .is_some_and(|v| !v.trim().is_empty())
@@ -291,9 +328,9 @@ impl ContactService {
             max_bytes: self.config.max_attachment_bytes(),
             extensions: &self.config.attachment_extensions,
         };
-        let mut fields =
-            form::validate_with_files(form, values, files, &rules, &self.config.locale)
-                .map_err(ContactError::Invalid)?;
+        let locale = &self.config_in(&client.locale).locale;
+        let mut fields = form::validate_with_files(form, values, files, &rules, locale)
+            .map_err(ContactError::Invalid)?;
         // 見えない欄・入力の誤りで落ちたものは検証サービスに聞かない。IP の枠を使う前に確かめる
         // （ボットに枠を使い切られて、同じ IP の人が送れなくなるのを防ぐ）
         if let Some(captcha) = &self.captcha {
@@ -330,6 +367,8 @@ impl ContactService {
         if let Some(reason) = &spam {
             tracing::info!("Contact form '{}': marked as spam ({})", form.name, reason);
         }
+        // 受信箱と運営者への通知に出す項目名は、送信した人の言語に関係なくサイトの言語にする
+        relabel(&mut fields, self.form(form_name)?);
         let at = now();
         let id = uuid::Uuid::new_v4().to_string();
         self.store_attachments(&id, form, files, &mut fields)
@@ -355,7 +394,7 @@ impl ContactService {
             return Err(e.into());
         }
         if spam.is_none() {
-            self.notify(form, &record, &fields);
+            self.notify(form_name, &record, &fields, &client.locale);
         }
         Ok(Some(record))
     }
@@ -429,7 +468,17 @@ impl ContactService {
         Ok((file, data))
     }
 
-    fn notify(&self, form: &FormConfig, record: &ContactMessageRecord, fields: &[FieldValue]) {
+    fn notify(
+        &self,
+        form_name: &str,
+        record: &ContactMessageRecord,
+        fields: &[FieldValue],
+        locale: &str,
+    ) {
+        let (Ok(form), Ok(visitor_form)) = (self.form(form_name), self.form_in(locale, form_name))
+        else {
+            return;
+        };
         let Some(notifier) = &self.deps.notifier else {
             return;
         };
@@ -459,11 +508,23 @@ impl ContactService {
             ));
         }
         if form.auto_reply && !record.email.is_empty() {
-            notifier.notify(NotificationEvent::new(
-                "contact.auto_reply",
-                vec![Recipient::person(record.email.clone(), record.name.clone())],
-                data,
-            ));
+            // 送信した人への返信は、その人が見たフォームの言語にする
+            let mut data = data;
+            let mut fields = fields.to_vec();
+            relabel(&mut fields, visitor_form);
+            data["form"]["title"] = json!(visitor_form.title);
+            data["message"]["fields"] = json!(fields
+                .iter()
+                .filter(|f| !f.value.is_empty())
+                .collect::<Vec<_>>());
+            notifier.notify(
+                NotificationEvent::new(
+                    "contact.auto_reply",
+                    vec![Recipient::person(record.email.clone(), record.name.clone())],
+                    data,
+                )
+                .with_locale(locale),
+            );
         }
     }
 
