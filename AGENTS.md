@@ -112,7 +112,7 @@ Regenerating the lock file on Windows moves the top-level `@emnapi/core` and `@e
 
 - **Main branch (`main`)**:
     - A stable code base that always builds and passes the tests.
-    - Direct pushes are not allowed as a rule, except in the early prototype phase. Develop features on a working branch.
+    - Direct pushes are not allowed as a rule. Develop features on a working branch.
 - **Working branch names**:
     - `feat/<feature-name>`: a new feature (e.g. `feat/streaming-rewriter`, `feat/schema-relations`)
     - `fix/<bug-name>`: a bug fix (e.g. `fix/wasm-timeout-trap`, `fix/cors-preflight`)
