@@ -777,7 +777,7 @@ order_by = "published_at"
 
 ### 2.30 `[i18n]` — multilingual content
 
-See the [multilingual design](i18n.md). Translations can be created through the content API, and the public site serves them under a language prefix (`/en/...`). Admin Studio edits them in the editor (the Translations panel).
+See the [multilingual content guide](i18n.md). Translations can be created through the content API, and the public site serves them under a language prefix (`/en/...`). Admin Studio edits them in the editor (the Translations panel).
 
 | Key              | Default  | Description                                                                                                                                                               |
 | ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -787,7 +787,7 @@ See the [multilingual design](i18n.md). Translations can be created through the 
 
 The server does not start if a locale code collides with a URL name the server already uses or with a type's `public_path`.
 
-`[i18n.translation]` selects the automatic translation (the `translate` hook of a plugin; see [Multilingual design 6](i18n.md#6-automatic-translation)). It needs `locales`.
+`[i18n.translation]` selects the automatic translation (the `translate` hook of a plugin; see [Multilingual content 6](i18n.md#6-automatic-translation)). It needs `locales`.
 
 | Key        | Default    | Description                                                                                                                                                    |
 | ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
