@@ -9,13 +9,13 @@ The working rules of this project for AI agents and collaborators. The guide for
 - **One place for status**: The project's progress, current status and open tasks are all managed in [TODO.md](TODO.md) at the root.
 - **Resuming work**: When you start or resume work, read [TODO.md](TODO.md) first. Keep it in a state where reading it is enough to know the latest context and what to do next.
 - **Updating is required**: **Whenever a fix or a feature is complete, update [TODO.md](TODO.md)** (check off the item, add next steps, update the status).
-- **What the notes are for (not a changelog)**: **The notes section (「技術メモ・申し送り事項」) is not a place for a changelog**. Do not record implementation logs or change history. Record briefly only what someone resuming work needs: unresolved design decisions, known caveats and constraints, and environment-specific handover notes. Write feature specifications and design decisions in `docs/*.md`, and follow the history of the work in Git commit logs and pull requests. Remove the notes of finished tasks to keep TODO.md clean.
+- **What the notes are for (not a changelog)**: **The "Technical Notes and Handover" section is not a place for a changelog**. Do not record implementation logs or change history. Record briefly only what someone resuming work needs: unresolved design decisions, known caveats and constraints, and environment-specific handover notes. Write feature specifications and design decisions in `docs/*.md`, and follow the history of the work in Git commit logs and pull requests. Remove the notes of finished tasks to keep TODO.md clean.
 
 ---
 
 ## 1a. Implementation Rules
 
-- **Documentation is English only**: Write Markdown such as `README.md` and `docs/` in English, and do not create Japanese versions (`*.ja.md`). The exceptions are [README.ja.md](README.ja.md) at the root (a short entry page for Japanese readers) and `TODO.md` (development notes, written in Japanese). `README.ja.md` is not a translation, so do not add to it when you change `README.md`. Do not write anything in it that goes out of date, such as feature lists, configuration keys, version numbers or figures.
+- **Documentation is English only**: Write Markdown such as `README.md` and `docs/` in English, and do not create Japanese versions (`*.ja.md`). The only exception is [README.ja.md](README.ja.md) at the root (a short entry page for Japanese readers). `README.ja.md` is not a translation, so do not add to it when you change `README.md`. Do not write anything in it that goes out of date, such as feature lists, configuration keys, version numbers or figures.
 - **API error messages are English only**: Error messages returned by the REST API (such as `error` in JSON) are in English and are not localized (the locale setting does not switch them). A client that wants to show text per language translates it on its side from machine-readable values such as `code`. Text shown on visitors' screens (such as the built-in templates) is localized with `[theme].locale`. See [docs/architecture.md, section 19](docs/architecture.md#19-internationalization-policy).
 
 ---
