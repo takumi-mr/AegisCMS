@@ -935,8 +935,10 @@ export const aegisApi = {
     slug_or_id: string;
     summary?: string;
     test_to?: string;
+    /** With `test_to`: send what subscribers of this language receive */
+    locale?: string;
     force?: boolean;
-  }): Promise<{ status?: string; recipients?: number }> {
+  }): Promise<{ status?: string; recipients?: number; translated?: boolean }> {
     return request(
       '/newsletter/issues',
       { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(payload) },

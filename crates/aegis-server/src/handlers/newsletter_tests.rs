@@ -807,3 +807,116 @@ async fn test_the_pages_of_another_language_keep_that_language() {
     assert!(source.body.contains(service.text("submit")));
     assert!(source.body.contains("action=\"/newsletter/subscribe\""));
 }
+
+/// 公開中の翻訳版がある言語の購読者には、翻訳版の題名と URL を送る
+#[tokio::test]
+async fn test_an_issue_links_to_the_published_translation() {
+    let site = site(|config| {
+        config.i18n.default_locale = "ja".to_string();
+        config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+    })
+    .await;
+    let source_id = site.publish_article("autumn-blend", "published").await;
+    let schema = site.state.schemas.read().await["article"].clone();
+    let mut translation = site
+        .state
+        .db
+        .get_published_content(&schema, &source_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let source_title = translation.title.clone();
+    translation.id = "autumn-en".to_string();
+    translation.slug = "autumn-blend-en".to_string();
+    translation.title = "Autumn blend in English".to_string();
+    translation.locale = "en".to_string();
+    translation.source_id = Some(source_id);
+    site.state
+        .db
+        .insert_content(&schema, &translation)
+        .await
+        .unwrap();
+
+    let sent = site
+        .send(
+            "POST",
+            "/en/newsletter/subscribe",
+            Some("application/x-www-form-urlencoded"),
+            "email=reader%40example.com".to_string(),
+            None,
+        )
+        .await;
+    assert_eq!(sent.status, StatusCode::SEE_OTHER);
+    let confirm = site.mails.take().remove(0);
+    let token = confirm.data["confirm_url"]
+        .as_str()
+        .unwrap()
+        .rsplit('=')
+        .next()
+        .unwrap()
+        .to_string();
+    site.state
+        .newsletter
+        .as_ref()
+        .unwrap()
+        .confirm(&token)
+        .await
+        .unwrap();
+
+    let reply = site
+        .api(
+            "POST",
+            "/api/v1/newsletter/issues",
+            Some(json!({ "content_type": "article", "slug_or_id": "autumn-blend" })),
+            &site.admin,
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.body);
+    let issue = site.mails.take().remove(0);
+    assert_eq!(issue.data["title"], "Autumn blend in English");
+    let url = issue.data["url"].as_str().unwrap();
+    assert_eq!(url, "https://example.com/en/autumn-blend-en");
+    // テスト送信は、選んだ言語の購読者に届くのと同じ内容。指定しなければ原文
+    let test = |locale: &str| {
+        json!({
+            "content_type": "article", "slug_or_id": "autumn-blend",
+            "test_to": "me@example.com", "locale": locale
+        })
+    };
+    for (locale, translated, title) in [
+        ("en", true, "Autumn blend in English"),
+        ("ja", false, source_title.as_str()),
+        ("", false, source_title.as_str()),
+    ] {
+        let reply = site
+            .api(
+                "POST",
+                "/api/v1/newsletter/issues",
+                Some(test(locale)),
+                &site.admin,
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+        assert_eq!(reply.json()["translated"], translated, "{locale}");
+        let mail = site.mails.take().remove(0);
+        assert_eq!(mail.data["title"], title, "{locale}");
+        assert_eq!(mail.locale.as_deref(), translated.then_some("en"));
+    }
+    let unknown = site
+        .api(
+            "POST",
+            "/api/v1/newsletter/issues",
+            Some(test("fr")),
+            &site.admin,
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+    assert_eq!(unknown.json()["code"], "invalid_locale");
+    assert!(site.mails.take().is_empty());
+
+    // 送ったリンクが開ける
+    let page = site
+        .send("GET", "/en/autumn-blend-en", None, String::new(), None)
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+}

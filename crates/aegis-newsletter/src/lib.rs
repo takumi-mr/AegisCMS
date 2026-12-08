@@ -157,6 +157,17 @@ pub struct IssueContent {
     pub summary: String,
     /// 公開ページの URL
     pub url: String,
+    /// 言語ごとの翻訳版（鍵は言語コード）。その言語の購読者には、題名・要約・URL をこれにする。
+    /// 無い言語の購読者には原文を送る
+    pub translations: HashMap<String, IssueTranslation>,
+}
+
+/// 配信するコンテンツの翻訳版
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueTranslation {
+    pub title: String,
+    pub summary: String,
+    pub url: String,
 }
 
 pub struct NewsletterService {
@@ -672,25 +683,35 @@ impl NewsletterService {
         token: &str,
         locale: &str,
     ) -> NotificationEvent {
+        let (title, summary, url) = match content.translations.get(locale) {
+            Some(t) => (&t.title, &t.summary, &t.url),
+            None => (&content.title, &content.summary, &content.url),
+        };
         NotificationEvent::new(
             "newsletter.issue",
             vec![Recipient::person(email.to_string(), "")],
             json!({
-                "title": content.title,
-                "summary": content.summary,
-                "url": content.url,
+                "title": title,
+                "summary": summary,
+                "url": url,
                 "unsubscribe_url": self.link(locale, "unsubscribe", token),
             }),
         )
         .with_locale(locale)
     }
 
-    /// 1 つのアドレスにだけ送って見え方を確かめる（履歴には残さない。解除のリンクは見本）
-    pub async fn send_test(&self, content: &IssueContent, to: &str) -> NewsletterResult<()> {
+    /// 1 つのアドレスにだけ送って見え方を確かめる（履歴には残さない。解除のリンクは見本）。`locale` の
+    /// 購読者に届くのと同じメールを送る（原文の言語は空文字）
+    pub async fn send_test(
+        &self,
+        content: &IssueContent,
+        to: &str,
+        locale: &str,
+    ) -> NewsletterResult<()> {
         let to = normalize_email(to)
             .ok_or_else(|| NewsletterError::Invalid(self.text("invalid_email").to_string()))?;
         let notifier = self.notifier()?;
-        notifier.notify(self.issue_event(content, &to, TEST_TOKEN, ""));
+        notifier.notify(self.issue_event(content, &to, TEST_TOKEN, locale));
         Ok(())
     }
 

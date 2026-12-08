@@ -69,7 +69,9 @@ const newsletterApi = (
     if (path === '/newsletter/issues' && method === 'POST') {
       const input = body as { slug_or_id: string; test_to?: string; force?: boolean };
       options.sends?.push(input);
-      if (input.test_to) return { status: 202, body: { status: 'test_sent' } };
+      if (input.test_to) {
+        return { status: 202, body: { status: 'test_sent', translated: false } };
+      }
       if (sent.has(input.slug_or_id) && !input.force) {
         return {
           status: 409,
@@ -77,6 +79,9 @@ const newsletterApi = (
         };
       }
       return { status: 201, body: { recipients: counts(list).active } };
+    }
+    if (path === '/i18n') {
+      return { enabled: true, default_locale: 'ja', locales: ['en'] };
     }
     if (path === '/contents/article' && method === 'GET') {
       return { contents: ARTICLES, total: ARTICLES.length };
@@ -160,6 +165,34 @@ export const SendTest: Story = {
     await waitFor(() =>
       expect(args.onShowToast).toHaveBeenCalledWith('Sent a test mail to me@example.com')
     );
+  },
+};
+
+/** A test in another language says so when there is no published translation */
+export const SendTestInAnotherLanguage: Story = {
+  beforeEach: () => {
+    const sends: unknown[] = [];
+    (globalThis as { __sends?: unknown[] }).__sends = sends;
+    return newsletterApi(SUBSCRIBERS, { sends });
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('hanako@example.com');
+    await userEvent.selectOptions(
+      await canvas.findByLabelText('Article to send'),
+      'The autumn blend is here'
+    );
+    await userEvent.type(canvas.getByLabelText('Email address for the test'), 'me@example.com');
+    await userEvent.selectOptions(await canvas.findByLabelText('Language of the test mail'), 'en');
+    await userEvent.click(canvas.getByRole('button', { name: 'Send a test' }));
+    await waitFor(() =>
+      expect(args.onShowToast).toHaveBeenCalledWith(
+        'Sent a test mail to me@example.com. There is no published en translation, so it has the source content'
+      )
+    );
+    await expect((globalThis as { __sends?: unknown[] }).__sends?.[0]).toMatchObject({
+      locale: 'en',
+    });
   },
 };
 

@@ -23,11 +23,14 @@ use crate::render;
 use crate::state::AppState;
 use aegis_captcha::CaptchaError;
 use aegis_core::PageRenderContext;
-use aegis_db::{NewsletterIssueRecord, NewsletterListQuery, NewsletterSubscriberRecord};
+use aegis_db::{
+    ContentRecord, NewsletterIssueRecord, NewsletterListQuery, NewsletterSubscriberRecord,
+};
 use aegis_newsletter::{
-    ClientInfo, ConfirmOutcome, IssueContent, NewsletterError, NewsletterService,
+    ClientInfo, ConfirmOutcome, IssueContent, IssueTranslation, NewsletterError, NewsletterService,
     UnsubscribeOutcome, STATUSES,
 };
+use aegis_schema::SchemaDefinition;
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
 
@@ -597,9 +600,46 @@ pub struct SendIssueRequest {
     /// 指定すると、このアドレスにだけ送る（購読者には送らず、履歴にも残さない）
     #[serde(default)]
     pub test_to: Option<String>,
+    /// `test_to` と一緒に指定すると、この言語の購読者に届くのと同じメールを送る。省略・空は原文の言語
+    #[serde(default)]
+    pub locale: Option<String>,
     /// すでに配信したコンテンツを送り直す
     #[serde(default)]
     pub force: bool,
+}
+
+/// 公開中の翻訳版がある言語の、題名・要約・URL。手で書いた要約は原文のものなので、翻訳版の要約は
+/// 翻訳版の本文から作る
+async fn issue_translations(
+    state: &AppState,
+    schema: &SchemaDefinition,
+    source: &ContentRecord,
+) -> HashMap<String, IssueTranslation> {
+    let i18n = &state.config.i18n;
+    let mut found = HashMap::new();
+    if !i18n.enabled() || source.is_translation() {
+        return found;
+    }
+    for locale in i18n.locales.iter().filter(|l| **l != i18n.default_locale) {
+        let Some(record) = crate::i18n::translation_of(state, schema, &source.id, locale).await
+        else {
+            continue;
+        };
+        let url =
+            crate::site::content_url_in(&state.config, locale, &record.content_type, &record.slug);
+        found.insert(
+            locale.clone(),
+            IssueTranslation {
+                summary: summary_excerpt(&record)
+                    .chars()
+                    .take(MAX_SUMMARY_CHARS)
+                    .collect(),
+                title: record.title,
+                url,
+            },
+        );
+    }
+    found
 }
 
 /// 公開中のコンテンツ（訪問者が今見ている版）から配信の内容を作る
@@ -657,13 +697,30 @@ async fn issue_content(
             .take(MAX_SUMMARY_CHARS)
             .collect(),
     };
+    let translations = issue_translations(state, &schema, &record).await;
     Ok(IssueContent {
+        translations,
         content_type: record.content_type,
         content_id: record.id,
         title: record.title,
         summary,
         url,
     })
+}
+
+/// テスト送信の言語（原文の言語は空文字）。サイトに無い言語は断る
+fn test_locale<'a>(state: &AppState, requested: Option<&'a str>) -> Result<&'a str, ApiError> {
+    let i18n = &state.config.i18n;
+    match requested.map(str::trim).unwrap_or_default() {
+        "" => Ok(""),
+        locale if i18n.enabled() && locale == i18n.default_locale => Ok(""),
+        locale if i18n.locales.iter().any(|l| l == locale) => Ok(locale),
+        locale => Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_locale",
+            format!("'{locale}' is not a language of this site"),
+        )),
+    }
 }
 
 /// `POST /api/v1/newsletter/issues` — 公開中のコンテンツを購読者全員に送る（`admin`）。`test_to` を指定すると
@@ -677,11 +734,17 @@ pub async fn send_issue(
     let service = newsletter(&state)?;
     let content = issue_content(&state, &request).await?;
     if let Some(to) = request.test_to.as_deref().filter(|t| !t.trim().is_empty()) {
+        let locale = test_locale(&state, request.locale.as_deref())?;
         service
-            .send_test(&content, to)
+            .send_test(&content, to, locale)
             .await
             .map_err(newsletter_error)?;
-        return Ok((StatusCode::ACCEPTED, Json(json!({ "status": "test_sent" }))));
+        // 翻訳版が無い言語には原文が届くので、画面で知らせられるように返す
+        let translated = content.translations.contains_key(locale);
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({ "status": "test_sent", "translated": translated })),
+        ));
     }
     let issue: NewsletterIssueRecord = service
         .send_issue(&audit, &content, Some(session.user_id), request.force)
