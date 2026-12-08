@@ -1,7 +1,5 @@
 # plugins/
 
-**English** | [日本語](README.ja.md)
-
 The directory for Wasm plugins bundled with your copy of AegisCMS (`[paths].bundled_plugins_dir` in the shipped configuration; plugins installed from Admin Studio go to `[paths].plugins_dir`, `data/plugins`). It is empty: no plugin is bundled with AegisCMS. Put the plugins you build yourself and want to ship with your copy or image here.
 
 - One plugin = one directory (`plugins/<name>/`). Make `<name>` the same as the `name` in `plugin.manifest.json`.

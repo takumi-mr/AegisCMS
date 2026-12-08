@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](install.ja.md)
-
 # Installing AegisCMS
 
 Choose how to run AegisCMS: [Docker](#1-docker), a [Linux binary](#2-linux-binary), or a [Windows binary](#3-windows-binary). For the required environment, see [System Requirements](../README.md#system-requirements). All of them start on SQLite with nothing else to install.

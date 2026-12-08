@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](audit.ja.md)
-
 # AegisCMS Audit Log Reference
 
 AegisCMS records content creation, session operations, file uploads, and plugin errors as audit events.

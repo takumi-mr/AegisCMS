@@ -1,7 +1,5 @@
 # Declarative Queries (Aggregations and Conditional Lists)
 
-**English** | [日本語](queries.ja.md)
-
 > [!NOTE]
 > Implemented (`query` in `aegis-schema`, `published_columns` in `aegis-db`, `queries` in `aegis-server`, and "Settings › Queries" in Admin Studio).
 

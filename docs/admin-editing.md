@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](admin-editing.ja.md)
-
 # Writing and Publishing Content
 
 This page is about the **Editor** tab: writing an article or a page, previewing it, and getting it onto your site.

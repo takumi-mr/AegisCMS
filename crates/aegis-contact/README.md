@@ -1,7 +1,5 @@
 # aegis-contact
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for contact forms, spam protection, and inbox management (`[contact]`).
 
 ## Overview

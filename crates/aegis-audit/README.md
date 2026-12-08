@@ -1,7 +1,5 @@
 # aegis-audit
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's audit log delivery service and implementations of the various output sinks.
 
 ## Overview

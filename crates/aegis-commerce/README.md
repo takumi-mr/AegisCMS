@@ -1,7 +1,5 @@
 # aegis-commerce
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for e-commerce, quotes, the order lifecycle, inventory management, and payment integration (`[commerce]`).
 
 ## Overview

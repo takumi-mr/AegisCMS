@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](tags.ja.md)
-
 # Tags
 
 Tags that can be attached to **any kind of content**, such as articles, static pages, and products (`[tags]`). A tag is an independent item with a name, slug, and description; you create it first and then choose to attach it to content (for pages on the public site, see [§6](#6-public-site)).

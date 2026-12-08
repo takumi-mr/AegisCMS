@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](plugin_sdk_guide.ja.md)
-
 # AegisCMS WebAssembly (Wasm) Plugin Development Official Guide
 
 This document is the official guide for developing AegisCMS's zero-trust WebAssembly plugins.

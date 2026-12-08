@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](plugin_abi_specification.ja.md)
-
 # AegisCMS WebAssembly Plugin Common ABI Specification
 
 This document is the language-independent standard specification that defines the low-level ABI (Application Binary Interface), memory model, host API, lifecycle hooks, and data exchange conventions exchanged between AegisCMS's zero-trust WebAssembly plugins and the host runtime (`aegis-runtime`).

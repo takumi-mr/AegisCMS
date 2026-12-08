@@ -1,7 +1,5 @@
 # aegis-plugin-dev
 
-**English** | [日本語](README.ja.md)
-
 A standalone local development and test server for AegisCMS Wasm plugin developers, plus the API that integrates with Plugin Builder.
 
 ## Overview

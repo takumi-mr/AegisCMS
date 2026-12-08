@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](redirects.ja.md)
-
 # Redirects
 
 Forwards visitors who open an old URL to a new URL (301 / 302). Manage the rules in Admin Studio's **Settings › Redirects** (`admin`). When you change the slug of a published page, a rule from the old URL is kept automatically.

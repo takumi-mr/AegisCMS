@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](blocks.ja.md)
-
 # Body Blocks
 
 The body of articles, static pages, and products is stored not as HTML but as a tree of blocks (`BlockNode`). On save, heading ids are added, it goes through the plugins' `transform-content-ast` hook, and then `aegis-ast`'s `HtmlRenderer` turns it into HTML ([architecture.md 3.1](architecture.md#31-the-html-generation-path-aegis-serversrcrenderrs)).

@@ -1,7 +1,5 @@
 # aegis-wordpress
 
-**English** | [日本語](README.ja.md)
-
 The file-reading half of moving from WordPress: it parses a WordPress export (WXR) and converts post HTML into AegisCMS blocks.
 
 ## Overview

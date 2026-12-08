@@ -51,7 +51,7 @@ task dev
 - **Develop**: see [docs/development.md](docs/development.md). Run `task check` before opening a PR.
 
 > [!NOTE]
-> The READMEs are available in English and Japanese (`README.md` / `README.ja.md` in each directory). The detailed documents under [`docs/`](docs) are in English (`*.md`), with Japanese copies (`*.ja.md`) kept as a snapshot.
+> The documentation is in English. [`README.ja.md`](README.ja.md) is a short introduction in Japanese, and issues may be written in Japanese too.
 
 ## System Requirements
 

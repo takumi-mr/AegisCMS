@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](authentication.ja.md)
-
 # Authentication & User Management
 
 AegisCMS login issues a session (Bearer token) only when an `AuthProvider` has verified the username and password. The role is decided not by the request but by the user account registered on the server.

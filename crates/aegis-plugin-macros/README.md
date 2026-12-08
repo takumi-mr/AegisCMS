@@ -1,7 +1,5 @@
 # aegis-plugin-macros
 
-**English** | [日本語](README.ja.md)
-
 Procedural macros for the AegisCMS WebAssembly (Wasm) plugin SDK.
 
 ## Overview

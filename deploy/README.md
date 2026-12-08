@@ -1,7 +1,5 @@
 # Publishing AegisCMS over HTTPS with Caddy (Multiple Sites Supported)
 
-**English** | [日本語](README.ja.md)
-
 Write your domains and site settings in `sites.toml`, and a single `./deploy.sh up` starts AegisCMS and Caddy (which obtains and renews HTTPS certificates from Let's Encrypt automatically). To add a site, just add a `[[sites]]` to `sites.toml` and run `./deploy.sh up` again.
 
 ```text

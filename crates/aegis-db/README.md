@@ -1,7 +1,5 @@
 # aegis-db
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's database abstraction layer (`DatabaseAdapter`) and its SQLite / PostgreSQL / MySQL implementations.
 
 ## Overview

@@ -1,7 +1,5 @@
 # aegis-forum
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for the forum (bulletin board), discussions, and community features (`[forum]`).
 
 ## Overview

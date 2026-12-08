@@ -1,7 +1,5 @@
 # aegis-server
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's HTTP server, CLI entry point, REST API routing, and overall integration crate.
 
 ## Overview

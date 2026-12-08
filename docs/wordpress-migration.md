@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](wordpress-migration.ja.md)
-
 # Moving from WordPress
 
 `aegis-server import wordpress` reads a WordPress export file and creates the content in a running AegisCMS. It does not aim to be a one-button migration: it moves what can be moved and writes a report of what you still have to fix by hand.

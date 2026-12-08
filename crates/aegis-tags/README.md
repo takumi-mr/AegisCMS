@@ -1,7 +1,5 @@
 # aegis-tags
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for tag management and associating tags with content (`[tags]`).
 
 ## Overview

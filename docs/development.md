@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](development.ja.md)
-
 # Development Guide
 
 Collects AegisCMS's development environment, verification, builds, CI, and Docker image. For branch, commit, and PR conventions, see [AGENTS.md](../AGENTS.md); for the internal design, see [architecture.md](architecture.md).

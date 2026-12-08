@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](forum.ja.md)
-
 # Forum (Bulletin Board)
 
 A bulletin board made of categories, threads, and replies (`[forum]`, crate `aegis-forum`). Pages under `/forum` are added to the public site, and in Admin Studio's **Forum** tab you manage categories and moderate (pin, lock, delete). It is stored in tables separate from articles and comments, and can be split into a separate database if needed.

@@ -1,5 +1,3 @@
-**English** | [日本語](README.ja.md)
-
 # Test plugins
 
 Small Wasm plugins for AegisCMS's own tests. They are **not shipped** (not in the Docker image or the release archives) and **not in the store**. The core's tests use them instead of the official plugins, which are distributed through the [package store](../docs/store.md).

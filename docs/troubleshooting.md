@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](troubleshooting.ja.md)
-
 # Troubleshooting
 
 First look at the log. Docker: `docker logs aegiscms`. systemd: `journalctl -u aegiscms`. The detail level follows the `RUST_LOG` environment variable (for example, `RUST_LOG=debug`).

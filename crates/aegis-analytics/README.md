@@ -1,7 +1,5 @@
 # aegis-analytics
 
-**English** | [日本語](README.ja.md)
-
 A privacy-first, cookie-less analytics engine (`feature = "analytics"`).
 
 ## Overview

@@ -1,7 +1,5 @@
 # aegis-theme
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's template engine and theme system, built on MiniJinja.
 
 ## Overview

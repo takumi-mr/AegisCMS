@@ -1,7 +1,5 @@
 # aegis-search
 
-**English** | [日本語](README.ja.md)
-
 A fast, memory-efficient on-site full-text search engine built on Tantivy (`feature = "search"`).
 
 ## Overview

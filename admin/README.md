@@ -1,7 +1,5 @@
 # AegisCMS Admin Studio
 
-**English** | [日本語](README.ja.md)
-
 **AegisCMS Admin Studio** is the official admin SPA (Single Page Application) of AegisCMS, the next-generation secure CMS.  
 It provides a modern admin interface for intuitively working with content management tied to declarative YAML schemas, an AST (abstract syntax tree)-based block editor, and extensibility through Wasm plugins.
 

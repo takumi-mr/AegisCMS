@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](notices.ja.md)
-
 # Notice Banners
 
 Shows announcements such as maintenance or sales at the top of public pages for a set period. In Admin Studio's **Settings › Notices**, you edit the message, link, kind, display period, and whether there is a close button (no config file is needed).

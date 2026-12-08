@@ -1,7 +1,5 @@
 # AegisCMS AssemblyScript WebAssembly Plugin Template
 
-**English** | [日本語](README.ja.md)
-
 The official AegisCMS template for developing AssemblyScript (TypeScript-like syntax) WebAssembly plugins.  
 Using your knowledge of the Node.js / npm ecosystem and TypeScript, you can quickly build lightweight and safe Wasm plugins.
 

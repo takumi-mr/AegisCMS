@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](theme_authoring_guide.ja.md)
-
 # Theme Authoring Guide
 
 Collects how to build the public site's look (themes). For how the theme engine works (the template search order, rewriting by plugins), see the [Content publishing & theme engine development guide](./theme_and_publishing_guide.md).

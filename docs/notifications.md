@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](notifications.ja.md)
-
 # Notifications (Email)
 
 Notifies customers and operators by email of order receipt, payment confirmation, shipping, and cancellation, and notifies operators of audit events such as administrator logins and login lockouts (`[notifications]`). Email is sent from an external SMTP server (your own mail server, Amazon SES, SendGrid, Google Workspace, etc.).

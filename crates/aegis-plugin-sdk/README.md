@@ -1,7 +1,5 @@
 # aegis-plugin-sdk
 
-**English** | [日本語](README.ja.md)
-
 The official Rust SDK for AegisCMS WebAssembly (Wasm) plugins.
 
 AegisCMS uses a zero-trust plugin system built on the Bytecode Alliance's Wasmtime runtime. `aegis-plugin-sdk` provides type-safe, intuitive Rust abstractions so you can build plugins safely and quickly, without writing boilerplate or unsafe code.

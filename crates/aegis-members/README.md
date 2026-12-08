@@ -1,7 +1,5 @@
 # aegis-members
 
-**English** | [日本語](README.ja.md)
-
 AegisCMS's crate for member accounts (`[members]`). These are visitor accounts shared by features such as the shop and the forum.
 
 It shares no tables, sessions, or permissions with the CMS's admin accounts (`_aegis_users`). It does not handle per-feature data such as orders, reviews, or forum posts (each feature's crate links them using the member ID).

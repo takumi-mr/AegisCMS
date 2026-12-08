@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](configuration.ja.md)
-
 # AegisCMS Configuration Reference
 
 A list of the items that can be specified in the AegisCMS core server (`aegis-server`) config files (`config/*.toml`).

@@ -1,7 +1,5 @@
 # aegis-captcha
 
-**English** | [日本語](README.ja.md)
-
 A crate for CAPTCHA verification on form submissions (Cloudflare Turnstile, hCaptcha, Google reCAPTCHA, and custom siteverify-compatible services).
 
 ## Overview

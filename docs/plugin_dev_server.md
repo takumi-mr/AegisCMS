@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](plugin_dev_server.ja.md)
-
 # AegisCMS Plugin Dev Server (`aegis-server plugin dev`) & Plugin Builder
 
 `aegis-server plugin dev` (or `task dev:plugin -- <dir>`) is a lightweight dev server for instantly testing and debugging an AegisCMS Wasm plugin on its own, without a database or login.

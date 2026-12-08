@@ -1,7 +1,5 @@
 # aegis-storage
 
-**English** | [日本語](README.ja.md)
-
 File and media storage backend implementations for AegisCMS (local disk / AWS S3-compatible).
 
 ## Overview

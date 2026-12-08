@@ -1,7 +1,5 @@
 [← Back to the documentation index](README.md)
 
-**English** | [日本語](headless.ja.md)
-
 # Headless Delivery API
 
 A read-only API that returns **only published content** as JSON, without authentication. Instead of rendering with an AegisCMS theme, it lets other sites (Next.js, Astro, etc.) and apps fetch the content.
