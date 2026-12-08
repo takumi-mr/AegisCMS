@@ -276,6 +276,11 @@ tasks:
       - cargo build -p aegis-server
       - node scripts/capture-docs-screenshots.mjs {{.CLI_ARGS}}
 
+  test:e2e:plugin-builder:
+    desc: Plugin Builder の E2E テスト (Playwright。開発サーバーと Vite を専用のポート 18091・15175 で起動)
+    cmds:
+      - npm --prefix plugin-builder run test:e2e -- {{.CLI_ARGS}}
+
   test:e2e:theme-builder:
     desc: Theme Builder の E2E テスト (Playwright。開発サーバーと Vite を専用のポート 18090・15174 で起動)
     cmds:

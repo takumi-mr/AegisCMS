@@ -176,7 +176,7 @@ Conventional Commits 形式に準拠します。
     - [ ] （フロントエンド変更時）`npm --prefix admin run format:check` に違反がないこと（VS Code では保存時に自動整形）
     - [ ] （フロントエンド変更時）`npm --prefix admin run lint`（oxlint `--deny-warnings`）で警告が 0 件であること
     - [ ] （Markdown 変更時）`task fmt:md:check`（`npx prettier@3.9.10 --check "**/*.md"`）に違反がないこと（VS Code では保存時に自動整形。対象外は `.prettierignore`）
-    - [ ] （Plugin Builder 変更時）`npm --prefix plugin-builder run test`・`run build`・`run format:check`・`run lint` がすべてパスすること
+    - [ ] （Plugin Builder 変更時）`npm --prefix plugin-builder run test`・`run test:e2e`・`run build`・`run format:check`・`run lint` がすべてパスすること
     - [ ] （Theme Builder 変更時）`npm --prefix theme-builder run test`・`run test:e2e`・`run build`・`run format:check`・`run lint` がすべてパスすること
     - [ ] （DB・マイグレーション・Redis 変更時）本ファイルの 2a のとおり、実機コンテナで `task test:dbs` を動かし、結果を PR の検証結果に書くこと
 3. **PR テンプレート構造**:

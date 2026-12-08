@@ -244,6 +244,53 @@ jobs:
       - name: Typecheck and build Theme Builder
         run: npm --prefix theme-builder run build
 
+  plugin-builder-e2e:
+    name: Plugin Builder E2E (Playwright)
+    # 実際のプラグイン開発サーバーに対して動かす（サーバーのビルドがあるので他のジョブと並列）
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: plugin-builder/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix plugin-builder ci
+
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-plugin-${{ runner.os }}-${{ hashFiles('plugin-builder/package-lock.json') }}
+
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: plugin-builder
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E tests
+        run: npm --prefix plugin-builder run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-builder-playwright-report
+          path: plugin-builder/playwright-report
+          retention-days: 7
+
   theme-builder-e2e:
     name: Theme Builder E2E (Playwright)
     # 実際のテーマ開発サーバーに対して動かす（サーバーのビルドがあるので他のジョブと並列）

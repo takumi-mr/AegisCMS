@@ -15,6 +15,7 @@ task dev:plugin-builder                             # http://localhost:5175/
 | --------------------------------------- | ---------------------------------------------------- |
 | `npm run dev`                           | Dev server (change the target with `PLUGIN_DEV_URL`) |
 | `npm run test`                          | Unit tests (Vitest)                                  |
+| `npm run test:e2e`                      | E2E tests (Playwright; see below)                    |
 | `npm run lint` / `npm run format:check` | oxlint (zero warnings) / Prettier                    |
 | `npm run build`                         | Type check and production build (`dist/`)            |
 
@@ -34,3 +35,7 @@ task dev:plugin-builder                             # http://localhost:5175/
   - Setting initial KVS data (`kv_get` / `kv_set`)
   - Defining mock response rules for external APIs (Slack, webhooks, etc.)
 - **Hot reload**: metadata is synced automatically when the Wasm binary or manifest is recompiled
+
+## E2E tests
+
+`npm run test:e2e` (or `task test:e2e:plugin-builder`). `e2e/start-servers.mjs` starts `aegis-server plugin dev` (port 18091) and Vite (port 15175) on a copy (`target/e2e-plugins/`) of the Rust template (the manifest and the committed `plugin.wasm` of `sdk/templates/rust`), so it also works while `task dev:plugin` is running. The build is replaced by a small script, so no Wasm toolchain is needed. The first run builds the server (`E2E_SKIP_BUILD=1` skips it). Install the browser with `npx playwright install chromium`. Tests run one at a time, and the plugin is restored before each.
