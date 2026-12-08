@@ -42,7 +42,7 @@ Run `task check` (versions, formatting, linting, Rust and frontend tests, and bu
 - Documentation is written in English only. [README.ja.md](README.ja.md) is a short introduction, not a translation.
 - Error messages returned by the API are in English. Text that visitors see is translated.
 
-The full working rules, including those for AI agents, are in [AGENTS.md](AGENTS.md) (written in Japanese).
+The full working rules, including those for AI agents, are in [AGENTS.md](AGENTS.md).
 
 ## License
 

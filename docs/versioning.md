@@ -29,7 +29,7 @@ The server returns `version` (the core) and `plugin_abi_version` in `GET /api/v1
 
 ## 3. Commit Messages and How Versions Go Up
 
-The Conventional Commits in [CLAUDE.md 4](../CLAUDE.md) are reflected in the version as they are.
+The Conventional Commits in [AGENTS.md 4](../AGENTS.md#4-commit-message-convention) are reflected in the version as they are.
 
 | Commit                                     | Version raised                                    |
 | ------------------------------------------ | ------------------------------------------------- |
