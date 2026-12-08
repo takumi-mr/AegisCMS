@@ -842,3 +842,43 @@ async fn test_no_captcha_means_no_widget_and_default_csp() {
         .unwrap()
         .contains("challenges.cloudflare.com"));
 }
+
+/// 言語の接頭辞のあるフォームは、その言語の項目名を出し、送った後も言語が続く
+#[tokio::test]
+async fn test_the_form_of_another_language_keeps_that_language() {
+    let site = site(|config| {
+        config.i18n.default_locale = "ja".to_string();
+        config.i18n.locales = vec!["ja".to_string(), "en".to_string()];
+        config.contact.locale = "ja".to_string();
+    })
+    .await;
+    let service = site.state.contact.clone().unwrap();
+    let english = &service.form_in("en", "default").unwrap().fields[0].label;
+
+    let page = site.get("/en/contact/default").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(english.as_str()), "{}", page.body);
+    assert!(page.body.contains("action=\"/en/contact/default\""));
+
+    // 入力の誤りも、送信した言語で
+    let invalid = site.post_form("/en/contact/default", &[]).await;
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+    assert!(invalid.body.contains(service.text_in("en", "check_fields")));
+
+    let sent = site
+        .post_form(
+            "/en/contact/default",
+            &[
+                ("name", "Hanako"),
+                ("email", "hanako@example.com"),
+                ("subject", "Hello"),
+                ("message", "A question"),
+            ],
+        )
+        .await;
+    assert_eq!(sent.status, StatusCode::SEE_OTHER, "{}", sent.body);
+    assert_eq!(
+        sent.headers.get("location").unwrap(),
+        "/en/contact/default?sent=1"
+    );
+}

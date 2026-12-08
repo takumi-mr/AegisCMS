@@ -343,6 +343,7 @@ mod tests {
                 confirmed_at: Some("2026-10-29T01:26:00Z".to_string()),
                 unsubscribed_at: None,
                 updated_at: "2026-10-29T01:26:00Z".to_string(),
+                locale: String::new(),
             })
             .await
             .unwrap();

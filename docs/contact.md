@@ -105,6 +105,7 @@ required = true
 - The field named `name` is shown as the sender's name, and the `subject_field` field (default `subject`) as the subject, in the inbox list and notifications. The first field with `type = "email"` is the sender's email address (the destination for replies and auto-replies).
 - If you omit a form's `title`, `submit_label`, and `success_message`, they become the defaults in the `locale` language ("Contact", "Send", etc.). If you omit `fields`, they become the 4 fields of name, email address, subject, and body (also in the `locale` language).
 - Input errors (such as "Please enter 'Your name'") and the notice when sending fails are also in the `locale` language.
+- On a multilingual site, a page under a language prefix uses that language for the built-in text and the auto-reply ([Multilingual content 8](i18n.md#8-apis-and-related-features)).
 - A form with `auto_reply = true` needs a required email address field.
 - If the settings are invalid (duplicate names, a `select` with no options, etc.), the server does not start.
 

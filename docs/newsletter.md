@@ -43,12 +43,12 @@ locale = "ja"                         # language of the sign-up, confirmation, a
 - The email text (subject and body) is the notification templates `newsletter.confirm` / `newsletter.issue`. They can be edited and test-sent in Admin Studio's **Settings › Notifications** ([Notifications 6](notifications.md#6-managing-from-admin-studio)).
 - The paths of the sign-up page `/newsletter`, confirmation `/newsletter/confirm`, and unsubscribe `/newsletter/unsubscribe` cannot be changed. `/newsletter` cannot be used for `admin_path` either.
 
-| Key                   | Type    | Default | Description                                                                                          |
-| --------------------- | ------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `enabled`             | bool    | `false` | `true` enables it                                                                                    |
-| `max_per_ip_per_hour` | integer | `10`    | Number of sign-ups per hour from the same IP (0 is unlimited; counted in `[cache]`)                  |
-| `confirm_ttl_hours`   | integer | `48`    | Expiry of the confirmation link (hours; 1–336). After it passes, sign up again with the same address |
-| `locale`              | string  | `"en"`  | Language of the text on the sign-up, confirmation, and unsubscribe pages. `en` / `ja`                |
+| Key                   | Type    | Default | Description                                                                                                                                                                    |
+| --------------------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`             | bool    | `false` | `true` enables it                                                                                                                                                              |
+| `max_per_ip_per_hour` | integer | `10`    | Number of sign-ups per hour from the same IP (0 is unlimited; counted in `[cache]`)                                                                                            |
+| `confirm_ttl_hours`   | integer | `48`    | Expiry of the confirmation link (hours; 1–336). After it passes, sign up again with the same address                                                                           |
+| `locale`              | string  | `"en"`  | Language of the text on the sign-up, confirmation, and unsubscribe pages. `en` / `ja`. On a multilingual site, [the page's language wins](i18n.md#8-apis-and-related-features) |
 
 ## 2. CAPTCHA (Optional)
 

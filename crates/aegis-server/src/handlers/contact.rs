@@ -81,9 +81,14 @@ fn base_path(state: &AppState) -> String {
         .unwrap_or_default()
 }
 
-/// フォームの送信先（ベースパス込み）
+/// フォームの送信先（ベースパス込み）。送信した後もページの言語が続くように、言語の接頭辞を付ける
 pub fn form_action(state: &AppState, form: &str) -> String {
-    format!("{}{}", base_path(state), aegis_contact::form_path(form))
+    format!(
+        "{}{}{}",
+        base_path(state),
+        crate::i18n::prefix(),
+        aegis_contact::form_path(form)
+    )
 }
 
 fn client_info(ip: Option<String>, headers: &HeaderMap) -> ClientInfo {
@@ -93,6 +98,7 @@ fn client_info(ip: Option<String>, headers: &HeaderMap) -> ClientInfo {
             .get(header::USER_AGENT)
             .and_then(|v| v.to_str().ok())
             .map(|s| s.chars().take(512).collect()),
+        locale: crate::i18n::current(),
     }
 }
 
@@ -106,12 +112,12 @@ pub fn block_html(state: &AppState, attributes: &serde_json::Value) -> String {
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or(&service.default_form().name);
-    match service.config.form(name) {
-        Some(form) => format!(
+    match service.form_in(&crate::i18n::current(), name) {
+        Ok(form) => format!(
             "<div class=\"aegis-contact\">\n{}\n</div>",
             service.form_html(form, &form_action(state, &form.name), &HashMap::new(), &[])
         ),
-        None => String::new(),
+        Err(_) => String::new(),
     }
 }
 
@@ -215,7 +221,9 @@ pub async fn render_default_contact(
     let Some(service) = state.contact.clone() else {
         return render_not_found(&state, "This page does not exist.").await;
     };
-    let form = service.default_form();
+    let Ok(form) = service.form_in(&crate::i18n::current(), &service.default_form().name) else {
+        return render_not_found(&state, "This form does not exist.").await;
+    };
     render_form_page(
         &state,
         form,
@@ -237,7 +245,7 @@ pub async fn render_contact(
     let Some(service) = state.contact.clone() else {
         return render_not_found(&state, "This page does not exist.").await;
     };
-    let Ok(form) = service.form(&name) else {
+    let Ok(form) = service.form_in(&crate::i18n::current(), &name) else {
         return render_not_found(&state, "This form does not exist.").await;
     };
     render_form_page(
@@ -320,7 +328,7 @@ pub async fn submit_contact_form(
     let Some(service) = state.contact.clone() else {
         return render_not_found(&state, "This page does not exist.").await;
     };
-    let Ok(form) = service.form(&name) else {
+    let Ok(form) = service.form_in(&crate::i18n::current(), &name) else {
         return render_not_found(&state, "This form does not exist.").await;
     };
     let (values, files) = match read_submission(&state, request).await {
@@ -331,7 +339,7 @@ pub async fn submit_contact_form(
             } else {
                 ("failed", StatusCode::BAD_REQUEST)
             };
-            let notice = service.text(key);
+            let notice = service.text_in(&crate::i18n::current(), key);
             return render_form_page(
                 &state,
                 form,
@@ -357,7 +365,7 @@ pub async fn submit_contact_form(
                 false,
                 &values,
                 &errors,
-                Some(service.text("check_fields")),
+                Some(service.text_in(&crate::i18n::current(), "check_fields")),
                 StatusCode::BAD_REQUEST,
             )
             .await
@@ -369,7 +377,7 @@ pub async fn submit_contact_form(
                 false,
                 &values,
                 &[],
-                Some(service.text("rate_limited")),
+                Some(service.text_in(&crate::i18n::current(), "rate_limited")),
                 StatusCode::TOO_MANY_REQUESTS,
             )
             .await
@@ -387,7 +395,7 @@ pub async fn submit_contact_form(
                 false,
                 &values,
                 &[],
-                Some(service.text(key)),
+                Some(service.text_in(&crate::i18n::current(), key)),
                 status,
             )
             .await
@@ -400,7 +408,7 @@ pub async fn submit_contact_form(
                 false,
                 &values,
                 &[],
-                Some(service.text("failed")),
+                Some(service.text_in(&crate::i18n::current(), "failed")),
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
             .await
@@ -445,10 +453,10 @@ pub async fn list_forms(
     let base = base_path(&state);
     Ok(Json(
         service
-            .forms()
+            .forms_in(&crate::i18n::current())
             .into_iter()
             .map(|mut f| {
-                f.path = format!("{}{}", base, f.path);
+                f.path = format!("{}{}{}", base, crate::i18n::prefix(), f.path);
                 f
             })
             .collect(),

@@ -167,6 +167,7 @@ fn client(ip: &str) -> ClientInfo {
     ClientInfo {
         ip: Some(ip.to_string()),
         user_agent: Some("test".to_string()),
+        locale: String::new(),
     }
 }
 
@@ -845,4 +846,66 @@ async fn test_captcha_service_down_fails_closed_unless_fail_open() {
             .await,
         Err(ContactError::Captcha(CaptchaError::Failed))
     ));
+}
+
+/// 送信したページの言語で、組み込みの項目名・入力の誤り・自動返信を出す。受信箱と運営者への通知は
+/// サイトの言語のまま
+#[tokio::test]
+async fn test_a_submission_from_another_language_gets_that_language() {
+    let f = fixture(|c| {
+        c.locale = "ja".into();
+        c.forms[0].auto_reply = true;
+    })
+    .await;
+    let japanese = &f.service.form("default").unwrap().fields[0].label;
+    let english = &f.service.form_in("en", "default").unwrap().fields[0].label;
+    assert_ne!(japanese, english);
+    assert_eq!(
+        &f.service.form_in("fr", "default").unwrap().fields[0].label,
+        japanese
+    );
+
+    let visitor = ClientInfo {
+        locale: "en".to_string(),
+        ..client("203.0.113.1")
+    };
+    let Err(ContactError::Invalid(errors)) =
+        f.service.submit("default", &values(&[]), &visitor).await
+    else {
+        panic!("an empty form is invalid");
+    };
+    assert!(errors[0].message.contains(english), "{:?}", errors[0]);
+
+    let saved = f
+        .service
+        .submit("default", &valid(), &visitor)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(saved.fields_json.contains(japanese));
+
+    let notes = f.notifier.take();
+    let staff = notes.iter().find(|n| n.kind == "contact.received").unwrap();
+    assert_eq!(staff.locale, None);
+    assert_eq!(&staff.data["message"]["fields"][0]["label"], japanese);
+    let reply = notes
+        .iter()
+        .find(|n| n.kind == "contact.auto_reply")
+        .unwrap();
+    assert_eq!(reply.locale.as_deref(), Some("en"));
+    assert_eq!(&reply.data["message"]["fields"][0]["label"], english);
+    assert_eq!(
+        reply.data["form"]["title"],
+        f.service.form_in("en", "default").unwrap().title
+    );
+}
+
+/// 設定に書いた文言は、どの言語のページでも書いたとおりに出す
+#[tokio::test]
+async fn test_configured_text_is_not_replaced_by_the_page_language() {
+    let f = fixture(|c| c.forms[0].title = "ご相談窓口".into()).await;
+    assert_eq!(
+        f.service.form_in("en", "default").unwrap().title,
+        "ご相談窓口"
+    );
 }

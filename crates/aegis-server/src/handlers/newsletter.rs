@@ -105,8 +105,9 @@ fn base_path(state: &AppState) -> String {
         .unwrap_or_default()
 }
 
+/// 公開ページ・フォームの送信先。送信した後もページの言語が続くように、言語の接頭辞を付ける
 fn path(state: &AppState, path: &str) -> String {
-    format!("{}{}", base_path(state), path)
+    format!("{}{}{}", base_path(state), crate::i18n::prefix(), path)
 }
 
 /// 申し込み・確認・解除のページを、テーマの `page.html` で描く。トークンを含むページなので保存しない。
@@ -180,18 +181,29 @@ async fn signup_page(
 ) -> Response {
     let description = format!(
         "<p>{}</p>",
-        aegis_ast::renderer::escape_html(service.text("description"))
+        aegis_ast::renderer::escape_html(service.text_in(&crate::i18n::current(), "description"))
     );
     let body = if sent {
-        notice("sent", service.text("sent"))
+        notice("sent", service.text_in(&crate::i18n::current(), "sent"))
     } else {
         format!(
             "{}{}",
             description,
-            service.form_html(&path(state, "/newsletter/subscribe"), email, error)
+            service.form_html(
+                &crate::i18n::current(),
+                &path(state, "/newsletter/subscribe"),
+                email,
+                error
+            )
         )
     };
-    render_page(state, service.text("title"), body, status).await
+    render_page(
+        state,
+        service.text_in(&crate::i18n::current(), "title"),
+        body,
+        status,
+    )
+    .await
 }
 
 /// `GET /newsletter` — 申し込みのページ（`?sent=1` は申し込んだ後の表示）
@@ -214,7 +226,10 @@ pub async fn render_newsletter_page(
 }
 
 fn client_info(ip: Option<String>) -> ClientInfo {
-    ClientInfo { ip }
+    ClientInfo {
+        ip,
+        locale: crate::i18n::current(),
+    }
 }
 
 /// `POST /newsletter/subscribe` — HTML のフォームからの申し込み（`application/x-www-form-urlencoded`）。
@@ -260,7 +275,7 @@ pub async fn submit_subscribe_form(
         &state,
         &service,
         &email,
-        Some(service.text(key)),
+        Some(service.text_in(&crate::i18n::current(), key)),
         false,
         status,
     )
@@ -312,12 +327,12 @@ async fn token_page(state: &AppState, kind: &'static str, token: &str) -> Respon
     let Some(service) = state.newsletter.clone() else {
         return render_not_found(state, "This page does not exist.").await;
     };
-    let title = service.text(&format!("{}_title", kind));
+    let title = service.text_in(&crate::i18n::current(), &format!("{}_title", kind));
     let action = path(state, &format!("/newsletter/{}", kind));
     render_page(
         state,
         title,
-        service.token_form_html(kind, &action, token),
+        service.token_form_html(&crate::i18n::current(), kind, &action, token),
         StatusCode::OK,
     )
     .await
@@ -351,17 +366,23 @@ pub async fn do_confirm(
         Ok(ConfirmOutcome::Confirmed | ConfirmOutcome::AlreadyConfirmed) => {
             render_page(
                 &state,
-                service.text("confirmed_title"),
-                notice("sent", service.text("confirmed")),
+                service.text_in(&crate::i18n::current(), "confirmed_title"),
+                notice(
+                    "sent",
+                    service.text_in(&crate::i18n::current(), "confirmed"),
+                ),
                 StatusCode::OK,
             )
             .await
         }
-        Err(NewsletterError::NotFound(message)) => {
+        Err(NewsletterError::NotFound(_)) => {
             render_page(
                 &state,
-                service.text("confirm_title"),
-                notice("notice", &message),
+                service.text_in(&crate::i18n::current(), "confirm_title"),
+                notice(
+                    "notice",
+                    service.text_in(&crate::i18n::current(), "invalid_link"),
+                ),
                 StatusCode::NOT_FOUND,
             )
             .await
@@ -382,17 +403,23 @@ pub async fn do_unsubscribe(
         Ok(UnsubscribeOutcome::Unsubscribed | UnsubscribeOutcome::AlreadyUnsubscribed) => {
             render_page(
                 &state,
-                service.text("unsubscribed_title"),
-                notice("sent", service.text("unsubscribed")),
+                service.text_in(&crate::i18n::current(), "unsubscribed_title"),
+                notice(
+                    "sent",
+                    service.text_in(&crate::i18n::current(), "unsubscribed"),
+                ),
                 StatusCode::OK,
             )
             .await
         }
-        Err(NewsletterError::NotFound(message)) => {
+        Err(NewsletterError::NotFound(_)) => {
             render_page(
                 &state,
-                service.text("unsubscribe_title"),
-                notice("notice", &message),
+                service.text_in(&crate::i18n::current(), "unsubscribe_title"),
+                notice(
+                    "notice",
+                    service.text_in(&crate::i18n::current(), "invalid_link"),
+                ),
                 StatusCode::NOT_FOUND,
             )
             .await
@@ -409,8 +436,8 @@ async fn internal_page(
     tracing::error!("Newsletter link failed: {}", e);
     render_page(
         state,
-        service.text("title"),
-        notice("notice", service.text("failed")),
+        service.text_in(&crate::i18n::current(), "title"),
+        notice("notice", service.text_in(&crate::i18n::current(), "failed")),
         StatusCode::INTERNAL_SERVER_ERROR,
     )
     .await
