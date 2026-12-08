@@ -670,7 +670,7 @@ async fn test_nothing_is_recorded_without_subscribers_and_failures_are_audited()
 async fn test_a_test_mail_goes_to_one_address_and_leaves_no_history() {
     let f = fixture(|_| {}).await;
     f.service
-        .send_test(&content(), "Editor@Example.com")
+        .send_test(&content(), "Editor@Example.com", "")
         .await
         .unwrap();
     let sent = f.notifier.take();
@@ -683,7 +683,7 @@ async fn test_a_test_mail_goes_to_one_address_and_leaves_no_history() {
         "https://example.com/newsletter/unsubscribe?token=test"
     );
     assert_eq!(f.service.issues(10, 0).await.unwrap().1, 0);
-    assert!(f.service.send_test(&content(), "nope").await.is_err());
+    assert!(f.service.send_test(&content(), "nope", "").await.is_err());
     // The sample link matches no subscriber
     assert!(matches!(
         f.service.unsubscribe("test").await,
@@ -707,7 +707,7 @@ async fn test_sending_needs_notifications() {
         Err(NewsletterError::Unavailable(_))
     ));
     assert!(matches!(
-        silent.send_test(&content(), "a@example.com").await,
+        silent.send_test(&content(), "a@example.com", "").await,
         Err(NewsletterError::Unavailable(_))
     ));
     // Signing up still works (the mail is just not sent)

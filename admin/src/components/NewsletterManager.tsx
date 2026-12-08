@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { aegisApi, ApiError } from '../api/client';
 import type {
   ContentSummary,
+  I18nInfo,
   NewsletterCounts,
   NewsletterIssue,
   NewsletterStatus,
@@ -49,6 +50,9 @@ export const NewsletterManager: React.FC<NewsletterManagerProps> = ({ onShowToas
   const [contentId, setContentId] = useState<string>('');
   const [summary, setSummary] = useState<string>('');
   const [testTo, setTestTo] = useState<string>('');
+  // The language of a test mail (empty: the source)
+  const [testLocale, setTestLocale] = useState<string>('');
+  const [languages, setLanguages] = useState<I18nInfo | null>(null);
   const [sending, setSending] = useState<boolean>(false);
 
   useEffect(() => {
@@ -125,6 +129,21 @@ export const NewsletterManager: React.FC<NewsletterManagerProps> = ({ onShowToas
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    aegisApi
+      .getI18nInfo()
+      .then((info) => {
+        if (!cancelled) setLanguages(info);
+      })
+      .catch(() => {
+        if (!cancelled) setLanguages(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const chosen = contents.find((c) => c.id === contentId);
 
   const send = async (test: boolean, force = false): Promise<void> => {
@@ -150,10 +169,16 @@ export const NewsletterManager: React.FC<NewsletterManagerProps> = ({ onShowToas
         slug_or_id: chosen.id,
         summary: summary.trim() || undefined,
         test_to: test ? testTo.trim() : undefined,
+        locale: test && testLocale ? testLocale : undefined,
         force: force || undefined,
       });
       if (test) {
-        onShowToast(t('newsletter.testSent', { email: testTo.trim() }));
+        const email = testTo.trim();
+        onShowToast(
+          testLocale && !result.translated
+            ? t('newsletter.testSentSource', { email, locale: testLocale })
+            : t('newsletter.testSent', { email })
+        );
       } else {
         onShowToast(t('newsletter.sent', { count: result.recipients ?? 0 }));
         setReloadCount((n) => n + 1);
@@ -277,6 +302,24 @@ export const NewsletterManager: React.FC<NewsletterManagerProps> = ({ onShowToas
                 aria-label={t('newsletter.testToAria')}
               />
             </Field>
+            {languages?.enabled && languages.locales.length > 0 && (
+              <Field label={t('newsletter.testLocale')}>
+                <select
+                  value={testLocale}
+                  onChange={(e) => setTestLocale(e.target.value)}
+                  aria-label={t('newsletter.testLocaleAria')}
+                >
+                  <option value="">
+                    {t('newsletter.testLocaleSource', { locale: languages.default_locale })}
+                  </option>
+                  {languages.locales.map((locale) => (
+                    <option key={locale} value={locale}>
+                      {locale}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
           </FieldRow>
           <div className={styles.formActions}>
             <Button type="button" disabled={sending} onClick={() => void send(true)}>

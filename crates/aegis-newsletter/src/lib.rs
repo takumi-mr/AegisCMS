@@ -700,12 +700,18 @@ impl NewsletterService {
         .with_locale(locale)
     }
 
-    /// 1 つのアドレスにだけ送って見え方を確かめる（履歴には残さない。解除のリンクは見本）
-    pub async fn send_test(&self, content: &IssueContent, to: &str) -> NewsletterResult<()> {
+    /// 1 つのアドレスにだけ送って見え方を確かめる（履歴には残さない。解除のリンクは見本）。`locale` の
+    /// 購読者に届くのと同じメールを送る（原文の言語は空文字）
+    pub async fn send_test(
+        &self,
+        content: &IssueContent,
+        to: &str,
+        locale: &str,
+    ) -> NewsletterResult<()> {
         let to = normalize_email(to)
             .ok_or_else(|| NewsletterError::Invalid(self.text("invalid_email").to_string()))?;
         let notifier = self.notifier()?;
-        notifier.notify(self.issue_event(content, &to, TEST_TOKEN, ""));
+        notifier.notify(self.issue_event(content, &to, TEST_TOKEN, locale));
         Ok(())
     }
 

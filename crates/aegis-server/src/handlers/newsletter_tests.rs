@@ -825,6 +825,7 @@ async fn test_an_issue_links_to_the_published_translation() {
         .await
         .unwrap()
         .unwrap();
+    let source_title = translation.title.clone();
     translation.id = "autumn-en".to_string();
     translation.slug = "autumn-blend-en".to_string();
     translation.title = "Autumn blend in English".to_string();
@@ -875,6 +876,44 @@ async fn test_an_issue_links_to_the_published_translation() {
     assert_eq!(issue.data["title"], "Autumn blend in English");
     let url = issue.data["url"].as_str().unwrap();
     assert_eq!(url, "https://example.com/en/autumn-blend-en");
+    // テスト送信は、選んだ言語の購読者に届くのと同じ内容。指定しなければ原文
+    let test = |locale: &str| {
+        json!({
+            "content_type": "article", "slug_or_id": "autumn-blend",
+            "test_to": "me@example.com", "locale": locale
+        })
+    };
+    for (locale, translated, title) in [
+        ("en", true, "Autumn blend in English"),
+        ("ja", false, source_title.as_str()),
+        ("", false, source_title.as_str()),
+    ] {
+        let reply = site
+            .api(
+                "POST",
+                "/api/v1/newsletter/issues",
+                Some(test(locale)),
+                &site.admin,
+            )
+            .await;
+        assert_eq!(reply.status, StatusCode::ACCEPTED, "{}", reply.body);
+        assert_eq!(reply.json()["translated"], translated, "{locale}");
+        let mail = site.mails.take().remove(0);
+        assert_eq!(mail.data["title"], title, "{locale}");
+        assert_eq!(mail.locale.as_deref(), translated.then_some("en"));
+    }
+    let unknown = site
+        .api(
+            "POST",
+            "/api/v1/newsletter/issues",
+            Some(test("fr")),
+            &site.admin,
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+    assert_eq!(unknown.json()["code"], "invalid_locale");
+    assert!(site.mails.take().is_empty());
+
     // 送ったリンクが開ける
     let page = site
         .send("GET", "/en/autumn-blend-en", None, String::new(), None)
