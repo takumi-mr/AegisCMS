@@ -53,7 +53,7 @@ For authorization, listing and reading need `viewer` or above, and creating, upd
 | `PUT /api/v1/contents/{type}/{slug_or_id}/tags`  | Replace the content's tags. `{"tag_ids": ["…"]}` (empty detaches all; duplicates are merged into one; nonexistent tags and a count over `max_per_content` return `400`)                      |
 | `GET /api/v1/contents/{type}?tag={slug_or_id}`   | Tag filtering of the content list. Specify the tag's slug or ID. Returns `404` when `[tags].enabled = false`                                                                                 |
 
-Errors are returned with an English `error` ([Implementation conventions](../CLAUDE.md#1a-実装規約)).
+Errors are returned with an English `error` ([Implementation rules](../AGENTS.md#1a-implementation-rules)).
 
 ## 5. Audit Log and Backups
 
