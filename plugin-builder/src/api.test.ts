@@ -94,29 +94,34 @@ describe('plugin-builder api', () => {
     expect(mockFetch).toHaveBeenCalledWith('/__dev/version?since=100');
   });
 
-  it('triggerBuild sends POST to build API', async () => {
-    const mockResponse = {
-      success: true,
-      duration_ms: 250,
-      output: 'Finished dev build',
-      error: null,
-    };
-    const mockFetch = vi.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({
-      ok: true,
-      json: async () => mockResponse,
-    });
-    vi.stubGlobal('fetch', mockFetch);
+  it.each([
+    ['node build.mjs', null, true, null, '$ node build.mjs'],
+    ['node build.mjs', 'syntax error', false, 'syntax error', '$ node build.mjs'],
+    [null, null, false, 'No build command was found for this plugin', ''],
+  ])(
+    'triggerBuild reads the build status (command %s, error %s)',
+    async (command, lastError, success, error, output) => {
+      const mockFetch = vi.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          is_building: false,
+          last_error: lastError,
+          last_built_at: 1,
+          command,
+        }),
+      });
+      vi.stubGlobal('fetch', mockFetch);
 
-    const res = await triggerBuild();
-    expect(res.success).toBe(true);
-    expect(res.duration_ms).toBe(250);
-    expect(mockFetch).toHaveBeenCalledWith('/__dev/api/build', {
-      method: 'POST',
-      headers: {
-        'x-aegis-dev': '1',
-      },
-    });
-  });
+      const res = await triggerBuild();
+      expect(res).toMatchObject({ success, error, output });
+      expect(mockFetch).toHaveBeenCalledWith('/__dev/api/build', {
+        method: 'POST',
+        headers: {
+          'x-aegis-dev': '1',
+        },
+      });
+    },
+  );
 
   it('generatePreview posts hook and output to preview API', async () => {
     const mockResponse = {
