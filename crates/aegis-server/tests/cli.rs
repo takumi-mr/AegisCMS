@@ -397,7 +397,7 @@ fn deploy_files_are_generated_from_the_site_list() {
     let deploy = site.path().join("deploy");
     std::fs::create_dir_all(&deploy).unwrap();
     std::fs::copy(
-        repo().join("deploy/sites.example.toml"),
+        repo().join("deploy/caddy/sites.example.toml"),
         deploy.join("sites.toml"),
     )
     .unwrap();

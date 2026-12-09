@@ -191,7 +191,7 @@ enum Commands {
         #[command(subcommand)]
         action: ImportCommand,
     },
-    /// Serve several sites over HTTPS with Caddy (deploy/README.md)
+    /// Serve several sites over HTTPS with Caddy (deploy/caddy/README.md)
     Deploy {
         #[command(subcommand)]
         action: DeployCommand,

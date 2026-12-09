@@ -1,9 +1,9 @@
-//! `aegis-server deploy generate`: `deploy/sites.toml`（サイトの一覧）から、Caddy で HTTPS 化した
+//! `aegis-server deploy generate`: `deploy/caddy/sites.toml`（サイトの一覧）から、Caddy で HTTPS 化した
 //! 複数サイトの構成（`compose.yaml`・`Caddyfile`・サイトごとの `sites/<name>/aegis.toml`）を作る。
 //!
 //! 1 サイト = 1 コンテナ（DB・アップロード・管理者・プラグインがサイトごとに分かれる）で、
 //! Caddy がドメインで振り分ける。サイトどうしは別のネットワークに置き、Caddy だけが全サイトに届く。
-//! 手順は `deploy/README.md`
+//! 手順は `deploy/caddy/README.md`
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -19,7 +19,7 @@ const BASE_CONFIG: &str = include_str!("../../../config/docker.toml");
 const DEFAULT_CADDY_IMAGE: &str = "caddy:2.10-alpine";
 const LETS_ENCRYPT_STAGING: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
 const GENERATED_NOTE: &str =
-    "deploy/sites.toml から aegis-server deploy generate（./deploy.sh up）で生成。直接編集しない";
+    "deploy/caddy/sites.toml から aegis-server deploy generate（./deploy.sh up）で生成。直接編集しない";
 
 /// `sites.toml`
 #[derive(Debug, Deserialize)]
@@ -274,7 +274,7 @@ pub fn generate_from(sites: &SitesFile, dir: &Path, builtin: &Path) -> anyhow::R
                     && !builtin_themes.contains(theme)
                 {
                     bail!(
-                        "サイト {:?} のテーマ {:?} がありません（組み込み: {}。自作のテーマは deploy/themes/{}/ に置く。公式のテーマはここに書かず、サイトの Admin Studio のストアから入れて切り替える）",
+                        "サイト {:?} のテーマ {:?} がありません（組み込み: {}。自作のテーマは deploy/caddy/themes/{}/ に置く。公式のテーマはここに書かず、サイトの Admin Studio のストアから入れて切り替える）",
                         site.name,
                         theme,
                         builtin_themes.join(", "),
@@ -285,7 +285,7 @@ pub fn generate_from(sites: &SitesFile, dir: &Path, builtin: &Path) -> anyhow::R
             for plugin in &site.plugins {
                 if !custom_plugins.contains(plugin) && !builtin_plugins.contains(plugin) {
                     bail!(
-                        "サイト {:?} のプラグイン {:?} がありません（組み込み: {}。自作のプラグインは deploy/plugins/{}/ に置く。公式のプラグインはここに書かず、サイトの Admin Studio のストアのタブから入れて有効にする）",
+                        "サイト {:?} のプラグイン {:?} がありません（組み込み: {}。自作のプラグインは deploy/caddy/plugins/{}/ に置く。公式のプラグインはここに書かず、サイトの Admin Studio のストアのタブから入れて有効にする）",
                         site.name,
                         plugin,
                         builtin_plugins.join(", "),
@@ -787,7 +787,8 @@ mod tests {
 
     #[test]
     fn test_the_example_file_generates() {
-        let example = std::fs::read_to_string(repo().join("deploy/sites.example.toml")).unwrap();
+        let example =
+            std::fs::read_to_string(repo().join("deploy/caddy/sites.example.toml")).unwrap();
         let generated = generate_from(&parse(&example), empty_dir().path(), &repo()).unwrap();
         assert!(generated.warnings.is_empty(), "{:?}", generated.warnings);
     }

@@ -21,10 +21,10 @@ name = "main"
 domains = ["example.com", "www.example.com"]
 site_title = "Example"
 site_description = "AegisCMS で作ったサイトです。"
-# テーマ: default、または deploy/themes/<id>/ に置いた自作のテーマ。公式のテーマは、サイトの Admin Studio の
+# テーマ: default、または deploy/caddy/themes/<id>/ に置いた自作のテーマ。公式のテーマは、サイトの Admin Studio の
 # ストアから入れて切り替える（ボリュームに残る）
 theme = "default"
-# 有効にするプラグイン（deploy/plugins/<name>/ に置いたもの）。公式のプラグインは、サイトの Admin Studio の
+# 有効にするプラグイン（deploy/caddy/plugins/<name>/ に置いたもの）。公式のプラグインは、サイトの Admin Studio の
 # ストアのタブから入れて有効にする（ボリュームに残る）
 plugins = []
 # コンテナのメモリの上限（任意）

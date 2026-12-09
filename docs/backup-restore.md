@@ -31,7 +31,7 @@ Use `--no-storage` for the database only, or `--no-database` for the uploads onl
 
 Take a backup **before every [update](upgrade.md)**, and on a schedule (for example, daily with cron) for a live site. Keep copies on another machine.
 
-For multi-site `deploy/` setups, see [Operations in deploy/README.md](../deploy/README.md#5-operations) for backing up a site's data volume.
+For multi-site `deploy/caddy/` setups, see [Operations in deploy/caddy/README.md](../deploy/caddy/README.md#5-operations) for backing up a site's data volume.
 
 ## Check a Backup
 

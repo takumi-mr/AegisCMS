@@ -339,9 +339,9 @@ tasks:
         platforms: [linux, darwin]
 
   deploy:generate:
-    desc: deploy/sites.toml から compose.yaml・Caddyfile・sites/*/aegis.toml を生成（本番では deploy/deploy.sh up がイメージの中で行う）
+    desc: deploy/caddy/sites.toml から compose.yaml・Caddyfile・sites/*/aegis.toml を生成（本番では deploy/caddy/deploy.sh up がイメージの中で行う）
     cmds:
-      - cargo run -p aegis-server -- deploy generate --dir deploy --builtin .
+      - cargo run -p aegis-server -- deploy generate --dir deploy/caddy --builtin .
 
   plugin:build:as:
     desc: AssemblyScript プラグインテンプレートを Wasm にビルドし sdk/templates/assemblyscript/plugin.wasm を生成
