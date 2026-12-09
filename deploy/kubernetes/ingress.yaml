@@ -1,0 +1,57 @@
+# Change the host (in both Ingresses), the class and the TLS settings for your cluster.
+# k3s ships Traefik, so the class is "traefik" there; with ingress-nginx it is "nginx".
+# Sticky sessions are not needed: the login state is in Redis.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aegis
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt  # with cert-manager: the issuer that makes the certificate
+spec:
+  # ingressClassName: traefik
+  tls:
+    - hosts: [cms.example.com]
+      secretName: aegis-tls
+  rules:
+    - host: cms.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: aegis
+                port:
+                  name: http
+---
+# The probes and the monitoring reach /health, /api/v1/health and /metrics inside the cluster. From outside they
+# get 503: these paths go to a Service with no Pods. Traefik prefers the longer rule, and "/health" is as long
+# as the rule for "/", so the priority says which one wins (other controllers ignore the annotation; with
+# ingress-nginx an exact path already wins over "/").
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aegis-internal-paths
+  annotations:
+    traefik.ingress.kubernetes.io/router.priority: "1000"
+spec:
+  # ingressClassName: traefik
+  tls:
+    - hosts: [cms.example.com]
+      secretName: aegis-tls
+  rules:
+    - host: cms.example.com
+      http:
+        paths:
+          - path: /health
+            pathType: Exact
+            backend:
+              service: {name: aegis-blocked, port: {name: http}}
+          - path: /api/v1/health
+            pathType: Exact
+            backend:
+              service: {name: aegis-blocked, port: {name: http}}
+          - path: /metrics
+            pathType: Exact
+            backend:
+              service: {name: aegis-blocked, port: {name: http}}

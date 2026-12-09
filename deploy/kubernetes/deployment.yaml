@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegis
+  labels:
+    app.kubernetes.io/name: aegis
+spec:
+  replicas: 3
+  # Stop every instance before a new version starts: the database migrations and the tables for
+  # declarative queries must not run while an old version is serving (docs/scaling.md 5)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegis
+    spec:
+      # On SIGTERM the server finishes the requests in progress and then stops
+      terminationGracePeriodSeconds: 30
+      # Spread the Pods over nodes when there are several
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegis
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: aegis
+          image: ghcr.io/takumi-mr/aegiscms
+          args: ["run"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: AEGIS_CONFIG
+              value: /app/config/aegis.toml
+          envFrom:
+            - secretRef:
+                name: aegis-secrets
+          volumeMounts:
+            - name: config
+              mountPath: /app/config/aegis.toml
+              subPath: aegis.toml
+              readOnly: true
+            # The search index and the packages unpacked from the database. Each Pod has its own,
+            # rebuilt when it starts, so nothing needs to persist
+            - name: data
+              mountPath: /app/data
+          # /health only says that the process answers; it does not check the database or Redis
+          # (monitor those separately). Do not expose it to the internet
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          configMap:
+            name: aegis-config
+        - name: data
+          emptyDir: {}

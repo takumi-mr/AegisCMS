@@ -108,7 +108,7 @@ Built `plugin.wasm` files are committed. `crates/aegis-runtime/tests/sdk_plugins
 - The build profile can be switched with `ARG CARGO_PROFILE` (default `release`). CI verification passes `ci-release` ([3](#3-ci-githubworkflowsciyml)).
 - Workspace members (`crates/`, `sdk/`, `plugins/`) are needed in the context at the time of `cargo chef prepare` and `cargo build` (`COPY plugins/ ./plugins/`, etc.). `themes/` is also placed in the runtime.
 - It runs as the non-root user `aegis` with UID 10001 and has a HEALTHCHECK. Data uses `/app/data` as a volume (e.g. `-v aegis-data:/app/data`).
-- Production publishing (HTTPS with Caddy, multiple sites) is [`deploy/`](../deploy). `aegis-server deploy generate` (`crates/aegis-server/src/deploy.rs`) creates `compose.yaml`, `Caddyfile`, and a per-site `aegis.toml` from `deploy/sites.toml`. Locally, `task deploy:generate` can generate from `deploy/sites.toml` (check built-in themes and plugins with the repository's `themes/` and `plugins/`).
+- Production publishing (HTTPS with Caddy, multiple sites) is [`deploy/caddy/`](../deploy/caddy). `aegis-server deploy generate` (`crates/aegis-server/src/deploy.rs`) creates `compose.yaml`, `Caddyfile`, and a per-site `aegis.toml` from `deploy/caddy/sites.toml`. Locally, `task deploy:generate` can generate from `deploy/caddy/sites.toml` (check built-in themes and plugins with the repository's `themes/` and `plugins/`).
 - The configuration is `config/docker.toml` (`host = "0.0.0.0"`, `port = 8080`). It can be overridden with `AEGIS_CONFIG`, `HOST`, and `PORT`. To use a different API target for Admin Studio, use `--build-arg VITE_AEGIS_SERVER_URL=...` ([configuration.md 4.3](configuration.md#43-admin-studios-connection-target)).
 
 ---

@@ -23,7 +23,7 @@ pull() {
 }
 
 build() {
-	docker build -t "$IMAGE" ..
+	docker build -t "$IMAGE" ../..
 }
 
 generate() {

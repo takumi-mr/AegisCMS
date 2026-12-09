@@ -46,7 +46,7 @@ task dev
 ```
 
 - **Try a sample site**: the e-commerce shop [`examples/coffee-shop/`](examples/coffee-shop) (`task demo:shop`), the forum [`examples/hiking-forum/`](examples/hiking-forum) (`task demo:forum`), or the landing page [`examples/landing-page/`](examples/landing-page) (`task demo:lp`).
-- **Publish over HTTPS on a server**: use [`deploy/`](deploy) (AegisCMS + Caddy). Write your domains in `sites.toml` and run `./deploy.sh up`. Multiple sites are supported.
+- **Publish over HTTPS on a server**: use [`deploy/caddy/`](deploy/caddy) (AegisCMS + Caddy). Write your domains in `sites.toml` and run `./deploy.sh up`. Multiple sites are supported.
 - **Install, update, back up, troubleshoot**: see [Installing](docs/install.md) and the other guides in the [documentation index](docs/README.md).
 - **Develop**: see [docs/development.md](docs/development.md). Run `task check` before opening a PR.
 
@@ -66,7 +66,7 @@ AegisCMS is a single binary with a built-in database (SQLite), so a small server
 | **Disk**         | The binary is about 30 MB compressed (87 MB extracted) and includes Admin Studio. A new site's data is about 1 MB. Add space for uploads and backups.           |
 | **Database**     | SQLite (default, nothing to install). For larger sites: PostgreSQL 16 or MySQL 8.0 (the versions we test against).                                              |
 | **Optional**     | Redis 7 (shared sessions and cache across servers), S3-compatible storage (uploads), an SMTP server (email).                                                    |
-| **Network**      | One TCP port (8080 by default). For public sites, put it behind HTTPS ([`deploy/`](deploy) sets up Caddy for you).                                              |
+| **Network**      | One TCP port (8080 by default). For public sites, put it behind HTTPS ([`deploy/caddy/`](deploy/caddy) sets up Caddy for you).                                  |
 
 > [!NOTE]
 > The memory figures are for an empty site, measured once on an amd64 machine. They are not a sizing guide for a production site: measure with your own content and plugins.

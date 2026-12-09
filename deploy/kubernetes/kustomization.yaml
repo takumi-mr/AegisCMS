@@ -1,0 +1,25 @@
+# Several AegisCMS instances on Kubernetes (k3s and others). See README.md.
+#   kubectl apply -f secret.yaml          # your own Secret, made from secret.example.yaml
+#   kubectl apply -k .
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: aegiscms
+
+resources:
+  - namespace.yaml
+  - redis.yaml # optional: remove this line to use your own Redis
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - pdb.yaml
+
+configMapGenerator:
+  - name: aegis-config
+    files:
+      - aegis.toml
+
+images:
+  - name: ghcr.io/takumi-mr/aegiscms
+    # Every Pod must run the same version. Set the version you deploy
+    newTag: 0.14.0
