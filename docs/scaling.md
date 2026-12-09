@@ -2,9 +2,9 @@
 
 # Running several instances
 
-The requirements and procedures for serving one site from several AegisCMS instances behind a load balancer. They are the same on Kubernetes (k3s and others), Docker Compose, or VMs.
+The requirements and procedures for serving one site from several AegisCMS instances behind a load balancer. They are the same on Kubernetes (k3s and others), Docker Compose, or VMs. For Kubernetes, a set of manifests that applies them is in [`deploy/kubernetes/`](../deploy/kubernetes/README.md).
 
-If you only want to publish several **sites** from one server, you do not need this document. Use the setup in [`deploy/`](../deploy/README.md).
+If you only want to publish several **sites** from one server, you do not need this document. Use the setup in [`deploy/caddy/`](../deploy/caddy/README.md).
 
 ## 1. Required setup
 

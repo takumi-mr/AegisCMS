@@ -1,0 +1,25 @@
+# Only reachable inside the cluster. The Ingress is the way in
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegis
+  labels:
+    app.kubernetes.io/name: aegis
+spec:
+  selector:
+    app.kubernetes.io/name: aegis
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# A Service with no Pods behind it. The Ingress sends the internal paths here, so they answer 503
+# from outside (see ingress.yaml)
+apiVersion: v1
+kind: Service
+metadata:
+  name: aegis-blocked
+spec:
+  ports:
+    - name: http
+      port: 80

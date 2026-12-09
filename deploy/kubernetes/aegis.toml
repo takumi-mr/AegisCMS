@@ -1,0 +1,61 @@
+# The configuration every instance shares (docs/scaling.md). Secrets are not written here: "env:NAME"
+# reads them from the environment variables the Secret `aegis-secrets` provides (docs/configuration.md 1.3).
+
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[database]
+backend = "postgres"
+url = "env:DATABASE_URL"
+# Per instance. Keep replicas x max_connections below the max_connections of PostgreSQL
+max_connections = 10
+
+[cache]
+backend = "redis"
+
+[cache.redis]
+url = "env:REDIS_URL"
+
+[storage]
+backend = "s3"
+
+[storage.s3]
+bucket = "aegis-uploads"
+region = "auto"
+# Required for R2 and MinIO. Remove it for AWS S3
+endpoint = "https://s3.example.com"
+access_key_id = "env:S3_ACCESS_KEY_ID"
+secret_access_key = "env:S3_SECRET_ACCESS_KEY"
+# true for MinIO
+force_path_style = false
+# The URL files are served from (a CDN or a public bucket domain). Uploads are not served by the instances
+# public_url_prefix = "https://cdn.example.com"
+
+[paths]
+schemas_dir = "schemas"
+# Packages installed from Admin Studio or the store are put here on every instance (section 4 of docs/scaling.md)
+plugins_dir = "/app/data/plugins"
+bundled_plugins_dir = "/app/plugins"
+admin_dist_dir = "admin/dist"
+themes_dir = "/app/data/themes"
+bundled_themes_dir = "/app/themes"
+
+[search]
+# Each instance builds its own index at startup. Do not share the directory
+index_dir = "/app/data/search"
+
+[audit]
+# Behind the Ingress: use the client address it adds to X-Forwarded-For.
+# With one proxy in front of the instances, forwarded_for_hops = 1. Raise it when a load balancer
+# sits in front of the Ingress (docs/configuration.md 4)
+trust_forwarded_for = true
+forwarded_for_hops = 1
+# "prometheus" serves /metrics. It reports one instance, so scrape every Pod and aggregate (docs/audit.md)
+sinks = ["database", "prometheus"]
+
+# When [theme] is written, active, site_title and site_description are all required
+[theme]
+active = "default"
+site_title = "My Site"
+site_description = "A website"
