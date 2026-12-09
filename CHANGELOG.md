@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.15.0](https://github.com/takumi-mr/AegisCMS/compare/v0.14.0...v0.15.0) (2026-12-09)
+
+
+### Features
+
+* **deploy:** add a Kubernetes multi-instance example and move the Caddy setup to deploy/caddy ([#528](https://github.com/takumi-mr/AegisCMS/issues/528)) ([ba2d8a3](https://github.com/takumi-mr/AegisCMS/commit/ba2d8a3b0c68a7b832dc611caa7b35a9abaaf9b1))
+* **server:** distribute installed themes and plugins to every instance ([#506](https://github.com/takumi-mr/AegisCMS/issues/506)) ([f166cd4](https://github.com/takumi-mr/AegisCMS/commit/f166cd49c1630ec77643192f88fe1c3fd0dcb3de))
+* **server:** follow the page language in contact and newsletter ([#524](https://github.com/takumi-mr/AegisCMS/issues/524)) ([ab8f191](https://github.com/takumi-mr/AegisCMS/commit/ab8f19144a246204331ab81f4e1826219534b0fb))
+* **server:** record the language a product review was written in ([#523](https://github.com/takumi-mr/AegisCMS/issues/523)) ([4dfd744](https://github.com/takumi-mr/AegisCMS/commit/4dfd744fdae088faf074ae86d9a9907c6756bbf4))
+* **server:** send newsletter issues in the subscriber's language ([#525](https://github.com/takumi-mr/AegisCMS/issues/525)) ([70cb34f](https://github.com/takumi-mr/AegisCMS/commit/70cb34f530f9a912b83e8614795fe8ae671ce85c))
+
+
+### Bug Fixes
+
+* **admin:** name the two-factor authentication inputs ([#516](https://github.com/takumi-mr/AegisCMS/issues/516)) ([3886915](https://github.com/takumi-mr/AegisCMS/commit/38869152bee754ad117e7af29d64ef538d50733e))
+* **plugin-builder:** show the real result of a rebuild ([#517](https://github.com/takumi-mr/AegisCMS/issues/517)) ([062efda](https://github.com/takumi-mr/AegisCMS/commit/062efdab0f6f7d519876ec73280a21a67c59c1e3))
+* **plugin:** return nothing instead of freed input when a content hook fails ([#512](https://github.com/takumi-mr/AegisCMS/issues/512)) ([de760ab](https://github.com/takumi-mr/AegisCMS/commit/de760abc3a11759d95c2530f1d824870b1585eed))
+* **server:** apply site, SEO and header settings on every instance ([#507](https://github.com/takumi-mr/AegisCMS/issues/507)) ([98f0fdc](https://github.com/takumi-mr/AegisCMS/commit/98f0fdc473dc3b5bc66965c18f606781f7f8e453))
+* **server:** prepare tables one instance at a time at startup ([#508](https://github.com/takumi-mr/AegisCMS/issues/508)) ([146f10f](https://github.com/takumi-mr/AegisCMS/commit/146f10f3e340d7ab5dc7525e3038e2d84327c7de))
+* **server:** purge the CDN again after changes reach every instance ([#509](https://github.com/takumi-mr/AegisCMS/issues/509)) ([08994db](https://github.com/takumi-mr/AegisCMS/commit/08994db6c0279b19796295567eb51af641d61355))
+* **server:** save the switched theme and apply it on every instance ([#504](https://github.com/takumi-mr/AegisCMS/issues/504)) ([caf3e4d](https://github.com/takumi-mr/AegisCMS/commit/caf3e4d9002d406dfd9c638fd983e7b025c18884))
+* **server:** share the audit notification limit between instances ([#510](https://github.com/takumi-mr/AegisCMS/issues/510)) ([25f07e7](https://github.com/takumi-mr/AegisCMS/commit/25f07e747dbc4c7749f7d97991f3f210662cacfa))
+
 ## [0.14.0](https://github.com/takumi-mr/AegisCMS/compare/v0.13.0...v0.14.0) (2026-12-07)
 
 
