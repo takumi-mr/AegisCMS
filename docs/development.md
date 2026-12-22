@@ -42,6 +42,7 @@ At the root, use [go-task](https://taskfile.dev/)'s `task` (`task` alone lists t
 - **Rust**: `cargo fmt --check`, `cargo clippy --workspace -- -D warnings` (zero warnings; `[workspace.lints]`), `cargo test --workspace`.
     - With `--all-targets`, `default_constructed_unit_structs` appears in the `sdk/templates/rust` tests (CI / `task check` run without `--all-targets`, so it is not addressed).
 - **Admin Studio**: Prettier (`format:check`), oxlint (`--deny-warnings`; the missing-translation check `scripts/check-locales.mjs` also runs in `npm run lint`), `npm run build` (including type checking).
+- **Frontend workspaces**: `admin/`, `plugin-builder/` and `theme-builder/` are npm workspaces of the root `package.json`. They share one `package-lock.json` and one oxlint config (`.oxlintrc.json`) at the root, so install with `npm ci` at the root; `npm --prefix <dir> run <script>` (what the Taskfile uses) still works.
 - **Prettier and VS Code**:
     - Prettier reads `.editorconfig` indentation. So that the 4 spaces of `[*]` do not apply to CSS / HTML, `[*.{ts,tsx,js,jsx,css,html}]` is set to 2.
     - The VS Code Prettier extension by default looks for `.prettierignore` directly under the workspace, so `.vscode/settings.json` points `prettier.ignorePath` at `admin/.prettierignore`. `prettier.requireConfig` leaves JSON and the like outside `admin/` unformatted.
@@ -331,10 +332,11 @@ When you `npm install` with npm 11 on Windows, optional dependencies for other p
 - After adding a dependency, check that `npm ci` passes with the same npm 10 as CI (local `npm ci --dry-run` uses npm 11's judgment and is not enough):
 
     ```bash
-    # At the repository root. Check by placing only admin/'s package.json and package-lock.json in an empty directory
-    docker run --rm -v "$PWD/admin:/src:ro" node:22.22-alpine sh -c \
-      "mkdir /app && cp /src/package.json /src/package-lock.json /app/ && cd /app && npm ci --ignore-scripts && echo NPM_CI_OK"
-    # In Git Bash on Windows paths get converted, so: MSYS_NO_PATHCONV=1 docker run ... -v "$(pwd -W)/admin:/src:ro" ...
+    # At the repository root. The three frontends are npm workspaces with one lock file at the root,
+    # so put the root package.json, package-lock.json and each workspace's package.json in an empty directory
+    docker run --rm -v "$PWD:/src:ro" node:22.22-alpine sh -c \
+      "mkdir -p /app/admin /app/plugin-builder /app/theme-builder && cd /src && cp package.json package-lock.json /app/ && for d in admin plugin-builder theme-builder; do cp \$d/package.json /app/\$d/; done && cd /app && npm ci --ignore-scripts && echo NPM_CI_OK"
+    # In Git Bash on Windows paths get converted, so: MSYS_NO_PATHCONV=1 docker run ... -v "$(pwd -W):/src:ro" ...
     ```
 
 - If it fails, use the `package-lock.json` produced by `npm install --ignore-scripts` in the same image (only the missing records are filled in). Compare with `main`'s `package-lock.json` and confirm that the versions of existing packages have not changed.

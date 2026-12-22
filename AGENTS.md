@@ -102,9 +102,9 @@ task docker:dbs:down
 - The length of MySQL indexes is also checked without a real database by `crates/aegis-db/tests/mysql_index_size.rs` (for an index over four `VARCHAR(255)` columns, limit the prefix length, as in `col(64)`).
 - To measure coverage including the real databases, start the containers and run `task coverage`.
 
-### 2b. Updating `admin/package-lock.json` on Windows
+### 2b. Updating `package-lock.json` on Windows
 
-Regenerating the lock file on Windows moves the top-level `@emnapi/core` and `@emnapi/runtime` that `npm ci` on Linux needs (`npm ci` on Windows passes, so you do not notice it locally). Check the diff before committing, restore every entry other than the dependencies you meant to change, and confirm that `npm --prefix admin ci` passes.
+Regenerating the lock file on Windows moves the top-level `@emnapi/core` and `@emnapi/runtime` that `npm ci` on Linux needs (`npm ci` on Windows passes, so you do not notice it locally). Check the diff before committing, restore every entry other than the dependencies you meant to change, and confirm that `npm ci` passes at the repository root.
 
 ---
 

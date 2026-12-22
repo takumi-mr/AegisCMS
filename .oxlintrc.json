@@ -48,12 +48,27 @@
         ]
       }
     ],
-    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
-
-    "eqeqeq": ["error", "always"],
+    "vitest/valid-expect": [
+      "error",
+      {
+        "maxArgs": 2
+      }
+    ],
+    "eqeqeq": [
+      "error",
+      "always"
+    ],
     "no-var": "error",
     "prefer-const": "error",
-    "no-console": ["error", { "allow": ["warn", "error"] }],
+    "no-console": [
+      "error",
+      {
+        "allow": [
+          "warn",
+          "error"
+        ]
+      }
+    ],
     "no-caller": "error",
     "no-eval": "error",
     "no-implied-eval": "error",
@@ -76,12 +91,14 @@
     "prefer-template": "error",
     "prefer-rest-params": "error",
     "prefer-spread": "error",
-
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
     "typescript/consistent-type-imports": [
       "error",
-      { "prefer": "type-imports", "fixStyle": "inline-type-imports" }
+      {
+        "prefer": "type-imports",
+        "fixStyle": "inline-type-imports"
+      }
     ],
     "typescript/no-import-type-side-effects": "error",
     "typescript/ban-ts-comment": [
@@ -99,33 +116,59 @@
     "typescript/no-wrapper-object-types": "error",
     "typescript/prefer-as-const": "error",
     "typescript/no-array-constructor": "error",
-
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
-    "react/only-export-components": ["error", { "allowConstantExport": true }],
+    "react/only-export-components": [
+      "error",
+      {
+        "allowConstantExport": true
+      }
+    ],
     "react/button-has-type": "error",
     "react/self-closing-comp": "error",
     "react/jsx-no-target-blank": "error",
     "react/jsx-no-useless-fragment": "error",
-    "react/jsx-boolean-value": ["error", "never"],
-    "react/jsx-curly-brace-presence": ["error", { "props": "never", "children": "never" }],
-
+    "react/jsx-boolean-value": [
+      "error",
+      "never"
+    ],
+    "react/jsx-curly-brace-presence": [
+      "error",
+      {
+        "props": "never",
+        "children": "never"
+      }
+    ],
     "import/no-cycle": "error",
     "import/no-duplicates": "error",
     "import/first": "error"
   },
   "overrides": [
     {
-      "files": ["scripts/**", "e2e/**"],
+      "files": [
+        "**/scripts/**",
+        "**/e2e/**"
+      ],
       "rules": {
         "no-console": "off"
       }
     },
     {
-      "files": ["src/types/schemas.ts"],
+      "files": [
+        "admin/src/types/schemas.ts"
+      ],
       "rules": {
         "typescript/no-explicit-any": "off"
       }
     }
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/storybook-static/**",
+    "**/playwright-report/**",
+    "**/test-results/**",
+    "target/**"
   ]
 }

@@ -34,20 +34,52 @@ for (const pkg of cargoMeta.packages) {
 rustPackages.sort((a, b) => a.name.localeCompare(b.name));
 
 console.log('Extracting npm packages from admin, theme-builder, and plugin-builder...');
+// The three frontends are npm workspaces sharing one lock file at the root. For each workspace,
+// follow its production dependencies through the lock file (the way Node resolves them) and
+// record the packages it ends up with.
 const npmDirs = ['admin', 'theme-builder', 'plugin-builder'];
 const npmPackages = [];
 const seenNpm = new Set();
 
+const lock = JSON.parse(fs.readFileSync(path.join(rootDir, 'package-lock.json'), 'utf8'));
+const packages = lock.packages || {};
+
+function resolveDependency(fromPath, name) {
+  let base = fromPath;
+  for (;;) {
+    const candidate = `${base}${base ? '/' : ''}node_modules/${name}`;
+    if (packages[candidate]) return candidate;
+    if (!base) return null;
+    const idx = base.lastIndexOf('node_modules/');
+    base = idx <= 0 ? '' : base.slice(0, idx - 1);
+  }
+}
+
 for (const dir of npmDirs) {
-  const lockPath = path.join(rootDir, dir, 'package-lock.json');
-  if (!fs.existsSync(lockPath)) continue;
+  const visited = new Set();
+  const queue = [dir];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    const info = packages[current];
+    if (!info) continue;
+    const deps = {
+      ...info.dependencies,
+      ...info.optionalDependencies,
+      ...info.peerDependencies,
+    };
+    for (const depName of Object.keys(deps)) {
+      const resolved = resolveDependency(current, depName);
+      if (!resolved || visited.has(resolved)) continue;
+      if (packages[resolved].link) continue;
+      visited.add(resolved);
+      queue.push(resolved);
+    }
+  }
 
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-  const packages = lock.packages || {};
-
-  for (const [pkgPath, info] of Object.entries(packages)) {
-    if (!pkgPath || info.dev) continue;
-    const name = pkgPath.replace(/^node_modules\//, '');
+  for (const pkgPath of [...visited].sort()) {
+    const info = packages[pkgPath];
+    if (info.dev) continue;
+    const name = pkgPath.slice(pkgPath.lastIndexOf('node_modules/') + 'node_modules/'.length);
     const version = info.version;
     const key = `${name}@${version}`;
     if (seenNpm.has(key)) continue;

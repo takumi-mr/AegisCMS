@@ -2,19 +2,22 @@
 # Stage 1: Frontend Builder (Admin Studio)
 # ==========================================
 FROM node:22.22-alpine AS frontend-builder
-WORKDIR /build/admin
+WORKDIR /build
 
-# キャッシュ最適化のため package.json を先行コピー
-COPY admin/package.json admin/package-lock.json ./
-RUN npm ci
+# キャッシュ最適化のため package.json を先行コピー（npm workspaces: ルートの package-lock.json が全体を管理する）
+COPY package.json package-lock.json ./
+COPY admin/package.json admin/
+COPY plugin-builder/package.json plugin-builder/
+COPY theme-builder/package.json theme-builder/
+RUN npm ci --workspace=admin
 
 # フロントエンドソースコードをコピーしてビルド
-COPY admin/ ./
+COPY admin/ admin/
 # Admin Studio を別の場所で配信する場合のみ AegisCMS サーバーの URL（例: https://example.com/cms）を指定する
 # （未指定なら配信元のサーバーに接続。docs/configuration.md の「リバースプロキシ配下での運用」）
 ARG VITE_AEGIS_SERVER_URL=""
 ENV VITE_AEGIS_SERVER_URL=${VITE_AEGIS_SERVER_URL}
-RUN npm run build
+RUN npm run build --workspace=admin
 
 # ==========================================
 # Stage 2: Rust Builder (Aegis Core Server)

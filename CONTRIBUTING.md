@@ -14,10 +14,8 @@ Do not report security problems in public: see [SECURITY.md](SECURITY.md).
 You need a stable Rust toolchain, Node.js 22 and [go-task](https://taskfile.dev/).
 
 ```bash
-npm --prefix admin ci
-npm --prefix plugin-builder ci
-npm --prefix theme-builder ci
-npx --prefix admin playwright install chromium  # for the browser tests
+npm ci                                          # the three frontends are npm workspaces (one lock file at the root)
+npx playwright install chromium                 # for the browser tests
 task dev        # the server on port 8080
 task dev:admin  # Admin Studio's dev server
 ```

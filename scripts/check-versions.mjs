@@ -106,11 +106,14 @@ for (const template of templateDirs) {
     fail(`${cargo}: aegis-plugin-sdk is not in the "." extra-files of release-please-config.json`);
   }
 }
+// npm workspaces: the root package.json and the one package-lock.json cover the three frontends
+expect('package.json', readJson('package.json').version, core);
+const rootLock = readJson('package-lock.json');
+expect('package-lock.json', rootLock.version, core);
+expect('package-lock.json packages[""]', rootLock.packages?.['']?.version, core);
 for (const app of ['admin', 'theme-builder', 'plugin-builder']) {
   expect(`${app}/package.json`, readJson(`${app}/package.json`).version, core);
-  const lock = readJson(`${app}/package-lock.json`);
-  expect(`${app}/package-lock.json`, lock.version, core);
-  expect(`${app}/package-lock.json packages[""]`, lock.packages?.['']?.version, core);
+  expect(`package-lock.json packages["${app}"]`, rootLock.packages?.[app]?.version, core);
 }
 
 // SDK

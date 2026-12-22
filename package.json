@@ -1,0 +1,11 @@
+{
+  "name": "aegiscms",
+  "private": true,
+  "version": "0.14.0",
+  "description": "npm workspaces root for the AegisCMS frontends (Admin Studio, Plugin Builder, Theme Builder)",
+  "workspaces": [
+    "admin",
+    "plugin-builder",
+    "theme-builder"
+  ]
+}

@@ -5,7 +5,7 @@ It needs no database and no login. It connects to the JSON API of `aegis-server 
 
 ```bash
 task dev:theme -- themes/my-theme   # dev server (http://127.0.0.1:8090)
-npm --prefix theme-builder ci       # first time only
+npm ci                              # first time only (at the repository root)
 task dev:theme-builder              # http://localhost:5174/
 ```
 

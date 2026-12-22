@@ -2,7 +2,7 @@
   // Format with Prettier on save. Which files and which options apply is decided by the
   // .prettierrc.json / .prettierignore files: Markdown anywhere in the repository (root config),
   // and the code in admin/, plugin-builder/ and theme-builder/ (each has its own config).
-  // Run `npm --prefix admin install` so the extension uses the same Prettier as `task check`.
+  // Run `npm ci` at the repository root so the extension uses the same Prettier as `task check`.
   "[markdown]": {
     "editor.defaultFormatter": "esbenp.prettier-vscode",
     "editor.formatOnSave": true

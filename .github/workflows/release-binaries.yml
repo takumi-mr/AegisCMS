@@ -38,11 +38,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: admin/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Build Admin Studio
         run: |
-          npm --prefix admin ci
+          npm ci
           npm --prefix admin run build
 
       - name: Upload admin/dist
