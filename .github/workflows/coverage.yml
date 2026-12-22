@@ -78,11 +78,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: admin/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Build Admin Studio (for the embedded Admin Studio)
         run: |
-          npm --prefix admin ci
+          npm ci
           npm --prefix admin run build
 
       - name: Run all workspace tests with coverage
@@ -117,16 +117,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            admin/package-lock.json
-            plugin-builder/package-lock.json
-            theme-builder/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: |
-          npm --prefix admin ci
-          npm --prefix plugin-builder ci
-          npm --prefix theme-builder ci
+        run: npm ci
 
       # Admin Studio の Storybook のテストはブラウザで動く（ci.yml と同じキャッシュ）
       - name: Cache Playwright browser for Storybook
@@ -134,11 +128,10 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('admin/package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Playwright browser for Storybook tests
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        working-directory: admin
         run: npx playwright install --with-deps chromium
 
       - name: Run frontend tests with coverage

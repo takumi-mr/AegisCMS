@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint --deny-warnings && node scripts/check-locales.mjs",
+    "lint": "oxlint -c ../.oxlintrc.json --deny-warnings && node scripts/check-locales.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",

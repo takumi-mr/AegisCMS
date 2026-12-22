@@ -3938,7 +3938,7 @@
     },
     {
       "name": "@codemirror/commands",
-      "version": "6.11.1",
+      "version": "6.11.2",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
@@ -3987,7 +3987,7 @@
     },
     {
       "name": "@codemirror/lint",
-      "version": "6.9.7",
+      "version": "6.9.8",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
@@ -4008,24 +4008,17 @@
     },
     {
       "name": "@codemirror/view",
-      "version": "6.43.15",
+      "version": "6.44.4",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
     },
     {
       "name": "@lezer/common",
-      "version": "1.5.4",
+      "version": "1.5.7",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
-    },
-    {
-      "name": "@lezer/common",
-      "version": "1.5.5",
-      "license": "MIT",
-      "repository": null,
-      "usedIn": "plugin-builder"
     },
     {
       "name": "@lezer/css",
@@ -4043,14 +4036,14 @@
     },
     {
       "name": "@lezer/html",
-      "version": "1.3.13",
+      "version": "1.3.14",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
     },
     {
       "name": "@lezer/javascript",
-      "version": "1.5.6",
+      "version": "1.5.8",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
@@ -4064,17 +4057,10 @@
     },
     {
       "name": "@lezer/lr",
-      "version": "1.4.11",
+      "version": "1.4.14",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
-    },
-    {
-      "name": "@lezer/lr",
-      "version": "1.4.12",
-      "license": "MIT",
-      "repository": null,
-      "usedIn": "plugin-builder"
     },
     {
       "name": "@marijn/find-cluster-break",
@@ -4162,7 +4148,7 @@
     },
     {
       "name": "style-mod",
-      "version": "4.1.4",
+      "version": "4.1.5",
       "license": "MIT",
       "repository": null,
       "usedIn": "theme-builder"
@@ -4173,13 +4159,6 @@
       "license": "Apache-2.0",
       "repository": null,
       "usedIn": "admin"
-    },
-    {
-      "name": "typescript",
-      "version": "7.0.2",
-      "license": "Apache-2.0",
-      "repository": null,
-      "usedIn": "theme-builder"
     },
     {
       "name": "use-sync-external-store",

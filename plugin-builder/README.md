@@ -5,7 +5,7 @@ It needs no database and no login, and connects to the JSON API of `aegis-server
 
 ```bash
 task dev:plugin -- sdk/templates/rust-block   # dev server (http://127.0.0.1:8091)
-npm --prefix plugin-builder ci                      # first time only
+npm ci                                              # first time only (at the repository root)
 task dev:plugin-builder                             # http://localhost:5175/
 ```
 

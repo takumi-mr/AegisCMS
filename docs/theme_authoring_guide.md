@@ -439,7 +439,7 @@ The dev server is split into the standalone lightweight crate `aegis-theme-dev` 
 
 ```bash
 task dev:theme -- themes/my-theme      # first terminal: dev server (:8090)
-task dev:theme-builder                 # second terminal: Theme Builder (http://localhost:5174/, the first time npm --prefix theme-builder ci)
+task dev:theme-builder                 # second terminal: Theme Builder (http://localhost:5174/, the first time `npm ci` at the repository root)
 ```
 
 Files are on the left, the editor (with syntax coloring for Jinja, HTML, CSS, and JSON) is in the center, and the preview is on the right.

@@ -238,8 +238,10 @@ Format files returned from a translation service with `npm run format`, then run
 
 ### 1. Install Dependencies
 
+Admin Studio, Plugin Builder and Theme Builder are npm workspaces of the repository root, so install once at the root:
+
 ```bash
-npm install
+npm ci   # at the repository root
 ```
 
 ### 2. Start the Dev Server (Standalone Development)
@@ -273,7 +275,7 @@ npm run preview
 npm run lint   # oxlint --deny-warnings (fails on even one warning; also run in CI)
 ```
 
-The rules are in `.oxlintrc.json`. Like Rust's Clippy (`-D warnings`), it is a zero-warning policy.
+The rules are in `.oxlintrc.json` at the repository root, shared by Admin Studio, Plugin Builder and Theme Builder (oxlint accepts `options.denyWarnings` only in the root config, so the frontends have no config of their own). Like Rust's Clippy (`-D warnings`), it is a zero-warning policy.
 
 ### 6. E2E Tests (Playwright) and Storybook
 
