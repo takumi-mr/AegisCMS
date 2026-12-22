@@ -169,7 +169,6 @@ name = "aegis-commerce"
 version = "0.14.0"
 dependencies = [
  "aegis-audit",
- "aegis-auth",
  "aegis-cache",
  "aegis-comments",
  "aegis-core",
@@ -373,7 +372,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tower",
- "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
  "walkdir",

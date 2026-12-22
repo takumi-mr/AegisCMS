@@ -15,7 +15,6 @@ aegis-db = { path = "../aegis-db" }
 aegis-schema = { path = "../aegis-schema" }
 aegis-runtime = { path = "../aegis-runtime" }
 aegis-audit = { path = "../aegis-audit" }
-aegis-auth = { path = "../aegis-auth" }
 aegis-comments = { path = "../aegis-comments" }
 async-trait.workspace = true
 jiff.workspace = true

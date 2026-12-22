@@ -17,7 +17,6 @@ aegis-runtime = { path = "../aegis-runtime" }
 tokio.workspace = true
 axum.workspace = true
 tower.workspace = true
-tower-http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
